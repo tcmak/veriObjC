@@ -237,19 +237,31 @@ TEST(Sys0TimeGroup, TicksToNanosecondsRoundHalfUp) {
     vns truncated = sys0_ticks_to_ns(&cal, (vticks){ .raw = 2ULL });
     vns rounded   = sys0_ticks_to_ns_round(&cal, (vticks){ .raw = 2ULL });
     UNSIGNED_LONGS_EQUAL(0ULL, truncated.raw);  // 2*1/3 = 0
-    UNSIGNED_LONGS_EQUAL(1ULL, rounded.raw);    // frac=2, half=1 → round up
+    UNSIGNED_LONGS_EQUAL(1ULL, rounded.raw);    // frac=2, denom=3: 2 >= 3-2=1 → round up
 
     // 5 ticks = 1.666 ns → truncated = 1, rounded = 2
     truncated = sys0_ticks_to_ns(&cal, (vticks){ .raw = 5ULL });
     rounded   = sys0_ticks_to_ns_round(&cal, (vticks){ .raw = 5ULL });
     UNSIGNED_LONGS_EQUAL(1ULL, truncated.raw);  // 5*1/3 = 1
-    UNSIGNED_LONGS_EQUAL(2ULL, rounded.raw);    // frac=2, half=1 → round up
+    UNSIGNED_LONGS_EQUAL(2ULL, rounded.raw);    // frac=2, denom=3: 2 >= 1 → round up
 
     // 3 ticks = 1.0 ns → truncated = rounded = 1 (no rounding needed)
     truncated = sys0_ticks_to_ns(&cal, (vticks){ .raw = 3ULL });
     rounded   = sys0_ticks_to_ns_round(&cal, (vticks){ .raw = 3ULL });
     UNSIGNED_LONGS_EQUAL(1ULL, truncated.raw);
-    UNSIGNED_LONGS_EQUAL(1ULL, rounded.raw);    // frac=0, half=1 → no round
+    UNSIGNED_LONGS_EQUAL(1ULL, rounded.raw);    // frac=0, denom=3: 0 >= 3 → no round
+
+    // 1 tick = 0.333 ns → must round DOWN to 0 (< 0.5)
+    truncated = sys0_ticks_to_ns(&cal, (vticks){ .raw = 1ULL });
+    rounded   = sys0_ticks_to_ns_round(&cal, (vticks){ .raw = 1ULL });
+    UNSIGNED_LONGS_EQUAL(0ULL, truncated.raw);
+    UNSIGNED_LONGS_EQUAL(0ULL, rounded.raw);    // frac=1, denom=3: 1 >= 2 → no round
+
+    // 4 ticks = 1.333 ns → must round DOWN to 1 (< 0.5 fractional)
+    truncated = sys0_ticks_to_ns(&cal, (vticks){ .raw = 4ULL });
+    rounded   = sys0_ticks_to_ns_round(&cal, (vticks){ .raw = 4ULL });
+    UNSIGNED_LONGS_EQUAL(1ULL, truncated.raw);
+    UNSIGNED_LONGS_EQUAL(1ULL, rounded.raw);    // frac=1, denom=3: 1 >= 2 → no round
 }
 
 TEST(Sys0TimeGroup, TicksToNsRoundNullCalibration) {
@@ -318,6 +330,28 @@ TEST(Sys0TimeGroup, ConversionNullCalibration) {
     UNSIGNED_LONGS_EQUAL(0ULL, t.raw);
 }
 
+TEST(Sys0TimeGroup, ConversionZeroedStructDenomZero) {
+    // A zeroed struct (not from sys0_clock_cal_init) has denom=0, numer=0.
+    // This covers the cal->denom == 0 / cal->numer == 0 guard branches
+    // that sys0_clock_cal_init(cal, 0, ...) can never produce (it sets denom=1).
+    struct sys0_clock_cal zeroed;
+    __builtin_memset(&zeroed, 0, sizeof(zeroed));
+    // Set frequency_hz nonzero so the frequency_hz==0 guard doesn't fire first
+    zeroed.frequency_hz = 1ULL;
+
+    // sys0_ticks_to_ns: cal->denom == 0 → return 0
+    vns ns = sys0_ticks_to_ns(&zeroed, (vticks){ .raw = 42ULL });
+    UNSIGNED_LONGS_EQUAL(0ULL, ns.raw);
+
+    // sys0_ticks_to_ns_round: cal->denom == 0 → return 0
+    ns = sys0_ticks_to_ns_round(&zeroed, (vticks){ .raw = 42ULL });
+    UNSIGNED_LONGS_EQUAL(0ULL, ns.raw);
+
+    // sys0_ns_to_ticks: cal->numer == 0 → return 0
+    vticks t = sys0_ns_to_ticks(&zeroed, (vns){ .raw = 42ULL });
+    UNSIGNED_LONGS_EQUAL(0ULL, t.raw);
+}
+
 // --- Overflow Safety Tests ---
 
 TEST(Sys0TimeGroup, OverflowSafeLargeTickDelta) {
@@ -362,10 +396,9 @@ TEST(Sys0TimeGroup, OverflowSafeRoundHalfUpLargeDelta) {
 
     vticks big = { .raw = 60000000000ULL };
     vns ns_round = sys0_ticks_to_ns_round(&cal, big);
-    // The truncated result is 20000000006. The fractional remainder
-    // determines rounding. The result should be close.
-    CHECK_TRUE(ns_round.raw >= 20000000006ULL);
-    CHECK_TRUE(ns_round.raw <= 20000000007ULL);
+    // 60e9 ticks / 2999999999 Hz = 20000000006.666... ns
+    // Fractional part 0.666... >= 0.5, so round-half-up = 20000000007
+    UNSIGNED_LONGS_EQUAL(20000000007ULL, ns_round.raw);
 }
 
 TEST(Sys0TimeGroup, MulDiv64DenomZero) {

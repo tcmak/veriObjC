@@ -280,8 +280,8 @@ static inline vns sys0_ticks_to_ns_round(const struct sys0_clock_cal *cal, vtick
     uint64_t r = delta.raw % cal->denom;
     uint64_t base = q * cal->numer + (r * cal->numer) / cal->denom;
     uint64_t frac = (r * cal->numer) % cal->denom;
-    uint64_t half = cal->denom / 2ULL;
-    if (frac >= half) {
+    // Round-half-up: 2 * frac >= denom  <=>  frac >= denom - frac (no overflow)
+    if (frac >= cal->denom - frac) {
         base += 1ULL;
     }
     return (vns){ .raw = base };
