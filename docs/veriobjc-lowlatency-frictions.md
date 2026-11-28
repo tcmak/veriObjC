@@ -11,3 +11,11 @@ Per Phase 7a Rule 8 and the Part C friction-log discipline (`phase-7-kickoff-7a-
 - Candidate:     7c.2
 - Recommendation: promote — introduce an `objc_opaque_cap` type annotation forbidding user `InitListExpr` aggregate construction outside `isInRuntimeHeader` and generalize `ContainerChecks.cpp:221` diagnostic wording to distinguish opaque capabilities from `vatomic`.
 - Status:        open
+
+### LG-002: Indirect Pollable Function Pointers Erase `@nolatency` / `@cold` Effects
+- Found while:   Task 7a.4 / `vstd/include/vstd/runloop.h`, `compiler/src/AstBanChecks.cpp:787-830`
+- Symptom:       `VeriObjCVisitor::inspectCallSiteEffects` (`AstBanChecks.cpp:788`) inspects `CE->getDirectCallee()` only; C function pointer types such as `vrunloop_poll_fn` (`uint32_t (*)(void *, vticks, uint32_t)`) do not carry `@nolatency`, `@cold`, `@io`, `@blocking`, or `@alloc` effect qualifiers in the type system. Passing an unannotated or `@cold` callback to `vrunloop_register` outside `@nolatency` is not caught at the registration site unless the callback itself is annotated `veriobjc_nolatency` (or steady work uses the direct inline adapters).
+- Workaround:    Provide both (a) direct inline bounded adapters (`vrunloop_drain_spsc`, `vrunloop_drain_dma_ring`, `vrunloop_poll_timers`) whose callees are 100% statically visible in the caller's AST, and (b) `vrunloop_def` / `vrunloop_register` / `vrunloop_step` with an explicit header Contract Scorecard requiring every `vrunloop_poll_fn` implementation to carry `veriobjc_nolatency` so Task 2.8.1 rejects `@blocking`/`@io`/`@alloc`/`@cold` inside the callback body (`test_banned_runloop_blocking_in_step.m`, `test_banned_runloop_alloc_in_step.m`).
+- Candidate:     7c.1
+- Recommendation: promote — attach effect qualifiers to function pointer types so registering a non-`@nolatency` / `@cold` / `@blocking` callback into a steady-path table fails at compile time.
+- Status:        open
