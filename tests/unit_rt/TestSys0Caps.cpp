@@ -204,6 +204,10 @@ TEST(Sys0CapsGroup, MapCapInvalidArgsAndHugepageAlignmentFailClosed) {
     CHECK_FALSE(sys0_map_cap_is_valid(
         sys0_boot_map_dma(page_buf, 0x200000ULL, 4096u, SYS0_MAP_FLAG_HUGEPAGE_2MB)));
 
+    // Strict hardware 2MB hugepage >= 2MB but non-multiple of 2MB fails closed
+    CHECK_FALSE(sys0_map_cap_is_valid(
+        sys0_boot_map_dma(page_buf, 0x200000ULL, SYS0_PAGE_SIZE_2MB + 4096u, SYS0_MAP_FLAG_HUGEPAGE_2MB)));
+
     // Unaligned backing pointer for strict 2MB hugepage (even with 2MB size)
     CHECK_FALSE(sys0_map_cap_is_valid(
         sys0_boot_map_dma(page_buf + 1u, 0x200000ULL, SYS0_PAGE_SIZE_2MB, SYS0_MAP_FLAG_HUGEPAGE_2MB)));
@@ -211,6 +215,11 @@ TEST(Sys0CapsGroup, MapCapInvalidArgsAndHugepageAlignmentFailClosed) {
     // Unaligned physical address for strict 2MB hugepage
     CHECK_FALSE(sys0_map_cap_is_valid(
         sys0_boot_map_dma(page_buf, 0x1001ULL, SYS0_PAGE_SIZE_2MB, SYS0_MAP_FLAG_HUGEPAGE_2MB)));
+
+    // Strict hardware 2MB hugepage (non-freestanding) with aligned 2MB size & addresses succeeds
+    vmap_cap valid_strict_hp = sys0_boot_map_dma(
+        page_buf, 0x200000ULL, SYS0_PAGE_SIZE_2MB, SYS0_MAP_FLAG_HUGEPAGE_2MB);
+    CHECK_TRUE(sys0_map_cap_is_valid(valid_strict_hp));
 
     // Valid hugepage-sized freestanding fallback succeeds
     vmap_cap valid_hp = sys0_boot_map_dma(

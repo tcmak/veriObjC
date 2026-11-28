@@ -1,0 +1,13 @@
+# VeriObjC Phase 7 Low-Latency Friction Log (`docs/veriobjc-lowlatency-frictions.md`)
+
+Per Phase 7a Rule 8 and the Part C friction-log discipline (`phase-7-kickoff-7a-execution-guide-trigger-map-evidence-templates.md`), Phase 7a builds strictly as library headers over shipped `rt/` / `vstd/` / `sys0/` / `host/` primitives with **zero compiler plugin changes**. Every compiler/plugin sharp edge encountered while assembling the kit is recorded below as an append-only `LG-xxx` entry with its workaround and Block 7c promotion candidate.
+
+---
+
+### LG-001: Opaque Capability Aggregate Literal Forgery (`InitListExpr`) & Generic Diagnostic Wording
+- Found while:   Task 7a.2 / `sys0/include/sys0/mem.h`, `sys0/include/sys0/mmu.h`, `compiler/src/ContainerChecks.cpp:221-223`, `compiler/src/AstBanChecks.cpp:39`
+- Symptom:       1) `ContainerChecks.cpp:221-223` rejects any `MemberExpr` naming `payload_DoNotAccessDirectly`, so direct reads/writes on `vcore_set`, `varena_cap`, and `vmap_cap` fail at compile time with zero plugin changes, **but** the hardcoded diagnostic reads `"VeriObjC Violation: Direct vatomic payload access without linear acquire guard."` rather than naming the capability type. 2) More importantly, pure C23 aggregate initialization of complete by-value structs builds an `InitListExpr` — never a `MemberExpr` (even with designated initializers). Consequently `vcore_set c1 = { 0xFF };`, `vcore_set c2 = { .payload_DoNotAccessDirectly = ... };`, `(vcore_set){ 0 }`, and `vcore_set c4 = {};` compile cleanly under `-fsyntax-only` unless `InitListExpr` is checked by the plugin.
+- Workaround:    Keep `vcore_set`, `varena_cap`, and `vmap_cap` as flat by-value structs with `payload_DoNotAccessDirectly` (reusing the `MemberExpr` ban cleanly with zero compiler changes), enforce boot-only construction via `@cold @io` annotations (`annotate("objc_cold"), annotate("objc_effect_io")`), and embed a non-zero `SYS0_CAP_BOOT_SEAL` magic plus `SYS0_CAP_KIND_*` tag inside `payload_DoNotAccessDirectly` verified by every steady-path capability consumer so `{}` / `{0}` / forged-kind structs fail closed at runtime (tested in `tests/unit_rt/TestSys0Caps.cpp`). Scope `test_banned_capability_forged_init.m` in 7a.2 to calling `@cold @io` capability constructors outside `@cold`, paired with `test_banned_capability_direct_access.m` for member access rejection.
+- Candidate:     7c.2
+- Recommendation: promote — introduce an `objc_opaque_cap` type annotation forbidding user `InitListExpr` aggregate construction outside `isInRuntimeHeader` and generalize `ContainerChecks.cpp:221` diagnostic wording to distinguish opaque capabilities from `vatomic`.
+- Status:        closed

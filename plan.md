@@ -8,7 +8,7 @@ Every implementation step follows strict **Test-Driven Development (TDD: Red ➔
 
 ## 🧭 Progress Dashboard
 
-* **Overall Status:** Phases 0–5, Block 6.0 & Task 7a.1 Complete (`veriobjc-cc` SDK driver, `@cold` static staging file loader, `-isystem` C99 interop, mixed-size `@sealed` scope composition, real Z3 `QF_BV` SMT contract discharge, boot calibration & typed clock domains); **Next Up:** Task 7a.2 (Opaque Boot Capability Types)
+* **Overall Status:** Phases 0–5, Block 6.0 & Tasks 7a.1–7a.2 Complete (`veriobjc-cc` SDK driver, `@cold` static staging file loader, `-isystem` C99 interop, mixed-size `@sealed` scope composition, real Z3 `QF_BV` SMT contract discharge, boot calibration & typed clock domains, opaque boot capabilities); **Next Up:** Task 7a.3 (Hierarchical Timing Wheel & Deadlines)
 * **Compiler Substrate:** Clang / LLVM 23.1.5 (`clang-23`) + Z3 ≥ 4.8.12 (64-bit host prover), split cleanly across `PluginMain.cpp`, `AstBanChecks.cpp`, `CfgDataflowChecks.cpp`, `ContainerChecks.cpp`, `StaticDispatchLowering.cpp`, and `SmtContractVerifier.cpp`
 * **Test Framework:** CppUTest (`CPPUTEST_ROOT`)
 * **Build System:** CMake + Make / Ninja (portable `find_package(LLVM REQUIRED CONFIG)`)
@@ -291,10 +291,10 @@ Real-world external consumer dogfooding and soundness audits surfaced ten usabil
 - [x] **Task 7a.1: Boot Calibration & Typed Clock Domains (`<sys0/time.h>`)**
   - One-time `@cold` calibration pinning the cycles→nanoseconds multiplier/offset at boot; strong types (`vticks`, `vns`, `<vstd/strong.h>` discipline) make cross-clock-domain mixing a compile error; documented drift/resolution contract per platform.
   - All unit tests run on an injected virtual tick source instead of wall time (deterministic under simulation).
-- [ ] **Task 7a.2: Opaque Boot Capability Types (`vcore_set`, `varena_cap`, `vmap_cap`)**
-  - Nominal opaque structs with a private `payload_DoNotAccessDirectly` field: direct access rejection **reuses the existing `vatomic` plugin ban** (zero new mechanism) and only `@cold @io` boot functions (`<sys0/mem.h>` / `<sys0/mmu.h>`, platform shims) may produce them — pinned core sets, statically reserved arenas, hugepage/locked regions.
-  - Freestanding fallback: plain `veriobjc_stack` backing so CI stays hosted-toolchain-free and deterministic (mirrors the pure-CPU ternary fallback pattern, Task 5.7).
-  - Ban-corpus rows: `tests/plugin/negative/test_banned_capability_direct_access.m`, `test_banned_capability_forged_init.m`; valid: `test_valid_capability_boot_to_steady.m`.
+- [x] **Task 7a.2: Opaque Boot Capability Types (`vcore_set`, `varena_cap`, `vmap_cap`)**
+  - Nominal opaque structs with a private `payload_DoNotAccessDirectly` field in `<sys0/mem.h>` / `<sys0/mmu.h>`: direct access rejection **reuses the existing `vatomic` plugin ban** (zero new mechanism) and only `@cold @io` boot functions (`sys0_boot_reserve_cores`, `sys0_boot_reserve_arena`, `sys0_boot_map_dma`, `sys0_boot_map_from_arena`) produce sealed `SYS0_CAP_BOOT_SEAL` capabilities so zero-forged `{}` / `{0}` structs fail closed at runtime (documented in [`docs/veriobjc-lowlatency-frictions.md`](./docs/veriobjc-lowlatency-frictions.md) `LG-001` for Candidate 7c.2).
+  - Freestanding fallback: `sys0_arena_cap_bind_stack` / `sys0_map_cap_bind_stack` bind deterministically onto plain `veriobjc_stack` backing so CI stays hosted-toolchain-free and deterministic.
+  - Ban-corpus rows: `tests/plugin/negative/test_banned_capability_direct_access.m`, `test_banned_capability_forged_init.m` (+ `examples/banned/valid_objc_capability_{direct_access,forged_init}.m`); valid: `test_valid_capability_boot_to_steady.m`, `examples/capability_boot_to_steady.m`.
 - [ ] **Task 7a.3: Hierarchical Timing Wheel & Deadlines (`<vstd/timer.h>`)**
   - Constant-bounds timing wheel over `sys0_rdtsc` ticks; deadline objects consumable by the runloop and `veriobjc_spin_until`-style bounded waits; overflow/underflow fail closed with named diagnostics.
 - [ ] **Task 7a.4: Step-Based Runloop & Pollables (`<vstd/runloop.h>`)**
