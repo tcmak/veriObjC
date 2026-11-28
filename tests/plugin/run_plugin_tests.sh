@@ -343,6 +343,10 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="defaults to @cold and cannot be called from a @nolatency context"
     elif [[ "$base_name" == test_banned_clock_domain_mix* ]]; then
         EXPECTED_MSG="incompatible"
+    elif [[ "$base_name" == test_banned_capability_direct_access* ]]; then
+        EXPECTED_MSG="Direct vatomic payload access without linear acquire guard"
+    elif [[ "$base_name" == test_banned_capability_forged_init* ]]; then
+        EXPECTED_MSG="@cold function 'sys0_boot_reserve_arena' cannot be called from non-@cold function"
     fi
 
     EXTRA_PLUGIN_ARGS=()
