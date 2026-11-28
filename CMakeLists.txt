@@ -176,6 +176,7 @@ if(BUILD_TESTING)
         tests/unit_rt/TestHostIo.cpp
         tests/unit_rt/TestSys0Time.cpp
         tests/unit_rt/TestSys0Caps.cpp
+        tests/unit_rt/TestVstdTimer.cpp
     )
 
     target_compile_definitions(unit_rt_tests PRIVATE
@@ -189,6 +190,7 @@ if(BUILD_TESTING)
         tests/unit_rt/TestVstdWave1.cpp
         tests/unit_rt/TestVstdWave2And3.cpp
         tests/unit_rt/TestVstdWave4And5.cpp
+        tests/unit_rt/TestVstdTimer.cpp
         PROPERTIES COMPILE_OPTIONS "-x;objective-c++;-fno-exceptions"
     )
 
