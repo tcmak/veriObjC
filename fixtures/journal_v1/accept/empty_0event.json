@@ -1,0 +1,10 @@
+{
+  "fixture": "accept/empty_0event.bin",
+  "expected": "accept",
+  "error_code": "VJOURNAL_OK",
+  "type_tag_hex": "0x4a4e",
+  "elem_size": 64,
+  "elem_count": 0,
+  "byte_length": 24,
+  "tape_checksum_hex": "0x99249fbd"
+}

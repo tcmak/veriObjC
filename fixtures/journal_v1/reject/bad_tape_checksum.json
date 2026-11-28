@@ -1,0 +1,6 @@
+{
+  "fixture": "reject/bad_tape_checksum.bin",
+  "expected": "reject",
+  "error_code": "RT_JOURNAL_REPLAY_ERR_TAPE_FRAME",
+  "reason": "Outer VOBJ v1 FNV-1a-32 tape checksum fails after payload bit flip."
+}

@@ -1,0 +1,10 @@
+{
+  "fixture": "accept/spsc_dma_3event_state.bin",
+  "expected": "accept",
+  "role": "expected_final_vobj_v1_state",
+  "type_tag_hex": "0x7a50",
+  "elem_size": 24,
+  "elem_count": 1,
+  "byte_length": 48,
+  "checksum_hex": "0x6b7a3f07"
+}

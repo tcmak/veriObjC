@@ -1,0 +1,6 @@
+{
+  "fixture": "reject/clock_regression.bin",
+  "expected": "reject",
+  "error_code": "RT_JOURNAL_REPLAY_ERR_CLOCK_REGRESSION",
+  "reason": "Record 2 tick_raw (5) regresses behind record 1 tick_raw (20)."
+}

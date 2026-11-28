@@ -1,0 +1,11 @@
+{
+  "fixture": "accept/spsc_dma_3event.bin",
+  "expected": "accept",
+  "error_code": "RT_JOURNAL_REPLAY_OK",
+  "type_tag_hex": "0x4a4e",
+  "elem_size": 64,
+  "elem_count": 3,
+  "byte_length": 216,
+  "tape_checksum_hex": "0x42203e11",
+  "final_chain_hash_hex": "0xc0f636da"
+}

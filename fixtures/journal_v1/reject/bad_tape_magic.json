@@ -1,0 +1,6 @@
+{
+  "fixture": "reject/bad_tape_magic.bin",
+  "expected": "reject",
+  "error_code": "RT_JOURNAL_REPLAY_ERR_TAPE_FRAME",
+  "reason": "Outer VOBJ v1 header magic is 0xDEADBEEF instead of 'VOBJ' (0x564F424A)."
+}

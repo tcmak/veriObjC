@@ -1,0 +1,6 @@
+{
+  "fixture": "reject/bad_payload_len.bin",
+  "expected": "reject",
+  "error_code": "RT_JOURNAL_REPLAY_ERR_PAYLOAD_LEN",
+  "reason": "Record 0 payload_len (33) exceeds inline 32-byte payload capacity."
+}

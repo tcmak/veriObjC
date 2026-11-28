@@ -426,4 +426,36 @@ TEST(VstdJournalGroup, GoldenCorpusAcceptRejectAndEdgeCoverage) {
                     replay_book_callback, &replayed,
                     &replayed, sizeof(replayed), 1u, TAG_BOOK_STATE,
                     st3.data(), st3.size(), &rep));
+
+    // Corrupt prev_chain_hash directly (with recomputed record & outer tape checksums)
+    std::vector<uint8_t> bad_prev = jnl3;
+    struct veriobjc_tape_header *th_prev = (struct veriobjc_tape_header *)bad_prev.data();
+    struct veriobjc_journal_record_v1 *recs_prev =
+        (struct veriobjc_journal_record_v1 *)(bad_prev.data() + sizeof(*th_prev));
+    recs_prev[0].prev_chain_hash = 0xDEADBEEFu;
+    recs_prev[0].chain_hash = veriobjc_journal_record_hash(&recs_prev[0]);
+    th_prev->checksum = veriobjc_tape_checksum(th_prev, (const uint8_t *)recs_prev, th_prev->payload_bytes);
+    CHECK_EQUAL(VJOURNAL_ERR_CHAIN_HASH,
+                vjournal_validate_bytes(bad_prev.data(), bad_prev.size(), NULL, NULL));
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_CHAIN_HASH,
+                rt_journal_replay_and_verify_vobj(
+                    bad_prev.data(), bad_prev.size(),
+                    replay_book_callback, &replayed,
+                    &replayed, sizeof(replayed), 1u, TAG_BOOK_STATE,
+                    st3.data(), st3.size(), &rep));
+
+    // Payload mismatch when header checksum matches? Also test payload byte mismatch (when header differs at byte 6 via wrong tag)
+    // Note: wrong tag mismatches inside header (offset 6), while altered.net_position mismatched at header checksum (offset 20).
+    // Also test a crafted expected_vobj_buf whose 24-byte header matches actual_hdr identically,
+    // differing ONLY in payload byte 24, so pay_bytes[...] mismatch branch is exercised!
+    std::vector<uint8_t> same_hdr_bad_pay = st3;
+    same_hdr_bad_pay[sizeof(struct veriobjc_tape_header)] ^= 0xFFu;
+    memset(&replayed, 0, sizeof(replayed));
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_STATE_DIVERGENCE,
+                rt_journal_replay_and_verify_vobj(
+                    jnl3.data(), jnl3.size(),
+                    replay_book_callback, &replayed,
+                    &replayed, sizeof(replayed), 1u, TAG_BOOK_STATE,
+                    same_hdr_bad_pay.data(), same_hdr_bad_pay.size(), &rep));
+    UNSIGNED_LONGS_EQUAL(sizeof(struct veriobjc_tape_header), rep.divergence_byte_offset);
 }

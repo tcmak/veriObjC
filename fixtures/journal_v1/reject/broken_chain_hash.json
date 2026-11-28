@@ -1,0 +1,6 @@
+{
+  "fixture": "reject/broken_chain_hash.bin",
+  "expected": "reject",
+  "error_code": "RT_JOURNAL_REPLAY_ERR_CHAIN_HASH",
+  "reason": "Record 1 inner FNV-1a-32 chain_hash is corrupted despite recomputed outer VOBJ checksum."
+}

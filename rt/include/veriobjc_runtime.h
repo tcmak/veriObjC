@@ -1008,6 +1008,42 @@ static inline veriobjc_tape_error_t veriobjc_tape_validate_v1(
     return VERIOBJC_TAPE_OK;
 }
 
+// ---------------------------------------------------------------------------
+// Content-Addressed Journal v1 Wire Record (Task 7a.5 — shared by vstd & host)
+// ---------------------------------------------------------------------------
+
+#define VERIOBJC_JOURNAL_V1_TAG       0x4A4Eu     // "JN"
+#define VERIOBJC_JOURNAL_GENESIS_HASH 0x811c9dc5u // FNV-1a-32 offset basis
+#define VERIOBJC_JOURNAL_PAYLOAD_CAP  32u
+
+struct veriobjc_journal_record_v1 {
+    uint64_t seq;
+    uint64_t tick_raw;
+    uint16_t source_kind;
+    uint16_t source_id;
+    uint32_t payload_len;
+    uint32_t prev_chain_hash;
+    uint32_t chain_hash;
+    uint8_t  payload[VERIOBJC_JOURNAL_PAYLOAD_CAP];
+};
+
+static inline uint32_t veriobjc_journal_record_hash(
+    const struct veriobjc_journal_record_v1 *rec)
+{
+    uint32_t hash = rec->prev_chain_hash;
+    const uint8_t *prefix = (const uint8_t *)rec;
+    size_t prefix_len = offsetof(struct veriobjc_journal_record_v1, chain_hash);
+    for (size_t i = 0u; i < prefix_len; ++i) {
+        hash ^= (uint32_t)prefix[i];
+        hash *= 0x01000193u;
+    }
+    for (size_t i = 0u; i < VERIOBJC_JOURNAL_PAYLOAD_CAP; ++i) {
+        hash ^= (uint32_t)rec->payload[i];
+        hash *= 0x01000193u;
+    }
+    return hash;
+}
+
 extern const uint32_t veriobjc_rt_abi_version;
 
 #ifdef __cplusplus

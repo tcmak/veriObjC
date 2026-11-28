@@ -1,0 +1,6 @@
+{
+  "fixture": "reject/divergent_expected_state.bin",
+  "expected": "reject",
+  "error_code": "RT_JOURNAL_REPLAY_ERR_STATE_DIVERGENCE",
+  "reason": "Expected VOBJ v1 final state net_position differs by +10 from deterministic replay of accept/spsc_dma_3event.bin."
+}

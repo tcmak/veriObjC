@@ -1,0 +1,6 @@
+{
+  "fixture": "reject/seq_gap_tampered.bin",
+  "expected": "reject",
+  "error_code": "RT_JOURNAL_REPLAY_ERR_SEQ_GAP",
+  "reason": "Record at index 1 carries non-contiguous sequence number 2."
+}
