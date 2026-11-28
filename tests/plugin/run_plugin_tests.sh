@@ -347,6 +347,8 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="Direct vatomic payload access without linear acquire guard"
     elif [[ "$base_name" == test_banned_capability_forged_init* ]]; then
         EXPECTED_MSG="@cold function 'sys0_boot_reserve_arena' cannot be called from non-@cold function"
+    elif [[ "$base_name" == test_banned_timer_blocking_in_nolatency* ]]; then
+        EXPECTED_MSG="Banned blocking I/O in @nolatency context"
     fi
 
     EXTRA_PLUGIN_ARGS=()

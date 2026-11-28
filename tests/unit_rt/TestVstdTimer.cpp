@@ -32,6 +32,13 @@ vtimer_wheel_def(TestWheel, 3, 2, 16);
 // Horizon: 2^(2*2) = 16 ticks
 vtimer_wheel_def(TinyWheel, 2, 2, 4);
 
+// Three-level wheel: 2 bits/level, 3 levels, 8 max timers
+// Level 0: 4, Level 1: 4, Level 2: 4; Horizon: 2^(2*3) = 64 ticks
+vtimer_wheel_def(ThreeLevelWheel, 2, 3, 8);
+
+// Single-level wheel: 3 bits/level, 1 level, 4 max timers (Horizon: 8 ticks)
+vtimer_wheel_def(SingleLevelWheel, 3, 1, 4);
+
 // ---------------------------------------------------------------------------
 // TEST GROUP: VstdTimerGroup — Task 7a.3 Hierarchical Timing Wheel & Deadlines
 // ---------------------------------------------------------------------------
@@ -430,4 +437,90 @@ TEST(VstdTimerGroup, AdvanceNullWheel) {
 TEST(VstdTimerGroup, CancelNullWheel) {
     vtimer_status_t rc = vtimer_wheel_cancel((TestWheel *)NULL, 0u);
     CHECK_EQUAL(VTIMER_ERR_INVALID_ARG, rc);
+}
+
+// --- Multi-level cascade (L2 -> L1 -> L0), boundary wrap, non-head cancel & edge guards ---
+
+TEST(VstdTimerGroup, ThreeLevelCascadeAndWraparound) {
+    ThreeLevelWheel wheel;
+    vtimer_wheel_init(&wheel, (vticks){ .raw = 0ULL });
+
+    // Schedule across L0 (tick 3), L1 (tick 9), L2->L0 (tick 18), and L2->L1->L0 (tick 21)
+    CHECK_EQUAL(VTIMER_OK, vtimer_wheel_schedule(&wheel, 0u, (vdeadline){ .expiry = { .raw = 3ULL } }));
+    CHECK_EQUAL(VTIMER_OK, vtimer_wheel_schedule(&wheel, 1u, (vdeadline){ .expiry = { .raw = 9ULL } }));
+    CHECK_EQUAL(VTIMER_OK, vtimer_wheel_schedule(&wheel, 2u, (vdeadline){ .expiry = { .raw = 18ULL } }));
+    CHECK_EQUAL(VTIMER_OK, vtimer_wheel_schedule(&wheel, 3u, (vdeadline){ .expiry = { .raw = 21ULL } }));
+
+    uint32_t expired[8];
+    uint32_t count = 0u;
+
+    // Advance to 17: cascades L2[1] at tick 16 (slot 2 -> L0[2], slot 3 -> L1[1])
+    CHECK_EQUAL(VTIMER_OK, vtimer_wheel_advance(&wheel, (vticks){ .raw = 17ULL }, expired, 8u, &count));
+    UNSIGNED_LONGS_EQUAL(2u, count); // slots 0 and 1 fired
+    UNSIGNED_LONGS_EQUAL(2u, wheel.core.active_count);
+
+    // Advance to 21: fires slot 2 at 18, cascades L1[1] at 20, fires slot 3 at 21
+    CHECK_EQUAL(VTIMER_OK, vtimer_wheel_advance(&wheel, (vticks){ .raw = 21ULL }, expired, 8u, &count));
+    UNSIGNED_LONGS_EQUAL(2u, count);
+    UNSIGNED_LONGS_EQUAL(2u, expired[0]);
+    UNSIGNED_LONGS_EQUAL(3u, expired[1]);
+    UNSIGNED_LONGS_EQUAL(0u, wheel.core.active_count);
+
+    // Horizon boundary carry wrap: start at 55, schedule delta 57 -> expiry 112 (TestWheel horizon=64)
+    TestWheel w2;
+    vtimer_wheel_init(&w2, (vticks){ .raw = 55ULL });
+    CHECK_EQUAL(VTIMER_OK, vtimer_wheel_schedule(&w2, 4u, (vdeadline){ .expiry = { .raw = 112ULL } }));
+    CHECK_EQUAL(VTIMER_OK, vtimer_wheel_advance(&w2, (vticks){ .raw = 111ULL }, expired, 8u, &count));
+    UNSIGNED_LONGS_EQUAL(0u, count);
+    CHECK_EQUAL(VTIMER_OK, vtimer_wheel_advance(&w2, (vticks){ .raw = 112ULL }, expired, 8u, &count));
+    UNSIGNED_LONGS_EQUAL(1u, count);
+    UNSIGNED_LONGS_EQUAL(4u, expired[0]);
+}
+
+TEST(VstdTimerGroup, SingleLevelCancelTailAndAdvanceArgGuards) {
+    SingleLevelWheel sw;
+    vtimer_wheel_init(&sw, (vticks){ .raw = 5ULL });
+
+    // Schedule two timers into the SAME bucket (tick 10 -> bucket 2: head is 1 -> 0)
+    CHECK_EQUAL(VTIMER_OK, vtimer_wheel_schedule(&sw, 0u, (vdeadline){ .expiry = { .raw = 10ULL } }));
+    CHECK_EQUAL(VTIMER_OK, vtimer_wheel_schedule(&sw, 1u, (vdeadline){ .expiry = { .raw = 10ULL } }));
+
+    // Cancel tail entry (slot 0) to traverse non-head link in bucket list
+    CHECK_EQUAL(VTIMER_OK, vtimer_wheel_cancel(&sw, 0u));
+    UNSIGNED_LONGS_EQUAL(1u, sw.core.active_count);
+
+    // Invalid arg: out_cap > 0 with NULL out_ids
+    CHECK_EQUAL(VTIMER_ERR_INVALID_ARG,
+                vtimer_wheel_advance(&sw, (vticks){ .raw = 6ULL }, NULL, 4u, NULL));
+
+    // Valid: out_cap == 0 with NULL out_ids and NULL out_count when nothing expires
+    CHECK_EQUAL(VTIMER_OK,
+                vtimer_wheel_advance(&sw, (vticks){ .raw = 9ULL }, NULL, 0u, NULL));
+
+    uint32_t expired[4];
+    CHECK_EQUAL(VTIMER_OK,
+                vtimer_wheel_advance(&sw, (vticks){ .raw = 10ULL }, expired, 4u, NULL));
+    UNSIGNED_LONGS_EQUAL(1u, expired[0]);
+    UNSIGNED_LONGS_EQUAL(0u, sw.core.active_count);
+
+    // Multi-step partial drain (5 timers at tick 3, out_cap = 2 => partial in-loop, partial pre-loop, ok)
+    TestWheel pw;
+    vtimer_wheel_init(&pw, (vticks){ .raw = 0ULL });
+    for (uint32_t i = 0u; i < 5u; ++i) {
+        CHECK_EQUAL(VTIMER_OK, vtimer_wheel_schedule(&pw, i, (vdeadline){ .expiry = { .raw = 3ULL } }));
+    }
+    uint32_t out2[2];
+    uint32_t cnt = 0u;
+    CHECK_EQUAL(VTIMER_OK_PARTIAL, vtimer_wheel_advance(&pw, (vticks){ .raw = 4ULL }, out2, 2u, &cnt));
+    UNSIGNED_LONGS_EQUAL(2u, cnt);
+    UNSIGNED_LONGS_EQUAL(3ULL, pw.core.now.raw);
+
+    CHECK_EQUAL(VTIMER_OK_PARTIAL, vtimer_wheel_advance(&pw, (vticks){ .raw = 4ULL }, out2, 2u, &cnt));
+    UNSIGNED_LONGS_EQUAL(2u, cnt);
+    UNSIGNED_LONGS_EQUAL(3ULL, pw.core.now.raw);
+
+    CHECK_EQUAL(VTIMER_OK, vtimer_wheel_advance(&pw, (vticks){ .raw = 4ULL }, out2, 2u, &cnt));
+    UNSIGNED_LONGS_EQUAL(1u, cnt);
+    UNSIGNED_LONGS_EQUAL(4ULL, pw.core.now.raw);
+    UNSIGNED_LONGS_EQUAL(0u, pw.core.active_count);
 }

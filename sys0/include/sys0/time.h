@@ -36,52 +36,10 @@ extern "C" {
 // ---------------------------------------------------------------------------
 
 // --- Strong Types (vticks, vns) -------------------------------------------
-// vstrong_def is in rt/veriobjc_runtime.h: typedef struct { T raw; } Name;
-
-vstrong_def(vticks, uint64_t);
-vstrong_def(vns,    uint64_t);
-
-// vticks arithmetic (same-domain only)
-static inline vticks vticks_add(vticks a, vticks b) {
-    return (vticks){ .raw = a.raw + b.raw };
-}
-
-static inline vticks vticks_sub(vticks a, vticks b) {
-    return (vticks){ .raw = a.raw - b.raw };
-}
-
-static inline bool vticks_lt(vticks a, vticks b) {
-    return a.raw < b.raw;
-}
-
-static inline bool vticks_eq(vticks a, vticks b) {
-    return a.raw == b.raw;
-}
-
-static inline bool vticks_le(vticks a, vticks b) {
-    return a.raw <= b.raw;
-}
-
-// vns arithmetic (same-domain only)
-static inline vns vns_add(vns a, vns b) {
-    return (vns){ .raw = a.raw + b.raw };
-}
-
-static inline vns vns_sub(vns a, vns b) {
-    return (vns){ .raw = a.raw - b.raw };
-}
-
-static inline bool vns_lt(vns a, vns b) {
-    return a.raw < b.raw;
-}
-
-static inline bool vns_eq(vns a, vns b) {
-    return a.raw == b.raw;
-}
-
-static inline bool vns_le(vns a, vns b) {
-    return a.raw <= b.raw;
-}
+// vticks/vns and their helpers now live in rt/veriobjc_runtime.h (hoisted in
+// 7a.3b) so that vstd/ headers can use them without importing sys0/.
+// vstrong_def, vticks_*, vns_* are all available via #include "veriobjc_runtime.h"
+// which this file already includes on line 2.
 
 // --- Hardware Cycle Counter -----------------------------------------------
 

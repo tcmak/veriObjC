@@ -129,6 +129,9 @@ for corpus_file in "$REPO_ROOT"/examples/banned/valid_objc_*.m; do
         valid_objc_capability_forged_init.m)
             EXPECTED_DIAG="@cold function 'sys0_boot_reserve_arena' cannot be called from non-@cold function"
             ;;
+        valid_objc_timer_blocking_in_nolatency.m)
+            EXPECTED_DIAG="Banned blocking I/O in @nolatency context"
+            ;;
         valid_objc_unchecked_vresult.m)
             EXPECTED_DIAG="Unchecked vresult access"
             ;;

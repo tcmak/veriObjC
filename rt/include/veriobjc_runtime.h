@@ -423,6 +423,72 @@ typedef struct __veriobjc_inferred_auto {
     typedef struct { UnderlyingType raw; } Name
 
 // ---------------------------------------------------------------------------
+// Strong Clock-Domain Types (vticks, vns) — hoisted from <sys0/time.h>
+// for cross-layer accessibility (vstd may import rt but not sys0).
+// ---------------------------------------------------------------------------
+
+vstrong_def(vticks, uint64_t);
+vstrong_def(vns,    uint64_t);
+
+// vticks arithmetic (same-domain only)
+static inline vticks vticks_add(vticks a, vticks b) {
+    return (vticks){ .raw = a.raw + b.raw };
+}
+
+static inline vticks vticks_sub(vticks a, vticks b) {
+    return (vticks){ .raw = a.raw - b.raw };
+}
+
+static inline bool vticks_lt(vticks a, vticks b) {
+    return a.raw < b.raw;
+}
+
+static inline bool vticks_eq(vticks a, vticks b) {
+    return a.raw == b.raw;
+}
+
+static inline bool vticks_le(vticks a, vticks b) {
+    return a.raw <= b.raw;
+}
+
+static inline bool vticks_gt(vticks a, vticks b) {
+    return a.raw > b.raw;
+}
+
+static inline bool vticks_ge(vticks a, vticks b) {
+    return a.raw >= b.raw;
+}
+
+// vns arithmetic (same-domain only)
+static inline vns vns_add(vns a, vns b) {
+    return (vns){ .raw = a.raw + b.raw };
+}
+
+static inline vns vns_sub(vns a, vns b) {
+    return (vns){ .raw = a.raw - b.raw };
+}
+
+static inline bool vns_lt(vns a, vns b) {
+    return a.raw < b.raw;
+}
+
+static inline bool vns_eq(vns a, vns b) {
+    return a.raw == b.raw;
+}
+
+static inline bool vns_le(vns a, vns b) {
+    return a.raw <= b.raw;
+}
+
+static inline bool vns_gt(vns a, vns b) {
+    return a.raw > b.raw;
+}
+
+static inline bool vns_ge(vns a, vns b) {
+    return a.raw >= b.raw;
+}
+
+// ---------------------------------------------------------------------------
 // Compile-Time Reflection (@reflect), SoA Transmuter (objc_soa),
 // vvariant / vmatch, vtrait, Monomorphization Budgets, Static Topology &
 // Fixed Task DAGs (vasync), and Built-in-Place Construction (Section 2.8)
