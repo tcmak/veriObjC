@@ -280,6 +280,7 @@ TEST(VstdJournalGroup, GoldenCorpusAcceptRejectAndEdgeCoverage) {
     std::vector<uint8_t> jnl0 = load_journal_fixture("fixtures/journal_v1/accept/empty_0event.bin");
     uint32_t cnt0 = 99u;
     CHECK_EQUAL(VJOURNAL_OK, vjournal_validate_bytes(jnl0.data(), jnl0.size(), &cnt0, NULL));
+    CHECK_EQUAL(VJOURNAL_OK, vjournal_validate_bytes(jnl0.data(), jnl0.size(), NULL, NULL));
     UNSIGNED_LONGS_EQUAL(0u, cnt0);
 
     // 2. Reject corpus: every malformed / tampered fixture produces its exact fail-closed code
@@ -393,6 +394,26 @@ TEST(VstdJournalGroup, GoldenCorpusAcceptRejectAndEdgeCoverage) {
                     NULL, 0u, replay_book_callback, &replayed,
                     &replayed, sizeof(replayed), 1u, TAG_BOOK_STATE,
                     st3.data(), st3.size(), NULL));
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_INVALID_ARG,
+                rt_journal_replay_and_verify_vobj(
+                    jnl3.data(), jnl3.size(), NULL, &replayed,
+                    &replayed, sizeof(replayed), 1u, TAG_BOOK_STATE,
+                    st3.data(), st3.size(), NULL));
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_INVALID_ARG,
+                rt_journal_replay_and_verify_vobj(
+                    jnl3.data(), jnl3.size(), replay_book_callback, &replayed,
+                    NULL, sizeof(replayed), 1u, TAG_BOOK_STATE,
+                    st3.data(), st3.size(), NULL));
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_INVALID_ARG,
+                rt_journal_replay_and_verify_vobj(
+                    jnl3.data(), jnl3.size(), replay_book_callback, &replayed,
+                    &replayed, 0u, 1u, TAG_BOOK_STATE,
+                    st3.data(), st3.size(), NULL));
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_INVALID_ARG,
+                rt_journal_replay_and_verify_vobj(
+                    jnl3.data(), jnl3.size(), replay_book_callback, &replayed,
+                    &replayed, sizeof(replayed), 1u, TAG_BOOK_STATE,
+                    NULL, st3.size(), NULL));
     CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_CALLBACK_ABORT,
                 rt_journal_replay_and_verify_vobj(
                     jnl3.data(), jnl3.size(),
@@ -405,6 +426,14 @@ TEST(VstdJournalGroup, GoldenCorpusAcceptRejectAndEdgeCoverage) {
                     replay_book_callback, &replayed,
                     &replayed, sizeof(replayed), 1u, TAG_BOOK_STATE,
                     st3.data(), st3.size() - 1u, NULL));
+    uint8_t padded_st[128] = { 0 };
+    memcpy(padded_st, st3.data(), st3.size());
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_STATE_DIVERGENCE,
+                rt_journal_replay_and_verify_vobj(
+                    jnl3.data(), jnl3.size(),
+                    replay_book_callback, &replayed,
+                    &replayed, sizeof(replayed), 1u, TAG_BOOK_STATE,
+                    padded_st, st3.size() + 1u, NULL));
 
     // Invalid source_kind inside a wire journal with recomputed chain & tape checksums
     std::vector<uint8_t> bad_src = jnl3;

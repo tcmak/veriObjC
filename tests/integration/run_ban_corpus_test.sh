@@ -203,7 +203,7 @@ for corpus_file in "$REPO_ROOT"/examples/banned/valid_objc_*.m; do
         exit 1
     fi
 
-    if echo "$PLUGIN_OUT" | grep -q "$EXPECTED_DIAG"; then
+    if grep -q "$EXPECTED_DIAG" <<< "$PLUGIN_OUT"; then
         echo "[PASS] $base_name: clean under stock Clang 23, rejected by VeriObjC with '$EXPECTED_DIAG'"
     else
         echo "[FAIL] Corpus file $base_name failed under VeriObjC plugin, but missing expected diagnostic!"
