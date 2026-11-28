@@ -349,6 +349,10 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="@cold function 'sys0_boot_reserve_arena' cannot be called from non-@cold function"
     elif [[ "$base_name" == test_banned_timer_blocking_in_nolatency* ]]; then
         EXPECTED_MSG="Banned blocking I/O in @nolatency context"
+    elif [[ "$base_name" == test_banned_runloop_blocking_in_step* ]]; then
+        EXPECTED_MSG="Banned blocking I/O in @nolatency context"
+    elif [[ "$base_name" == test_banned_runloop_alloc_in_step* ]]; then
+        EXPECTED_MSG="@alloc not permitted in @nolatency context"
     fi
 
     EXTRA_PLUGIN_ARGS=()
