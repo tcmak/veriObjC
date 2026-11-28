@@ -353,6 +353,8 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="Banned blocking I/O in @nolatency context"
     elif [[ "$base_name" == test_banned_runloop_alloc_in_step* ]]; then
         EXPECTED_MSG="@alloc not permitted in @nolatency context"
+    elif [[ "$base_name" == test_banned_journal_host_load_in_nolatency* ]]; then
+        EXPECTED_MSG="@cold function 'veriobjc_host_load_file_staged' cannot be called from non-@cold function"
     fi
 
     EXTRA_PLUGIN_ARGS=()
