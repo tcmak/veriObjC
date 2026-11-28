@@ -18,6 +18,21 @@ static vticks virtual_tick_reader(void *ctx) {
     return (vticks){ .raw = state->current_tick };
 }
 
+// Sequenced tick source: returns values from an array in order.
+struct sequenced_tick_state {
+    const uint64_t *values;
+    uint32_t        count;
+    uint32_t        index;
+};
+
+static vticks sequenced_tick_reader(void *ctx) {
+    struct sequenced_tick_state *state = (struct sequenced_tick_state *)ctx;
+    if (state->index < state->count) {
+        return (vticks){ .raw = state->values[state->index++] };
+    }
+    return (vticks){ .raw = 0ULL };
+}
+
 // ---------------------------------------------------------------------------
 // TEST GROUP: Sys0TimeGroup — Task 7a.1 Boot Calibration & Typed Clock Domains
 // ---------------------------------------------------------------------------
@@ -130,6 +145,37 @@ TEST(Sys0TimeGroup, CalibrationInit2_4GHz) {
     UNSIGNED_LONGS_EQUAL(12ULL, cal.denom);
 }
 
+TEST(Sys0TimeGroup, CalibrationInitOddFrequency) {
+    // Test an odd frequency where gcd(1e9, freq) = 1
+    // 2999999999 Hz (prime-ish): gcd is 1, so numer=1e9, denom=2999999999
+    struct sys0_clock_cal cal;
+    bool ok = sys0_clock_cal_init(&cal, 2999999999ULL, (vticks){ .raw = 0ULL });
+    CHECK_TRUE(ok);
+    // After binary GCD, 'a' stays odd throughout; both a=1e9 and b=2999999999
+    // are odd after stripping shared powers of two (there are none, since
+    // 2999999999 is odd). Then a=1e9 is even → stripped → ...
+    // The important thing is it produces valid numer/denom.
+    CHECK_TRUE(cal.numer > 0ULL);
+    CHECK_TRUE(cal.denom > 0ULL);
+    // Verify the fraction is correct: numer/denom = 1e9/freq
+    // numer * freq == denom * 1e9
+    UNSIGNED_LONGS_EQUAL(cal.numer * 2999999999ULL, cal.denom * 1000000000ULL);
+}
+
+TEST(Sys0TimeGroup, CalibrationInitEvenAfterStrippingSharedPowersOfTwo) {
+    // Frequency where after stripping shared powers of two, 'a' (from 1e9)
+    // is still even. 1e9 = 2^9 * 1953125. If freq shares exactly 2^9
+    // but no more, then after shared-shift, a = 1953125 (odd).
+    // Use freq = 512 * 3 = 1536 (shares 2^9 with 1e9 = 2^9 * 1953125).
+    struct sys0_clock_cal cal;
+    bool ok = sys0_clock_cal_init(&cal, 1536ULL, (vticks){ .raw = 0ULL });
+    CHECK_TRUE(ok);
+    // gcd(1e9, 1536) = gcd(2^9*1953125, 2^9*3) = 512 * gcd(1953125, 3) = 512*1 = 512
+    // numer = 1e9/512 = 1953125, denom = 1536/512 = 3
+    UNSIGNED_LONGS_EQUAL(1953125ULL, cal.numer);
+    UNSIGNED_LONGS_EQUAL(3ULL, cal.denom);
+}
+
 TEST(Sys0TimeGroup, CalibrationDegenerateZeroFrequency) {
     struct sys0_clock_cal cal;
     bool ok = sys0_clock_cal_init(&cal, 0ULL, (vticks){ .raw = 0ULL });
@@ -143,6 +189,11 @@ TEST(Sys0TimeGroup, CalibrationDegenerateZeroFrequency) {
 TEST(Sys0TimeGroup, CalibrationNullPointer) {
     bool ok = sys0_clock_cal_init(nullptr, 3000000000ULL, (vticks){ .raw = 0ULL });
     CHECK_FALSE(ok);
+}
+
+TEST(Sys0TimeGroup, CalibrationIsValidNull) {
+    // Cover the null branch of sys0_clock_cal_is_valid
+    CHECK_FALSE(sys0_clock_cal_is_valid(nullptr));
 }
 
 // --- Conversion Tests ---
@@ -186,13 +237,32 @@ TEST(Sys0TimeGroup, TicksToNanosecondsRoundHalfUp) {
     vns truncated = sys0_ticks_to_ns(&cal, (vticks){ .raw = 2ULL });
     vns rounded   = sys0_ticks_to_ns_round(&cal, (vticks){ .raw = 2ULL });
     UNSIGNED_LONGS_EQUAL(0ULL, truncated.raw);  // 2*1/3 = 0
-    UNSIGNED_LONGS_EQUAL(1ULL, rounded.raw);    // (2*1 + 1)/3 = 1
+    UNSIGNED_LONGS_EQUAL(1ULL, rounded.raw);    // frac=2, half=1 → round up
 
     // 5 ticks = 1.666 ns → truncated = 1, rounded = 2
     truncated = sys0_ticks_to_ns(&cal, (vticks){ .raw = 5ULL });
     rounded   = sys0_ticks_to_ns_round(&cal, (vticks){ .raw = 5ULL });
     UNSIGNED_LONGS_EQUAL(1ULL, truncated.raw);  // 5*1/3 = 1
-    UNSIGNED_LONGS_EQUAL(2ULL, rounded.raw);    // (5*1 + 1)/3 = 2
+    UNSIGNED_LONGS_EQUAL(2ULL, rounded.raw);    // frac=2, half=1 → round up
+
+    // 3 ticks = 1.0 ns → truncated = rounded = 1 (no rounding needed)
+    truncated = sys0_ticks_to_ns(&cal, (vticks){ .raw = 3ULL });
+    rounded   = sys0_ticks_to_ns_round(&cal, (vticks){ .raw = 3ULL });
+    UNSIGNED_LONGS_EQUAL(1ULL, truncated.raw);
+    UNSIGNED_LONGS_EQUAL(1ULL, rounded.raw);    // frac=0, half=1 → no round
+}
+
+TEST(Sys0TimeGroup, TicksToNsRoundNullCalibration) {
+    // Cover null branch of sys0_ticks_to_ns_round
+    vns ns = sys0_ticks_to_ns_round(nullptr, (vticks){ .raw = 100ULL });
+    UNSIGNED_LONGS_EQUAL(0ULL, ns.raw);
+}
+
+TEST(Sys0TimeGroup, TicksToNsRoundDegenerateCalibration) {
+    struct sys0_clock_cal cal;
+    sys0_clock_cal_init(&cal, 0ULL, (vticks){ .raw = 0ULL });
+    vns ns = sys0_ticks_to_ns_round(&cal, (vticks){ .raw = 100ULL });
+    UNSIGNED_LONGS_EQUAL(0ULL, ns.raw);
 }
 
 TEST(Sys0TimeGroup, NanosecondsToTicks) {
@@ -248,6 +318,61 @@ TEST(Sys0TimeGroup, ConversionNullCalibration) {
     UNSIGNED_LONGS_EQUAL(0ULL, t.raw);
 }
 
+// --- Overflow Safety Tests ---
+
+TEST(Sys0TimeGroup, OverflowSafeLargeTickDelta) {
+    // Real-world scenario: 2,999,999,999 Hz TSC (gcd=1 with 1e9)
+    // With the old naive (delta * numer) / denom, 55 billion ticks would overflow.
+    // With muldiv64, it handles arbitrary deltas.
+    struct sys0_clock_cal cal;
+    sys0_clock_cal_init(&cal, 2999999999ULL, (vticks){ .raw = 0ULL });
+
+    // Large delta: 60 billion ticks (~20 seconds at 3 GHz)
+    vticks big = { .raw = 60000000000ULL };
+    vns ns = sys0_ticks_to_ns(&cal, big);
+    // Expected: 60e9 * (1e9/gcd) / (2999999999/gcd)
+    // Since gcd(1e9, 2999999999) = 1: 60e9 * 1e9 / 2999999999
+    //   = 60000000000 * 1000000000 / 2999999999
+    //   = 20000000006 (truncated)
+    // Via muldiv64: q = 60e9 / 2999999999 = 20, r = 20
+    //   base = 20 * 1e9 + (20 * 1e9) / 2999999999
+    //        = 20000000000 + 20000000000 / 2999999999
+    //        = 20000000000 + 6 = 20000000006
+    UNSIGNED_LONGS_EQUAL(20000000006ULL, ns.raw);
+}
+
+TEST(Sys0TimeGroup, OverflowSafeLargeNsToTicks) {
+    // Reverse direction: large ns → ticks, also overflow-safe
+    struct sys0_clock_cal cal;
+    sys0_clock_cal_init(&cal, 2999999999ULL, (vticks){ .raw = 0ULL });
+
+    // 20 billion nanoseconds = ~20 seconds
+    vns big_ns = { .raw = 20000000000ULL };
+    vticks t = sys0_ns_to_ticks(&cal, big_ns);
+    // Expected: 20e9 * 2999999999 / 1e9
+    // Via muldiv64: q = 20e9 / 1e9 = 20, r = 0
+    //   base = 20 * 2999999999 = 59999999980
+    UNSIGNED_LONGS_EQUAL(59999999980ULL, t.raw);
+}
+
+TEST(Sys0TimeGroup, OverflowSafeRoundHalfUpLargeDelta) {
+    // Round-half-up must also be overflow-safe
+    struct sys0_clock_cal cal;
+    sys0_clock_cal_init(&cal, 2999999999ULL, (vticks){ .raw = 0ULL });
+
+    vticks big = { .raw = 60000000000ULL };
+    vns ns_round = sys0_ticks_to_ns_round(&cal, big);
+    // The truncated result is 20000000006. The fractional remainder
+    // determines rounding. The result should be close.
+    CHECK_TRUE(ns_round.raw >= 20000000006ULL);
+    CHECK_TRUE(ns_round.raw <= 20000000007ULL);
+}
+
+TEST(Sys0TimeGroup, MulDiv64DenomZero) {
+    // Cover denom==0 branch
+    UNSIGNED_LONGS_EQUAL(0ULL, sys0_muldiv64(42ULL, 1ULL, 0ULL));
+}
+
 // --- Elapsed Since Epoch ---
 
 TEST(Sys0TimeGroup, ElapsedNsSinceEpoch) {
@@ -272,24 +397,31 @@ TEST(Sys0TimeGroup, ElapsedNsDegenerateCalibration) {
     UNSIGNED_LONGS_EQUAL(0ULL, e.raw);
 }
 
-// --- Virtual Clock Calibration ---
+TEST(Sys0TimeGroup, ElapsedNsNullCalibration) {
+    // Cover null branch of sys0_elapsed_ns
+    vns e = sys0_elapsed_ns(nullptr, (vticks){ .raw = 999ULL });
+    UNSIGNED_LONGS_EQUAL(0ULL, e.raw);
+}
+
+// --- Virtual Clock Calibration (new 2-arg API) ---
 
 TEST(Sys0TimeGroup, CalibrationFromVirtualClock3GHz) {
-    // Simulate a 3 GHz clock: 3000 ticks in 1000 ns (1 µs)
-    struct virtual_tick_state state = { .current_tick = 0ULL };
+    // Simulate a 3 GHz clock: virtual clock returns 0 then 3000 ticks
+    // across a 1000 ns (1 µs) calibration window.
+    uint64_t seq[] = { 0ULL, 3000ULL };
+    struct sequenced_tick_state state = { .values = seq, .count = 2, .index = 0 };
     struct sys0_virtual_clock vc = {
-        .read_fn = virtual_tick_reader,
+        .read_fn = sequenced_tick_reader,
         .ctx     = &state
     };
 
-    vticks start = { .raw = 0ULL };
-    vticks end   = { .raw = 3000ULL };
-
     struct sys0_clock_cal cal;
-    bool ok = sys0_clock_cal_init_from_virtual(&cal, &vc, 1000ULL, start, end);
+    bool ok = sys0_clock_cal_init_from_virtual(&cal, &vc, 1000ULL);
     CHECK_TRUE(ok);
     CHECK_TRUE(sys0_clock_cal_is_valid(&cal));
     UNSIGNED_LONGS_EQUAL(3000000000ULL, cal.frequency_hz);
+    // epoch should be sample_start = 0
+    UNSIGNED_LONGS_EQUAL(0ULL, cal.epoch.raw);
 
     // Verify conversions work: 3 ticks = 1 ns
     vns ns = sys0_ticks_to_ns(&cal, (vticks){ .raw = 3ULL });
@@ -297,36 +429,66 @@ TEST(Sys0TimeGroup, CalibrationFromVirtualClock3GHz) {
 }
 
 TEST(Sys0TimeGroup, CalibrationFromVirtualClockZeroDelta) {
-    struct virtual_tick_state state = { .current_tick = 0ULL };
+    // Both samples return the same tick value → zero delta
+    uint64_t seq[] = { 100ULL, 100ULL };
+    struct sequenced_tick_state state = { .values = seq, .count = 2, .index = 0 };
     struct sys0_virtual_clock vc = {
-        .read_fn = virtual_tick_reader,
+        .read_fn = sequenced_tick_reader,
         .ctx     = &state
     };
 
-    vticks start = { .raw = 100ULL };
-    vticks end   = { .raw = 100ULL };  // zero delta
-
     struct sys0_clock_cal cal;
-    bool ok = sys0_clock_cal_init_from_virtual(&cal, &vc, 1000ULL, start, end);
+    bool ok = sys0_clock_cal_init_from_virtual(&cal, &vc, 1000ULL);
     CHECK_FALSE(ok);
     CHECK_FALSE(sys0_clock_cal_is_valid(&cal));
 }
 
 TEST(Sys0TimeGroup, CalibrationFromVirtualClockNullVC) {
     struct sys0_clock_cal cal;
-    vticks start = { .raw = 0ULL };
-    vticks end   = { .raw = 3000ULL };
-    bool ok = sys0_clock_cal_init_from_virtual(&cal, nullptr, 1000ULL, start, end);
+    bool ok = sys0_clock_cal_init_from_virtual(&cal, nullptr, 1000ULL);
     CHECK_FALSE(ok);
 }
 
-// --- sys0_read_ticks (typed wrapper) ---
+TEST(Sys0TimeGroup, CalibrationFromVirtualClockNullCal) {
+    struct virtual_tick_state state = { .current_tick = 0ULL };
+    struct sys0_virtual_clock vc = {
+        .read_fn = virtual_tick_reader,
+        .ctx     = &state
+    };
+    bool ok = sys0_clock_cal_init_from_virtual(nullptr, &vc, 1000ULL);
+    CHECK_FALSE(ok);
+}
 
-TEST(Sys0TimeGroup, ReadTicksReturnsVticks) {
-    // Just verify the typed wrapper compiles and returns a vticks
-    vticks t = sys0_read_ticks();
-    (void)t;
-    CHECK_TRUE(true);  // Compilation is the test
+TEST(Sys0TimeGroup, CalibrationFromVirtualClockZeroInterval) {
+    // known_interval_ns == 0 → degenerate
+    uint64_t seq[] = { 0ULL, 3000ULL };
+    struct sequenced_tick_state state = { .values = seq, .count = 2, .index = 0 };
+    struct sys0_virtual_clock vc = {
+        .read_fn = sequenced_tick_reader,
+        .ctx     = &state
+    };
+
+    struct sys0_clock_cal cal;
+    bool ok = sys0_clock_cal_init_from_virtual(&cal, &vc, 0ULL);
+    CHECK_FALSE(ok);
+}
+
+TEST(Sys0TimeGroup, CalibrationFromVirtualClockNonDivisibleInterval) {
+    // known_interval_ns = 700 (does not divide 1e9 evenly)
+    // 1e9 / 700 = 1428571, 1e9 % 700 = 300
+    // With 2100 ticks in 700 ns: freq = 2100 * 1428571 + (2100 * 300) / 700
+    //                                 = 2999999100 + 900 = 3000000000
+    uint64_t seq[] = { 0ULL, 2100ULL };
+    struct sequenced_tick_state state = { .values = seq, .count = 2, .index = 0 };
+    struct sys0_virtual_clock vc = {
+        .read_fn = sequenced_tick_reader,
+        .ctx     = &state
+    };
+
+    struct sys0_clock_cal cal;
+    bool ok = sys0_clock_cal_init_from_virtual(&cal, &vc, 700ULL);
+    CHECK_TRUE(ok);
+    UNSIGNED_LONGS_EQUAL(3000000000ULL, cal.frequency_hz);
 }
 
 // --- Cross-domain type safety (compile-time) ---
@@ -343,6 +505,7 @@ TEST(Sys0TimeGroup, TypeSafetyDistinctStructs) {
     // vticks_add accepts vticks, vns_add accepts vns — they are different types.
     // This test exists to document the design; the compile-time check is
     // that the functions have different parameter types.
+    // Cross-domain mixing is verified in tests/plugin/negative/test_banned_clock_domain_mix.m
     vticks ta = { .raw = 1ULL };
     vticks tb = { .raw = 2ULL };
     vticks tc = vticks_add(ta, tb);

@@ -121,7 +121,7 @@ for corpus_file in "$REPO_ROOT"/examples/banned/valid_objc_*.m; do
             EXPECTED_DIAG="defaults to @cold and cannot be called from a @nolatency context"
             ;;
         valid_objc_clock_cal_in_nolatency.m)
-            EXPECTED_DIAG="@cold function 'do_calibrate' cannot be called from non-@cold function"
+            EXPECTED_DIAG="@cold function 'sys0_clock_cal_init' cannot be called from non-@cold function"
             ;;
         valid_objc_unchecked_vresult.m)
             EXPECTED_DIAG="Unchecked vresult access"

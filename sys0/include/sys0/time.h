@@ -159,12 +159,13 @@ static inline vticks sys0_virtual_clock_read(const struct sys0_virtual_clock *vc
 // --- Calibration API (@cold) ----------------------------------------------
 
 // Initialize a calibration record from a known frequency.
-// This is a @cold boot-time operation.
+// This is a @cold boot-time operation: must only be called from @cold context.
 //
 // frequency_hz: the tick counter frequency in Hz (e.g. 3000000000 for 3 GHz).
 // epoch_ticks:  the tick reading at calibration time.
 //
 // Returns false if frequency_hz == 0 (degenerate/failed calibration).
+__attribute__((annotate("objc_cold")))
 static inline bool sys0_clock_cal_init(
     struct sys0_clock_cal *cal,
     uint64_t frequency_hz,
@@ -209,27 +210,29 @@ static inline bool sys0_clock_cal_init(
 }
 
 // Initialize a calibration record from a virtual clock source.
-// Reads two tick samples separated by a known nanosecond interval
-// to derive the frequency.  For deterministic tests, the virtual clock
-// source returns scripted values.
+// Reads two tick samples from the virtual clock to derive the frequency.
+// For deterministic tests, the virtual clock source returns scripted values.
+// This is a @cold boot-time operation.
+__attribute__((annotate("objc_cold")))
 static inline bool sys0_clock_cal_init_from_virtual(
     struct sys0_clock_cal *cal,
     const struct sys0_virtual_clock *vc,
-    uint64_t known_interval_ns,
-    vticks sample_start,
-    vticks sample_end
+    uint64_t known_interval_ns
 ) {
     if (!cal || !vc) {
         return false;
     }
+    vticks sample_start = sys0_virtual_clock_read(vc);
+    vticks sample_end   = sys0_virtual_clock_read(vc);
     uint64_t delta = sample_end.raw - sample_start.raw;
     if (delta == 0ULL || known_interval_ns == 0ULL) {
         return sys0_clock_cal_init(cal, 0ULL, sample_start);
     }
     // frequency = delta_ticks / (interval_ns / 1e9) = delta_ticks * 1e9 / interval_ns
-    // To avoid overflow on delta * 1e9, we compute carefully:
+    // Use quotient-remainder decomposition to avoid overflow on delta * 1e9:
+    //   delta * 1e9 = delta * (1e9 / interval_ns) * interval_ns
+    //               + delta * (1e9 % interval_ns)
     uint64_t freq_hz = delta * (1000000000ULL / known_interval_ns);
-    // Adjust for remainder: freq_hz += delta * (1e9 % interval_ns) / interval_ns
     uint64_t remainder_ns = 1000000000ULL % known_interval_ns;
     if (remainder_ns > 0ULL) {
         freq_hz += (delta * remainder_ns) / known_interval_ns;
@@ -237,36 +240,61 @@ static inline bool sys0_clock_cal_init_from_virtual(
     return sys0_clock_cal_init(cal, freq_hz, sample_start);
 }
 
+// --- Overflow-Safe Mul-Div Helper -----------------------------------------
+// Computes (x * numer) / denom without overflow for arbitrary 64-bit x,
+// using quotient-remainder decomposition:
+//   result = (x / denom) * numer + ((x % denom) * numer) / denom
+// This is freestanding-safe (no __uint128_t, no __udivti3).
+static inline uint64_t sys0_muldiv64(uint64_t x, uint64_t numer, uint64_t denom) {
+    if (denom == 0ULL) { return 0ULL; }
+    uint64_t q = x / denom;
+    uint64_t r = x % denom;
+    // q * numer: safe because q <= x and numer <= 1e9 (ns ratio numerator)
+    // r * numer: safe because r < denom and numer <= 1e9, so r * numer < denom * 1e9
+    //            which fits in uint64_t for any practical denom
+    return q * numer + (r * numer) / denom;
+}
+
 // --- Conversion Functions -------------------------------------------------
 
 // Convert a tick delta to nanoseconds using a calibration record.
 // Returns 0 ns on degenerate (failed) calibration.
+// Overflow-safe for arbitrary 64-bit tick deltas (centuries of uptime).
 static inline vns sys0_ticks_to_ns(const struct sys0_clock_cal *cal, vticks delta) {
     if (!cal || cal->denom == 0ULL || cal->frequency_hz == 0ULL) {
         return (vns){ .raw = 0ULL };
     }
-    // ns = raw * numer / denom  (truncating)
-    return (vns){ .raw = (delta.raw * cal->numer) / cal->denom };
+    return (vns){ .raw = sys0_muldiv64(delta.raw, cal->numer, cal->denom) };
 }
 
 // Convert a tick delta to nanoseconds with round-half-up.
+// Overflow-safe for arbitrary 64-bit tick deltas.
 static inline vns sys0_ticks_to_ns_round(const struct sys0_clock_cal *cal, vticks delta) {
     if (!cal || cal->denom == 0ULL || cal->frequency_hz == 0ULL) {
         return (vns){ .raw = 0ULL };
     }
-    uint64_t product = delta.raw * cal->numer;
+    // round-half-up: (x * numer + denom/2) / denom
+    //              = muldiv(x, numer, denom) + ((x % denom) * numer % denom + denom/2) / denom
+    // Simpler: compute truncated, then check remainder for rounding.
+    uint64_t q = delta.raw / cal->denom;
+    uint64_t r = delta.raw % cal->denom;
+    uint64_t base = q * cal->numer + (r * cal->numer) / cal->denom;
+    uint64_t frac = (r * cal->numer) % cal->denom;
     uint64_t half = cal->denom / 2ULL;
-    return (vns){ .raw = (product + half) / cal->denom };
+    if (frac >= half) {
+        base += 1ULL;
+    }
+    return (vns){ .raw = base };
 }
 
 // Convert nanoseconds to ticks using a calibration record.
 // Returns 0 ticks on degenerate calibration or zero numer.
+// Overflow-safe for arbitrary 64-bit nanosecond values.
 static inline vticks sys0_ns_to_ticks(const struct sys0_clock_cal *cal, vns ns_val) {
     if (!cal || cal->numer == 0ULL || cal->frequency_hz == 0ULL) {
         return (vticks){ .raw = 0ULL };
     }
-    // ticks = raw * denom / numer
-    return (vticks){ .raw = (ns_val.raw * cal->denom) / cal->numer };
+    return (vticks){ .raw = sys0_muldiv64(ns_val.raw, cal->denom, cal->numer) };
 }
 
 // Elapsed nanoseconds since calibration epoch.

@@ -341,6 +341,8 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="Banned raw or unchecked pointer cast to @sealed/@final class"
     elif [[ "$base_name" == test_banned_isystem_c99_in_nolatency* ]]; then
         EXPECTED_MSG="defaults to @cold and cannot be called from a @nolatency context"
+    elif [[ "$base_name" == test_banned_clock_domain_mix* ]]; then
+        EXPECTED_MSG="incompatible"
     fi
 
     EXTRA_PLUGIN_ARGS=()
