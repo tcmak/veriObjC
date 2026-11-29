@@ -8,7 +8,7 @@ Every implementation step follows strict **Test-Driven Development (TDD: Red ➔
 
 ## 🧭 Progress Dashboard
 
-* **Overall Status:** Phases 0–5, Block 6.0 & Block 7a (`7a.1`–`7a.5`) Complete (`veriobjc-cc` SDK driver, `@cold` static staging file loader, `-isystem` C99 interop, mixed-size `@sealed` scope composition, real Z3 `QF_BV` SMT contract discharge, boot calibration & typed clock domains, opaque boot capabilities, hierarchical timing wheel & deadlines, step-based runloop & pollables, ring traffic journal & bit-exact replay — audited in [`docs/phase-7a-review-audit.md`](./docs/phase-7a-review-audit.md); `6.0` `vosh`, `6.1` `vpm`, and `7a.6` `vpm` template deferred); **Next Up:** Track 1 — Block 7e (`7e.1`–`7e.5`) ➔ Block 7b Reference Demonstration (`7b` guide + `7b.1`–`7b.4`), or Track 2 — Block 7d Dialect Spec & Registry Automation (`7d.1`–`7d.5`)
+* **Overall Status:** Phases 0–5, Block 6.0 & Block 7a (`7a.1`–`7a.5`) Complete (`veriobjc-cc` SDK driver, `@cold` static staging file loader, `-isystem` C99 interop, mixed-size `@sealed` scope composition, real Z3 `QF_BV` SMT contract discharge, boot calibration & typed clock domains, opaque boot capabilities, hierarchical timing wheel & deadlines, step-based runloop & pollables, ring traffic journal & bit-exact replay — audited in [`docs/phase-7a-review-audit.md`](./docs/phase-7a-review-audit.md); `6.0` `vosh`, `6.1` `vpm`, and `7a.6` `vpm` template deferred); **Next Up:** Track 2 — Block 7d (`7d.1`–`7d.5`) & Track 1 — Block 7e (`7e.1`–`7e.5`) ➔ Block 7b (`7b.1`–`7b.4`) per [`phase-7-tracks-7d-7e-7b-execution-guide.md`](./phase-7-tracks-7d-7e-7b-execution-guide.md)
 * **Compiler Substrate:** Clang / LLVM 23.1.5 (`clang-23`) + Z3 ≥ 4.8.12 (64-bit host prover), split cleanly across `PluginMain.cpp`, `AstBanChecks.cpp`, `CfgDataflowChecks.cpp`, `ContainerChecks.cpp`, `StaticDispatchLowering.cpp`, and `SmtContractVerifier.cpp`
 * **Test Framework:** CppUTest (`CPPUTEST_ROOT`)
 * **Build System:** CMake + Make / Ninja (portable `find_package(LLVM REQUIRED CONFIG)`)
@@ -311,7 +311,7 @@ Real-world external consumer dogfooding and soundness audits surfaced ten usabil
 
 ### Block 7b — Reference Demonstration: HFT-Shaped Feed-Handler Pipeline (Dogfooding the Kit)
 
-*Entry gate & prerequisites (Part B #1):* Write the Block 7b execution guide (unlocked now that `7a.1`–`7a.5` are complete) and land the Block 7e kit components consumed by the pipeline (`7e.1` `vblocklist`, `7e.4` `vbatch`, plus `7e.3`/`7e.5` for checkpointed/partitioned replay evidence).
+*Entry gate & execution guide (Part B #1):* Execution plan pinned in [`phase-7-tracks-7d-7e-7b-execution-guide.md`](./phase-7-tracks-7d-7e-7b-execution-guide.md) (§5, Waves B1–B2). Land the Block 7e kit components consumed by the pipeline first (`7e.1` `vblocklist`, `7e.4` `vbatch`, plus `7e.3`/`7e.5` for checkpointed/partitioned replay evidence); hold **zero `compiler/` edits** throughout Block 7b.
 
 Rather than waiting for external adoption to validate Block 7a, the project builds its own demonstration: a self-contained, deterministic, HFT-shaped low-latency application assembled strictly from the 7a + 7e kit pieces. Its outputs — measurements, audit artifacts, and a friction log — are the evidence that gates Block 7c. (Portfolio precedent: the `vgeneric` frictions document, VG-001…VG-006; Phase 5 end-to-end integration examples, including the Task 5.2 `order_book_snapshot` lineage.)
 
