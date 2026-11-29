@@ -8,7 +8,7 @@ Every implementation step follows strict **Test-Driven Development (TDD: Red ➔
 
 ## 🧭 Progress Dashboard
 
-* **Overall Status:** Phases 0–5, Block 6.0 & Tasks 7a.1–7a.5 Complete (`veriobjc-cc` SDK driver, `@cold` static staging file loader, `-isystem` C99 interop, mixed-size `@sealed` scope composition, real Z3 `QF_BV` SMT contract discharge, boot calibration & typed clock domains, opaque boot capabilities, hierarchical timing wheel & deadlines, step-based runloop & pollables, ring traffic journal & bit-exact replay); **Next Up:** Task 7a.6 (`vpm init --template=lowlatency`, rides Task 6.1) / Block 7b Reference Demonstration
+* **Overall Status:** Phases 0–5, Block 6.0 & Block 7a (`7a.1`–`7a.5`) Complete (`veriobjc-cc` SDK driver, `@cold` static staging file loader, `-isystem` C99 interop, mixed-size `@sealed` scope composition, real Z3 `QF_BV` SMT contract discharge, boot calibration & typed clock domains, opaque boot capabilities, hierarchical timing wheel & deadlines, step-based runloop & pollables, ring traffic journal & bit-exact replay — audited in [`docs/phase-7a-review-audit.md`](./docs/phase-7a-review-audit.md); `6.0` `vosh`, `6.1` `vpm`, and `7a.6` `vpm` template deferred); **Next Up:** Track 1 — Block 7e (`7e.1`–`7e.5`) ➔ Block 7b Reference Demonstration (`7b` guide + `7b.1`–`7b.4`), or Track 2 — Block 7d Dialect Spec & Registry Automation (`7d.1`–`7d.5`)
 * **Compiler Substrate:** Clang / LLVM 23.1.5 (`clang-23`) + Z3 ≥ 4.8.12 (64-bit host prover), split cleanly across `PluginMain.cpp`, `AstBanChecks.cpp`, `CfgDataflowChecks.cpp`, `ContainerChecks.cpp`, `StaticDispatchLowering.cpp`, and `SmtContractVerifier.cpp`
 * **Test Framework:** CppUTest (`CPPUTEST_ROOT`)
 * **Build System:** CMake + Make / Ninja (portable `find_package(LLVM REQUIRED CONFIG)`)
@@ -268,14 +268,14 @@ Real-world external consumer dogfooding and soundness audits surfaced ten usabil
   Rejected indirect calls (function pointers / blocks) and bodyless non-`objc_vconstexpr` `extern` callees reachable directly or transitively from any `objc_hw_kernel` (`test_banned_hw_kernel_fnptr_call.m`, `test_banned_hw_kernel_extern_call.m`, `valid_objc_hw_kernel_fnptr_call.m`, `valid_objc_hw_kernel_extern_call.m`).
 - [x] **6.0.10 Ban Raw Pointer Casts to `@sealed` / `@final` Classes (`compiler/src/AstBanChecks.cpp`):**
   Banned forging untagged `@sealed` / `@final` object pointers via raw pointer casts or unchecked downcasts outside `veriobjc_alloc_sealed` (allowing only `veriobjc_sealed_alloc` with matching `sizeof(Cls)`, valid derived-to-base Objective-C upcasts, and null pointer constants) so `veriobjc_sealed_tag(obj)` never reads out-of-bounds memory behind raw buffers (`test_banned_raw_cast_to_sealed.m`, `valid_objc_raw_cast_to_sealed.m`, `examples/vvector_inplace_batch.m`).
-- [ ] **Task 6.0: `vosh` — Self-Hosted Zero-Boilerplate Scripting & Verification Runner (`tools/vosh/`)**
+- [ ] **[Deferred] Task 6.0: `vosh` — Self-Hosted Zero-Boilerplate Scripting & Verification Runner (`tools/vosh/`)**
   - Written in **VeriObjC itself** (compiled in Stage 2 of CMake using `clang-23` + `libVeriObjCPlugin.so`, audited with `--effects-report` proving 0 allocations/syscalls outside `vosh_os_posix.m` `@cold @io` quarantine).
   - Supports `#!/usr/bin/env vosh` shebang execution, `#line`-preserving top-level snippet wrapping (pre-wired `VERIOBJC_SCOPED_STACK` scratch arena), and FNV-1a-64 content-addressed binary caching (`~/.cache/vosh/`) for millisecond re-runs.
   - Supports inline `//!` verification pragmas (`//! verify: smt, effects, branch`, `//! max-survivors: 0`) and `vosh --inspect <script.m>` TUI summary displaying Z3 `QF_BV` proof status, surviving effects, unproven branches, and `nm` zero-dispatch/zero-heap audit.
 
-### Block 6.1 — Package Manager & Build Budget Runner (`vpm`)
+### Block 6.1 — Package Manager & Build Budget Runner (`vpm`) *(Deferred alongside Task 6.0 & Task 7a.6)*
 
-- [ ] **Task 6.1: `vpm` Bootstrap & Content-Addressed Artifact Store**
+- [ ] **[Deferred] Task 6.1: `vpm` Bootstrap & Content-Addressed Artifact Store**
   - Standalone CLI tool; pins the Clang/LLVM toolchain and manages a content-addressed store for verified `VOBJ` v1 snapshot images and build manifests (producer-agnostic, zero external repo coupling).
 - [ ] **Task 6.2: Package Manifest & Compile-Time Budget Enforcement**
   - Enforces per-package instantiation bytes (Task 2.8.5), `vregex` DFA table bytes, and static arena budgets at build time.
@@ -305,10 +305,13 @@ Real-world external consumer dogfooding and soundness audits surfaced ten usabil
   - Implemented 64-byte cache-line content-addressed ring traffic journal (`struct veriobjc_journal_record_v1`, `VERIOBJC_JOURNAL_V1_TAG`, `veriobjc_journal_record_hash` in `rt/include/veriobjc_runtime.h`; `vjournal_def`, `vjournal_init`, `vjournal_append_raw`, `vjournal_send_spsc`, `vjournal_submit_dma`, `vjournal_to_bytes`, `vjournal_validate_bytes` in `<vstd/journal.h>`) with self-declared overhead constants (`32B` metadata + `32B` payload per record + `24B` `veriobjc_tape_header`).
   - Implemented host replay & bit-exact `VOBJ v1` state verifier (`<host/journal_replay.h>`, `rt_journal_replay_and_verify_vobj`) emitting named Goose-style divergence diagnostics (`RT_JOURNAL_REPLAY_ERR_STATE_DIVERGENCE`), plus golden corpus `fixtures/journal_v1/{accept,reject}` (`.bin` + `.json`), `TestVstdJournal.cpp`, `test_valid_journal_steady.m`, `test_banned_journal_host_load_in_nolatency.m`, `examples/journal_ring_replay.m`, and `valid_objc_journal_host_load_in_nolatency.m`.
   - *Tier note:* in 7a, determinism is a **tested convention** (fixtures catch drift); the checked-property version is 7c.4.
-- [ ] **Task 7a.6: `vpm init --template=lowlatency` Starter Skeleton (rides Task 6.1)**
+  - *Wave-boundary closeout:* Block 7a (`7a.1`–`7a.5`) Audit Trifecta, `--effects-report`, `nm`/`llvm-objdump`, and Part B/C handoff recorded in [`docs/phase-7a-review-audit.md`](./docs/phase-7a-review-audit.md).
+- [ ] **[Deferred — rides Task 6.1 `vpm`] Task 7a.6: `vpm init --template=lowlatency` Starter Skeleton**
   - A working end-to-end example composing 7a.1–7a.5: boot phase (`@cold` staging + capability reservation) → steady runloop with ring pair + timing wheel → journaling + offline replay; the onboarding artifact for "anyone can start a low-latency project."
 
 ### Block 7b — Reference Demonstration: HFT-Shaped Feed-Handler Pipeline (Dogfooding the Kit)
+
+*Entry gate & prerequisites (Part B #1):* Write the Block 7b execution guide (unlocked now that `7a.1`–`7a.5` are complete) and land the Block 7e kit components consumed by the pipeline (`7e.1` `vblocklist`, `7e.4` `vbatch`, plus `7e.3`/`7e.5` for checkpointed/partitioned replay evidence).
 
 Rather than waiting for external adoption to validate Block 7a, the project builds its own demonstration: a self-contained, deterministic, HFT-shaped low-latency application assembled strictly from the 7a + 7e kit pieces. Its outputs — measurements, audit artifacts, and a friction log — are the evidence that gates Block 7c. (Portfolio precedent: the `vgeneric` frictions document, VG-001…VG-006; Phase 5 end-to-end integration examples, including the Task 5.2 `order_book_snapshot` lineage.)
 
@@ -344,7 +347,9 @@ Each example validates one belief veriObjC makes about the world, carries a one-
 
 *Build order: v1 — 1 and 4 first (the pipeline's components), then 2; measured examples land in their marked pass; provenance notes attribute the motivating chapter without embedding sourced code.*
 
-### Block 7c — Language-Property Hardening (gated on Block 7b evidence)
+### Block 7c — Language-Property Hardening (gated on Block 7b evidence + `7d.2` stability tier)
+
+*Entry gate (Part B #2):* No task in Block 7c enters planning or gets an execution guide until (a) the **Task 7b.4 Justification Memo** marks its candidate row `promote` backed by committed `7b.3`/`7e.5` artifacts, and (b) its substrate holds a `≥ Stable` tier grade in **Task 7d.2** (`docs/stability.md`). Absence of evidence = `defer`.
 
 - [ ] **Task 7c.1: Effect-Carrying Function Types (promote `@nolatency` from attribute to function-type property — gated by the 7b.4 memo)**
   - Function types carry effect bounds (Koka-style); transitive callee restriction then falls out of ordinary type compatibility, and the shipped Task 2.8.1 call-graph check becomes the migration bridge rather than a new enforcement.
@@ -414,6 +419,8 @@ Each example validates one belief veriObjC makes about the world, carries a one-
 **Siting & gates (amendment):** Phase 8 is a *sibling of the SMT track*, not dependent on Blocks 7a–7c; parts of it precede Phase 7 items. Two hard gates: (1) every refinement diagnostic enters the Task 7d.1 descriptor registry and passes the Task 7d.3 automated compliance gate — this is the largest diagnostic-vocabulary expansion the dialect has taken, and it must be born pre-wired or the dialect spec is stale on arrival; (2) Block 8.0 (reconciliation) runs first so existing special-purpose checks demote onto the refinement machinery instead of doubling enforcement paths.
 
 ### Block 8.0 — Reconciliation of Existing Bounds Machinery (amendment; runs first)
+
+*Entry gate (Part B #3 & #4):* Requires **Task 7d.1** (`docs/spec/dialect-v0/` descriptor registry) + **Task 7d.3** (`check_diag_registry.sh`) to be live first so every Phase 8 diagnostic is born registered; the Phase 8 execution guide is written from the `7d.1` registry + `8.0.1` reconciliation inventory.
 
 - [ ] **Task 8.0.1: Demote or Deduplicate Existing Bounds/Index Checks onto Refinements**
   - Inventory each special-purpose mechanism as either a refinement-obligation instance or a knowingly kept separate check (rationale filed in the 7d.1 descriptor registry): 7c.3 `// lmax: N` loop bounds (special case: constant range refinements), 7a.4 runloop step-bounds contracts, 7e.1 blocklist index obligations (`i < MaxBlocks * BlockSize`), Task 2.6.1 context caps.
