@@ -14,7 +14,7 @@ Every implementation step follows strict **Test-Driven Development (TDD: Red ➔
 * **Build System:** CMake + Make / Ninja (portable `find_package(LLVM REQUIRED CONFIG)`)
 * **Version Control:** Git (`main` / `master`, standalone repository with zero external submodules)
 * **CLI & Build Guide:** See [`BUILDING.md`](./BUILDING.md) for command line instructions.
-* **Planned (Draft):** Phase 7 — 7a Low-Latency Library Kit (zero compiler changes), 7b Reference Demonstration (dogfooding the kit; two-pass v1/v2 measurement around Phase 8), 7c Language-Property Hardening (gated on 7b evidence), 7d Dialect Spec & Stability Governance (order-independent; Hare-inspired), 7e Computational-Finance Lessons Applied (blocklist allocator, false-sharing discipline, checkpointed replay, cold-side batch executor, parallel determinism; rides 7a/7b). **Phase 8 (Draft) — SMT-Backed Refinement & Index Types (`QF_BV`):** middle-ground dependent-type ergonomics, registered under Phase 7d gates (appended at the end of this file; wording pending a planning pass)
+* **Planned (Draft):** Phase 7 — 7a Low-Latency Library Kit (zero compiler changes), 7b Reference Demonstration (dogfooding the kit; two-pass v1/v2 measurement around Phase 8), 7c Language-Property Hardening (gated on 7b evidence), 7d Dialect Spec & Stability Governance (order-independent; Hare-inspired), 7e Computational-Finance Lessons Applied (blocklist allocator, false-sharing discipline, checkpointed replay, cold-side batch executor, parallel determinism; rides 7a/7b). **Phase 8 (Draft) — SMT-Backed Refinement & Index Types (`QF_BV`):** middle-ground dependent-type ergonomics, registered under Phase 7d gates. **Phase 9 (Draft) — Test-of-Tests:** mutation gate, checked-flow coverage, oracle-declared tests, valid-mutant/metamorphic/totality validation of the plugin, property-based `rt/` testing, memory-model litmus, crash-consistency injection (appended at the end of this file; wording pending a planning pass)
 
 ---
 
@@ -308,6 +308,12 @@ Real-world external consumer dogfooding and soundness audits surfaced ten usabil
   - *Wave-boundary closeout:* Block 7a (`7a.1`–`7a.5`) Audit Trifecta, `--effects-report`, `nm`/`llvm-objdump`, and Part B/C handoff recorded in [`docs/phase-7a-review-audit.md`](./docs/phase-7a-review-audit.md).
 - [ ] **[Deferred — rides Task 6.1 `vpm`] Task 7a.6: `vpm init --template=lowlatency` Starter Skeleton**
   - A working end-to-end example composing 7a.1–7a.5: boot phase (`@cold` staging + capability reservation) → steady runloop with ring pair + timing wheel → journaling + offline replay; the onboarding artifact for "anyone can start a low-latency project."
+- [ ] **Task 7a.7: Hardware Tick Probe — Literal-100% Coverage Closeout (`<sys0/time.h>`)**
+  - Closes the sole Block 7a coverage gap recorded in [`docs/phase-7a-review-audit.md`](./docs/phase-7a-review-audit.md): the 4-line hardware `sys0_read_ticks()` (`lines 70–73`, calling `sys0_rdtsc`), intentionally unexecuted in deterministic unit tests per the Rule 10 virtual-clock rule (aggregate stood at `1171/1172` regions, `134/135` functions, `693/694` branches — the entire gap is this one function).
+  - New dedicated host-side probe `tests/unit_rt/TestSys0HwTickProbe.cpp` (the Task 4.1 `TestBenchHarness.cpp` precedent: host tests are the sanctioned hardware-counter consumers), carrying an explicit header comment granting the Rule 10 exception **for this file only**: two successive `sys0_read_ticks()` calls must execute, and the second must be non-decreasing per the Task 7a.3 branchless `vticks` comparison helpers — no timing, cycle-count, or drift claims in prose (Rule 6: collect, claim nothing).
+  - Red: `llvm-cov-23` on `sys0/include/sys0/time.h` reports the 4 lines unexecuted (98.73% regions baseline). Green: the probe executes them; the header reads 100.00% region/function/branch and the Block 7a nine-header aggregate reaches literal 100%.
+  - Append-only audit addendum: a dated `Task 7a.7 Addendum` section in [`docs/phase-7a-review-audit.md`](./docs/phase-7a-review-audit.md) recording the new TOTAL row (supersession adds rows, never edits the original evidence, TTAPE v1.0 discipline).
+  - Zero `compiler/` edits (Block 7a policy holds); no new CTest suite — rides `unit_rt_tests`.
 
 ### Block 7b — Reference Demonstration: HFT-Shaped Feed-Handler Pipeline (Dogfooding the Kit)
 
@@ -461,3 +467,63 @@ Each example validates one belief veriObjC makes about the world, carries a one-
     - Audit via `llvm-objdump -d` and `nm` that all `veriobjc_where` predicates and ghost indices erase to zero machine instructions and zero runtime symbols (`examples/refined_market_data_parser.m`, `test_e2e_refinement_zero_overhead.m`).
 
 *(Phase-8 ordering: 8.0 → 8.1 → 8.3; Block 8.2 rides 8.1.2's flow-environment design; 8.3.1's discharge supersedes the reconciled 7c.3/7a.4/7e.1 mechanisms per Block 8.0's registry decision. Gates: Task 7d.1/7d.3 registry compliance for every new diagnostic; Task 7d.2 stability grades for the `veriobjc_where`/`veriobjc_index` attributes; the Task 8.3.2 zero-overhead `llvm-objdump`/`nm` audit is a standing acceptance criterion for the whole phase.)*
+
+---
+
+## 🧪 Phase 9 (Draft): Test-of-Tests — Validating the Verifier, the Harness & the Determinism Claims
+
+*(Rationale: the plan tests the runtime exhaustively but treats the plugin, the harness, and the ban registry as trusted components. Every claim the dialect makes — fail-closed rejection, zero-overhead erasure, deterministic replay — is mediated by code that is itself untested at the meta-level. Testing theory supplies direct complements to existing machinery; most items reuse shipped infrastructure. Blocks 9.0–9.2 are order-independent of Phases 7/8; 9.3's concurrency items ride 7e.4/7e.5; 9.4's crash-consistency rides 7a.5/7e.3.)*
+
+### Block 9.0 — Harness & Coverage Hardening (extends Phase 4)
+
+- [ ] **Task 9.0.1: Mutation Gate (the complement of coverage; `<host/mutation_gate.h>` + LLVM pass)**
+  - Systematically mutate IR (operator flips, bound changes, deleted increments) per subsystem and rerun the test suite; killed/survived mutants recorded as a committed build artifact with a triage list (equivalent-mutant filings are explicit, never silent).
+  - Survivor counts gated like the latency gate; reuses the IR-pass infrastructure (`StaticDispatchLowering.cpp` pattern) or `mull`; feeds "no number, no claim" with the *checking* number coverage can't supply.
+- [ ] **Task 9.0.2: Checked-Flow Coverage (two-number coverage report)**
+  - Instrument coverage so a block counts as *checked* only when values it defines flow into a predicate that can fail (branch condition, assertion, contract check, golden compare) — data-flow (def-use) criteria à la Rapps–Weyuker, implemented over LLVM def-use chains.
+  - CI reports **executed** and **checked-flow** coverage side by side; an assertion-free suite exposes itself as ~0% checked-flow; `rt/` gated on both numbers.
+- [ ] **Task 9.0.3: Oracle-Declared Tests (rejection applied to the test suite itself)**
+  - Every test declares its oracle class up front: `golden` (fixture equality) · `property` (generator + invariant) · `contract` (Z3-discharged) · `crash` (fuzz/hang oracle). The harness rejects oracle-less tests with a named diagnostic; registered like any check in the Task 7d.1 registry.
+
+### Block 9.1 — Verifier Soundness & Precision (test the plugin itself)
+
+- [ ] **Task 9.1.1: Valid-Mutant (Anti-Overfit) Gate — the dual of 9.0.1**
+  - Apply behavior-preserving mutations to the `examples/` corpus (identifier renames, statement reordering, dead code, unused methods, temporaries) and assert the plugin **still accepts** every mutant. A ban corpus overfit to its own negative tests is exposed automatically.
+  - Runner reuses the ban-corpus machinery in reverse (`tests/integration/check_valid_mutants.sh`).
+- [ ] **Task 9.1.2: Metamorphic Plugin Testing & Semantics-Preservation Differential**
+  - *Verdict invariance:* behavior-preserving refactors never change accept/reject. *Semantics preservation:* every valid example compiled under `veriobjc-cc` vs stock `clang-23` produces identical observable behavior (extends the e2e tests from a handful of programs to a family).
+- [ ] **Task 9.1.3: Plugin Totality Fuzzing**
+  - Coverage-guided fuzzing over the AST/CFG visitors: arbitrary Objective-C inputs must end in *diagnose or accept* — never crash or hang (the Block 6.0.2 COMDAT crash class hunted continuously). Harness under `tests/fuzz/` with a committed corpus.
+- [ ] **Task 9.1.4: Translation Validation of Lowering Passes (Alive2-style)**
+  - For each IR transformation (e.g., `VeriObjCStaticDispatchPass`), verify transformed vs. original function equivalence — Z3/QF_BV where bit-vector-expressible, structural equivalence otherwise; fails closed on timeout. Trusts the lowering by *checking*, not by inspection.
+
+### Block 9.2 — Property-Based & Stateful Testing (`<host/quickcheck.h>` + shrinking)
+
+- [ ] **Task 9.2.1: Stateful Op-Sequence Testing over `rt/` (QuickCheck + delta debugging)**
+  - Random op traces (alloc/free/reset/grow/scope/rewind) against `veriobjc_stack` / `veriobjc_pool` / `veriobjc_gen_pool` / channels, checked against invariant predicates (top monotonicity, freelist integrity, generation parity, LIFO order); violations shrink to minimal failing sequences (delta debugging). The `vweak<T>` generation state machine is the first target.
+- [ ] **Task 9.2.2: Roundtrip Law Library (stated once, instantiated per artifact)**
+  - Generic laws: `from_bytes(to_bytes(x)) == x`; `rewind(mark); re-run == first run`; `journal(replay(x)) == journal(x)`; snapshot stability across `memcpy` — instantiated per container/artifact instead of hand-written per fixture.
+- [ ] **Task 9.2.3: Solver-Guided Test Generation (same Z3, one more consumer)**
+  - When 9.0.1/9.0.2 expose a surviving mutant or unchecked def-use pair, discharge Z3 to generate an input reaching the hole; generated inputs land in the fixture corpora as permanent goldens.
+
+### Block 9.3 — Concurrency & Memory-Model Validation (rides 7e.4/7e.5)
+
+- [ ] **Task 9.3.1: Litmus / Model Checking of the Lock-Free Patterns (herd7-style, per architecture)**
+  - The `vspsc_channel` acquire/release pairs and `vatomic` guard discipline are load-bearing hardware claims; validate the exact patterns against x86-TSO and ARM weak-memory models (small fixed litmus suite) — memory ordering proven sufficient *by construction*, per target.
+- [ ] **Task 9.3.2: Scheduler-Jitter Determinism Fuzz (the adversarial 7e.5 red test)**
+  - Run the parallel examples with injected yields/delays at random points across thousands of runs; journals byte-identical every time. Determinism claimed by construction, tested by perturbation.
+- [ ] **Task 9.3.3: TSAN / Contended CI Runs**
+  - ThreadSanitizer job for the multi-threaded examples (`unit_rt_tests` already links pthreads); contended-channel soak run in CI.
+
+### Block 9.4 — Crash Consistency & Environment Claims (rides 7a.5/7e.3)
+
+- [ ] **Task 9.4.1: Torn-Operation / Crash-Consistency Injection**
+  - Kill the journal drain mid-flush, truncate staging reads, half-commit checkpoint + journal: resume-from-any-prefix must be clean or detected, never silently wrong (the byte-mutation fuzz proves *rejection of corruption*; this proves *recovery behavior*). Fixtures under `fixtures/journal_v1/crash/`.
+- [ ] **Task 9.4.2: Structure-Aware Coverage-Guided Fuzzing of Parsers**
+  - `libFuzzer`-style grammar-aware fuzzing of `veriobjc_from_bytes` / journal / `c/ttape_reader.h` consumers, beyond the fixed exhaustive byte sweep; corpus + crash artifacts committed.
+- [ ] **Task 9.4.3: Cross-Arch Bit-Exactness Gate**
+  - CI runs the deterministic pipeline/examples on x86_64, aarch64, and qemu; journals/snapshots byte-identical across hosts — host/ISA independence as a committed gate, not a claim.
+- [ ] **Task 9.4.4: Reproducible Artifact Check**
+  - Rebuild-produced artifacts (dispatch tables, vregex DFAs, journals) byte-identical across rebuilds on the same toolchain; drift fails closed.
+
+*(Phase-9 ordering: 9.0 → 9.1 (the verifier gates mature together); 9.2/9.3/9.4 ride their host blocks (7a/7e) and can start whenever those land; every new diagnostic or script enters the Task 7d.1 registry + 7d.3 compliance gate; mutation/coverage/oracle artifacts join Task 6.3 archival. Z3 remains the only solver dependency — the trusted base it adds is documented: pinned version, fail-closed timeout, witnesses archived with artifacts.)*

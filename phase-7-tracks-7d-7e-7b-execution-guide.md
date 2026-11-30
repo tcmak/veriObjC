@@ -5,6 +5,8 @@ This guide nails down the concrete execution plan for the two tracks unlocked by
 - **Track 2 — Block `7d` (`7d.1`–`7d.6`): Dialect Specification, Stability Governance & Automated Registry/ABI Gates** *(order-independent; zero dependencies on `7e`/`7b`; hard gate for `7c` tiering and Phase 8)*.
 - **Track 1 — Block `7e` (`7e.1`–`7e.5` [+ gated `7e.6`]) ➔ Block `7b` (`7b.1`–`7b.4`): Computational-Finance Low-Latency Additions & HFT-Shaped Feed-Handler Reference Demonstration** *(produces the empirical artifacts and `7b.4` Justification Memo that gate Block `7c`)*.
 
+Phase 8 dependencies follow the formal-verification policy in `plan.md` §Phase 8 (Z3 as documented trusted base; no proof assistants).
+
 Advisory per project convention — [`AGENTS.md`](./AGENTS.md) and TDD evidence govern; this guide pins every layer boundary, plugin policy, test contract, and wave order so neither track hits avoidable rework.
 
 ---
@@ -120,6 +122,7 @@ flowchart LR
   - **`Stable`:** `rt/` (`veriobjc_stack`, `veriobjc_pool`, `veriobjc_gen_pool`, `<rt/dispatch.h>`, `vticks`/`vns`), Phase 2 core bans/CFG ownership/effects, `vstd/` core headers (`string`, `span`, `stack`, `vector`, `map`, `hash`, `variant`, `strong`, `result`, `channel`, `atomic`, `io`, `contracts`), `veriobjc-cc` core flags.
   - **`Experimental`:** `objc_hw_kernel` / `<vstd/stream.h>` / `<vstd/ternary.h>`, `7a` low-latency kit (`<sys0/time.h>` calibration, `<sys0/mem.h>`/`<sys0/mmu.h>` capabilities, `<vstd/timer.h>`, `<vstd/runloop.h>`, `<vstd/journal.h>`, `Journal v1`) — *eligible to graduate to `Stable` upon `7b.3` gate completion*.
   - **`Provisional`:** Draft Phase `7c` / `7e` / `8` interfaces prior to gate passage.
+  - **Grading Granularity (per symbol, not per header):** tiers attach to individual exported symbols/API items — `vticks`/`vns` may be `Stable` while the `sys0` calibration entry point stays `Experimental`. Task `7d.6`'s include-inversion check grades at symbol level accordingly, so `Stable` code including `sys0` types does not false-positive.
 
 ### Task `7d.5`: Bare-Metal Chapter & Freestanding CI Gate (`docs/writing-for-bare-metal.md` + `tests/integration/check_bare_metal_freestanding.sh`)
 - **Deliverables:**
@@ -141,6 +144,7 @@ flowchart LR
   1. `AstBanChecks.cpp` allowlist: permit `"objc_vblocklist:"` prefix annotation.
   2. `ContainerChecks.cpp`: statically reject constant-unrolled `vblocklist_push` sequences exceeding `BlockCap * MaxBlocks` (`"vblocklist push exceeds static capacity"`, `test_banned_blocklist_capacity_overflow.m`, `valid_objc_blocklist_capacity_overflow.m`).
   3. `CfgDataflowChecks.cpp`: track pointers derived from `vblocklist_push_slot` / `vblocklist_at(&bl, ...)` as rooted in `bl`'s current mark epoch; calling `vblocklist_rewind(&bl, mark)` invalidates live local element pointers derived from `bl`, rejecting subsequent dereference/escape (`"Dangling vblocklist pointer used after vblocklist_rewind"`, `test_banned_blocklist_ptr_across_rewind.m`, `valid_objc_blocklist_ptr_across_rewind.m`).
+  4. **LIFO mark discipline + view invalidation (`CfgDataflowChecks.cpp`):** marks are strictly **LIFO** (nested-scope discipline like `veriobjc_stack`); rewinding past a newer mark is a named rejection (`"vblocklist rewind violates LIFO mark order"`, `test_banned_blocklist_rewind_past_newer_mark.m`, `valid_objc_blocklist_rewind_past_newer_mark.m`). Epoch invalidation covers **views too**: a `vspan` (or any iterator) sliced off a blocklist element and held across `vblocklist_rewind` is rejected alongside raw element pointers.
 - **Red ➔ Green ➔ Audit:**
   - `tests/unit_rt/TestVstdBlocklist.cpp`: 100% `llvm-cov` coverage; push across all `MaxBlocks` verifying every captured element pointer from block `0` survives unchanged; nested `mark`/`rewind` restoring `stack.top` in one store (`llvm-objdump -d` audit); `examples/blocklist_mark_rewind.m`.
 
@@ -165,6 +169,7 @@ flowchart LR
     - `vjournal_mark_checkpoint(jnl_ptr, now, state_payload, elem_size, elem_count, state_tag, out_state_vobj_buf, out_cap, out_written, out_checkpoint_desc)`: serializes the current state snapshot to `VOBJ v1`, records a `VJOURNAL_SRC_CHECKPOINT` entry in the journal binding `(seq, tick_raw, state_vobj_checksum)` into the FNV-1a chain, and emits the checkpoint descriptor.
   - `<host/journal_replay.h>`:
     - `rt_journal_replay_from_checkpoint_vobj(...)`: validates the checkpoint `VOBJ v1` snapshot checksum against the journal's `VJOURNAL_SRC_CHECKPOINT` record at `checkpoint_seq`, loads the mid-run state snapshot, and replays **only** records `checkpoint_seq + 1 .. N - 1` (`O(events since mark)`), verifying bit-exact match with the final `VOBJ v1` state!
+  - **Trust Model (documented in `docs/` next to the fixture corpus):** replay-from-checkpoint deliberately does **not** re-verify the pre-checkpoint journal chain — that is the point of `O(events since mark)`. The checkpoint snapshot is trusted as a validated `VOBJ v1` image; the checkpoint record's own chain binding (`journal_seq`, `tick_raw`, `state_vobj_checksum`) IS verified against the journal at load.
   - **Golden Corpus (`fixtures/journal_v1/checkpoint/{accept,reject}`):**
     - `accept/`: mid-run checkpoint at event `k` + 6-event journal + final state `.bin`/`.json`.
     - `reject/`: mismatched state snapshot checksum vs journal checkpoint record (`RT_JOURNAL_REPLAY_ERR_CHECKPOINT_MISMATCH`), out-of-range `checkpoint_seq`, tampered post-checkpoint chain hash, and post-checkpoint state divergence.
