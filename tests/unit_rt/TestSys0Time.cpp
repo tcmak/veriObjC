@@ -350,6 +350,13 @@ TEST(Sys0TimeGroup, ConversionZeroedStructDenomZero) {
     // sys0_ns_to_ticks: cal->numer == 0 → return 0
     vticks t = sys0_ns_to_ticks(&zeroed, (vns){ .raw = 42ULL });
     UNSIGNED_LONGS_EQUAL(0ULL, t.raw);
+
+    // sys0_ns_to_ticks: cal->numer != 0 && cal->frequency_hz == 0 → return 0
+    zeroed.numer = 1ULL;
+    zeroed.denom = 1ULL;
+    zeroed.frequency_hz = 0ULL;
+    t = sys0_ns_to_ticks(&zeroed, (vns){ .raw = 42ULL });
+    UNSIGNED_LONGS_EQUAL(0ULL, t.raw);
 }
 
 // --- Overflow Safety Tests ---

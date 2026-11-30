@@ -74,3 +74,19 @@ Compiled at `-O2 -Werror` via `veriobjc-cc --effects-report -c`:
   - `LG-002` (`open` → Candidate `7c.1`): C function-pointer callbacks (`vrunloop_poll_fn`) do not carry `@nolatency`/`@cold` effects in their type.
   - Candidate `7e.6` (`<vstd/expr.h>`): `0` friction entries in `7a` (remains no-build unless `7b.1` records need).
 - **CTest Gate Summary:** `7/7` CTest suites passing (`unit_rt_tests`, `plugin_tests`, `examples_smoke_tests`, `ban_corpus_tests`, `vstd_cohesion_tests`, `e2e_sealed_polymorphism_tests`, `veriobjc_cc_sdk_tests`).
+
+
+---
+
+## 6. Task 7a.7 Addendum (2026-11-30) — Hardware Tick Probe & Literal-100% Nine-Header Closeout
+
+*(Append-only supersession per [`plan.md`](../plan.md) Task `7a.7`: sections 1–5 above are preserved verbatim as the initial `7a.1`–`7a.5` closeout record.)*
+
+- **Sanctioned Single-File Rule 10 Exception:** Added [`tests/unit_rt/TestSys0HwTickProbe.cpp`](../tests/unit_rt/TestSys0HwTickProbe.cpp) inside `unit_rt_tests` (following the Task `4.1` `TestBenchHarness.cpp` host-consumer precedent) with an explicit file-scoped Rule 10 exception solely to execute `sys0_read_ticks()` (`<sys0/time.h>` lines `70–73`) twice and assert non-decreasing order via `vticks_ge(t1, t0)` / `!vticks_lt(t1, t0)` (zero cycle-count, latency, or drift claims per Rule 6). All deterministic `7a` unit suites (`TestSys0Time.cpp`, `TestSys0Caps.cpp`, `TestVstdTimer.cpp`, `TestVstdRunloop.cpp`, `TestVstdJournal.cpp`) remain 100% virtual-clock-only, and `TestSys0Time.cpp` additionally exercises the `{ .numer = 1, .denom = 1, .frequency_hz = 0 }` guard branch in `sys0_ns_to_ticks`.
+- **Zero `compiler/` Edits & No New CTest Suite:** `git diff -- compiler/` remains empty (`0` files touched); `7/7` CTest suites pass cleanly.
+- **Updated Nine-Header `llvm-cov-23` Summary (Superseding Section 2 `sys0/time.h` & `TOTAL` Rows):**
+
+| Header | Task | Regions | Functions | Branches | Notes |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| [`sys0/include/sys0/time.h`](../sys0/include/sys0/time.h) | `7a.1` + `7a.7` | `79/79` (**100.00%**) | `12/12` (**100.00%**) | `56/56` (**100.00%**) | `sys0_read_ticks()` exercised in `TestSys0HwTickProbe.cpp` + `sys0_ns_to_ticks` `frequency_hz == 0` branch covered in `TestSys0Time.cpp` |
+| **NEW TOTAL (All 9 Headers)** | **`7a.1`–`7a.5`, `7a.7`** | **`1172/1172` (100.00%)** | **`135/135` (100.00%)** | **`694/694` (100.00%)** | **Literal 100.00% region, function, and branch coverage across all 9 headers** |
