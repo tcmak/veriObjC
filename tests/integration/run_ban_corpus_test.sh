@@ -195,6 +195,9 @@ for corpus_file in "$REPO_ROOT"/examples/banned/valid_objc_*.m; do
         valid_objc_batch_wait_in_steady.m)
             EXPECTED_DIAG="@cold function 'vbatch_cold_drain_batch_raw_' cannot be called from non-@cold function"
             ;;
+        valid_objc_partition_dynamic_spawn.m)
+            EXPECTED_DIAG="Banned runtime scheduling on constrained paths"
+            ;;
         *)
             echo "[FAIL] Unmapped corpus file $base_name in Ban Registry!"
             exit 1

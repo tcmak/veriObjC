@@ -369,6 +369,8 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="@cold function 'vbatch_cold_drain_batch_raw_' cannot be called from non-@cold function"
     elif [[ "$base_name" == test_banned_batch_submit_blocking* ]]; then
         EXPECTED_MSG="Banned blocking I/O in @nolatency context"
+    elif [[ "$base_name" == test_banned_partition_dynamic_spawn* ]]; then
+        EXPECTED_MSG="Banned runtime scheduling on constrained paths"
     fi
 
     EXTRA_PLUGIN_ARGS=()

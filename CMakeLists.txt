@@ -183,6 +183,7 @@ if(BUILD_TESTING)
         tests/unit_rt/TestVstdBlocklist.cpp
         tests/unit_rt/TestVstdPad.cpp
         tests/unit_rt/TestVstdBatch.cpp
+        tests/unit_rt/TestVstdPartition.cpp
     )
 
     target_compile_definitions(unit_rt_tests PRIVATE
@@ -202,6 +203,7 @@ if(BUILD_TESTING)
         tests/unit_rt/TestVstdBlocklist.cpp
         tests/unit_rt/TestVstdPad.cpp
         tests/unit_rt/TestVstdBatch.cpp
+        tests/unit_rt/TestVstdPartition.cpp
         PROPERTIES COMPILE_OPTIONS "-x;objective-c++;-fno-exceptions"
     )
 
