@@ -54,13 +54,13 @@ The catch: VeriObjC **cannot host runtime-loaded plugins, reflection, or an open
 
 ## 🚀 Quickstart (Build, Install & Prove)
 
-Bootstrap the reference Linux toolchain (Clang/LLVM 23, Z3 ≥ 4.8.12, CppUTest), run the 7 CTest suites, and install the relocatable `veriobjc-cc` SDK:
+Bootstrap the reference Linux toolchain (Clang/LLVM 23, Z3 ≥ 4.8.12, CppUTest), run the 11 CTest suites, and install the relocatable `veriobjc-cc` SDK:
 
 ```bash
 # 1. Bootstrap prerequisites (Ubuntu/Debian)
 bash scripts/install.sh
 
-# 2. Configure, build, and verify all 7 test suites
+# 2. Configure, build, and verify all 11 test suites
 CC=clang-23 CXX=clang++-23 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j"$(nproc)"
 ctest --test-dir build --output-on-failure
@@ -151,7 +151,7 @@ The **Valid-ObjC Rejection Corpus** (`examples/banned/`) is dual-direction gated
 | **Phase 5** (examples smoke suite, end-to-end freestanding `@sealed` polymorphism & mixed-size `vspan` scope composition without `-lobjc`, `VOBJ` snapshot persistence, pure-CPU ternary fallback, transitive ternary zero-multiplication check) | ✅ Implemented — Tasks 5.1–5.3, Task 5.5 mixed-size `@sealed` upcast dispatch + single-store scope reset + escape policing (`e2e_sealed_polymorphism_tests`, `examples/sealed_mixed_scope.m`), `VOBJ` v1 golden corpus (`fixtures/vobj_v1/`), and pure-CPU round-half-up ternary fallback (`<vstd/ternary.h>`) pass *(Task 5.4 RTL synthesis/co-sim is out of scope for standalone `veriObjC`)* |
 | **Phase 6** (`veriobjc-cc` SDK driver, `vosh` scripting runner & `vpm` package manager) | ✅ / ⏸️ **Block 6.0 complete (`6.0.1`–`6.0.10`)**: `cmake --install` relocatable SDK & `veriobjc-cc` driver (`veriobjc_cc_sdk_tests`), `.objc_*` COMDAT guard, `libveriobjc_rt.a` archive hygiene, unknown `annotate(...)` rejection, `@cold` static staging file loader (`<veriobjc_host_io.h>`), `-isystem` C99 interop, deterministic `check_vstd_cohesion.sh` gate, transitive helper-sink & field-alias CFG checks, fail-closed `objc_hw_kernel` 0-DSP call graph, and `@sealed`/`@final` raw-cast ban (`7/7` CTest suites passing); *`6.0` (`vosh`) and `6.1` (`vpm`) deferred* |
 | **Phase 7a** (Low-Latency Library Kit) | ✅ **Block 7a complete (`7a.1`–`7a.5`, `7a.7`; `7a.6` deferred with `vpm`)**: boot calibration & typed clock domains (`<sys0/time.h>` + literal-100% hardware tick probe), opaque boot capability types (`vcore_set`, `varena_cap`, `vmap_cap` in `<sys0/mem.h>` / `<sys0/mmu.h>` with `SYS0_CAP_BOOT_SEAL`, `@cold @io` reservation, freestanding `veriobjc_stack` fallback, `LG-001`), constant-bounds hierarchical timing wheel & deadlines (`<vstd/timer.h>`, `vticks`/`vns` hoisted to `rt/`, `vtimer_spin_until`), step-based runloop & bounded pollables (`<vstd/runloop.h>`, `LG-002`), and content-addressed ring traffic journal + bit-exact `VOBJ v1` replay (`<vstd/journal.h>`, `<host/journal_replay.h>`, `fixtures/journal_v1/`); literal `100.00%` region/function/branch coverage across all 9 headers audited in [`docs/phase-7a-review-audit.md`](docs/phase-7a-review-audit.md) |
-| **Phase 7d** (Dialect Spec, Stability & Registry/ABI Governance) | 🟡 In Progress — **Wave D1 complete (`7d.1`, `7d.3`, `7d.4`)**: `VeriObjC Dialect Specification v0` ([`docs/spec/dialect-v0/`](docs/spec/dialect-v0/) with `60` machine-readable descriptors in `checks.json` + generated `generated-checks-table.md`), automated diagnostic/orphan compliance gate (`check_diag_registry.sh` / `diag_registry_tests`), and `libveriobjc_rt.a` frozen ABI symbol gate (`check_rt_symbols.sh` / `rt_symbols_tests`); `9/9` CTest suites passing; Wave D2 (`7d.2`, `7d.5`) & Block `7e` next |
+| **Phase 7d** (Dialect Spec, Stability & Registry/ABI Governance) | ✅ **Block 7d complete (`7d.1`–`7d.6`)**: `VeriObjC Dialect Specification v0` ([`docs/spec/dialect-v0/`](docs/spec/dialect-v0/) with `60` machine-readable descriptors in `checks.json` + generated `generated-checks-table.md`), automated diagnostic/orphan compliance gate (`check_diag_registry.sh` / `diag_registry_tests`), `libveriobjc_rt.a` frozen ABI symbol gate (`check_rt_symbols.sh` / `rt_symbols_tests`), per-symbol stability matrix & tier-inversion guard ([`docs/stability.md`](docs/stability.md), [`docs/spec/stability.json`](docs/spec/stability.json), `stability_tiers_tests`), and bare-metal guide + `-ffreestanding -nostdlibinc -mno-sse -nostdlib` ELF CI gate ([`docs/writing-for-bare-metal.md`](docs/writing-for-bare-metal.md), `bare_metal_freestanding_tests`); `11/11` CTest suites passing; Block `7e` (`Wave E1`) next |
 | **Toolchain** | Clang / LLVM 23.1.5, Z3 ≥ 4.8.12 (compile-time host verifier), CppUTest, CMake |
 | **Production usage** | None. This is a research bet that the *impossible list* is worth the closed world. |
 
@@ -164,6 +164,7 @@ The **Valid-ObjC Rejection Corpus** (`examples/banned/`) is dual-direction gated
 | [`docs/veriobjc-specification.md`](docs/veriobjc-specification.md) | Architectural specification: pipeline, memory model, syntax inventions |
 | [`docs/spec/dialect-v0/README.md`](docs/spec/dialect-v0/README.md) | Normative Dialect Specification v0 + generated [`generated-checks-table.md`](docs/spec/dialect-v0/generated-checks-table.md) (`60` CI-enforced check descriptors) |
 | [`docs/stability.md`](docs/stability.md) | Stability Matrix & Release Governance Policy (`Frozen / Stable / Experimental / Provisional`) + per-symbol [`docs/spec/stability.json`](docs/spec/stability.json) |
+| [`docs/writing-for-bare-metal.md`](docs/writing-for-bare-metal.md) | User guide for freestanding & kernel targets (`-ffreestanding -nostdlibinc -mno-sse -nostdlib`, `sys0/`, `@cold` capabilities, zero-`libc`/`libobjc` linking) |
 | [`docs/veriobjc-poc-execution-plan.md`](docs/veriobjc-poc-execution-plan.md) | PoC execution plan, language decision record, acceptance criteria |
 | [`docs/veriobjc-ban-list.md`](docs/veriobjc-ban-list.md) | Ban Registry (54 bans, diagnostics, tests) + rejection corpus rules |
 | [`docs/veriobjc-foundational-library.md`](docs/veriobjc-foundational-library.md) | `vstd` design: strings, stacks, variants, channels, atomics, FFI matrix |
