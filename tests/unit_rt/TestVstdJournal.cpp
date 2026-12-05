@@ -611,4 +611,187 @@ TEST(VstdJournalGroup, CheckpointedReplayMatchesFullReplayAndRejectsTamperedGold
                     replay_book_callback, &ckpt_replayed,
                     &ckpt_replayed, sizeof(ckpt_replayed), 1u, TAG_BOOK_STATE,
                     r_bad_fin.data(), r_bad_fin.size(), &rep_ckpt));
+
+    // 4. Exhaustive edge/guard coverage for vjournal_mark_checkpoint & rt_journal_replay_from_checkpoint_vobj
+    CHECK_EQUAL(VJOURNAL_ERR_INVALID_ARG,
+                vjournal_mark_checkpoint(
+                    (TestJournal8 *)NULL, (vticks){ .raw = 60ULL }, 3u,
+                    &live_st, sizeof(live_st), 1u, TAG_BOOK_STATE, ckpt_vobj, sizeof(ckpt_vobj), NULL, NULL));
+    CHECK_EQUAL(VJOURNAL_ERR_INVALID_ARG,
+                vjournal_mark_checkpoint(
+                    &jnl, (vticks){ .raw = 60ULL }, 3u,
+                    NULL, sizeof(live_st), 1u, TAG_BOOK_STATE, ckpt_vobj, sizeof(ckpt_vobj), NULL, NULL));
+    CHECK_EQUAL(VJOURNAL_ERR_INVALID_ARG,
+                vjournal_mark_checkpoint(
+                    &jnl, (vticks){ .raw = 60ULL }, 3u,
+                    &live_st, 0u, 1u, TAG_BOOK_STATE, ckpt_vobj, sizeof(ckpt_vobj), NULL, NULL));
+    CHECK_EQUAL(VJOURNAL_ERR_INVALID_ARG,
+                vjournal_mark_checkpoint(
+                    &jnl, (vticks){ .raw = 60ULL }, 3u,
+                    &live_st, sizeof(live_st), 0u, TAG_BOOK_STATE, ckpt_vobj, sizeof(ckpt_vobj), NULL, NULL));
+    CHECK_EQUAL(VJOURNAL_ERR_INVALID_ARG,
+                vjournal_mark_checkpoint(
+                    &jnl, (vticks){ .raw = 60ULL }, 3u,
+                    &live_st, sizeof(live_st), 1u, TAG_BOOK_STATE, NULL, sizeof(ckpt_vobj), NULL, NULL));
+    CHECK_EQUAL(VJOURNAL_ERR_CLOCK_REGRESSION,
+                vjournal_mark_checkpoint(
+                    &jnl, (vticks){ .raw = 1ULL }, 3u,
+                    &live_st, sizeof(live_st), 1u, TAG_BOOK_STATE, ckpt_vobj, sizeof(ckpt_vobj), NULL, NULL));
+    uint8_t tiny_ckpt[8];
+    CHECK_EQUAL(VJOURNAL_ERR_BUFFER_TOO_SMALL,
+                vjournal_mark_checkpoint(
+                    &jnl, (vticks){ .raw = 60ULL }, 3u,
+                    &live_st, sizeof(live_st), 1u, TAG_BOOK_STATE, tiny_ckpt, sizeof(tiny_ckpt), NULL, NULL));
+    // Fill remaining 2 slots (count 6 -> 8), then 9th checkpoint fails CAPACITY_FULL
+    CHECK_EQUAL(VJOURNAL_OK,
+                vjournal_mark_checkpoint(
+                    &jnl, (vticks){ .raw = 60ULL }, 3u,
+                    &live_st, sizeof(live_st), 1u, TAG_BOOK_STATE, ckpt_vobj, sizeof(ckpt_vobj), NULL, NULL));
+    CHECK_EQUAL(VJOURNAL_OK,
+                vjournal_mark_checkpoint(
+                    &jnl, (vticks){ .raw = 61ULL }, 3u,
+                    &live_st, sizeof(live_st), 1u, TAG_BOOK_STATE, ckpt_vobj, sizeof(ckpt_vobj), NULL, NULL));
+    CHECK_EQUAL(VJOURNAL_ERR_CAPACITY_FULL,
+                vjournal_mark_checkpoint(
+                    &jnl, (vticks){ .raw = 62ULL }, 3u,
+                    &live_st, sizeof(live_st), 1u, TAG_BOOK_STATE, ckpt_vobj, sizeof(ckpt_vobj), NULL, NULL));
+
+    // Invalid arg / bad tape / out-of-range / non-checkpoint record / malformed ckpt payload_len / callback abort
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_INVALID_ARG,
+                rt_journal_replay_from_checkpoint_vobj(
+                    NULL, 0u, 2u, g_ckpt.data(), g_ckpt.size(),
+                    replay_book_callback, &ckpt_replayed, &ckpt_replayed, sizeof(ckpt_replayed), 1u, TAG_BOOK_STATE,
+                    g_fin.data(), g_fin.size(), NULL));
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_INVALID_ARG,
+                rt_journal_replay_from_checkpoint_vobj(
+                    g_jnl.data(), g_jnl.size(), 2u, NULL, 0u,
+                    replay_book_callback, &ckpt_replayed, &ckpt_replayed, sizeof(ckpt_replayed), 1u, TAG_BOOK_STATE,
+                    g_fin.data(), g_fin.size(), NULL));
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_INVALID_ARG,
+                rt_journal_replay_from_checkpoint_vobj(
+                    g_jnl.data(), g_jnl.size(), 2u, g_ckpt.data(), g_ckpt.size(),
+                    NULL, &ckpt_replayed, &ckpt_replayed, sizeof(ckpt_replayed), 1u, TAG_BOOK_STATE,
+                    g_fin.data(), g_fin.size(), NULL));
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_INVALID_ARG,
+                rt_journal_replay_from_checkpoint_vobj(
+                    g_jnl.data(), g_jnl.size(), 2u, g_ckpt.data(), g_ckpt.size(),
+                    replay_book_callback, &ckpt_replayed, NULL, sizeof(ckpt_replayed), 1u, TAG_BOOK_STATE,
+                    g_fin.data(), g_fin.size(), NULL));
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_INVALID_ARG,
+                rt_journal_replay_from_checkpoint_vobj(
+                    g_jnl.data(), g_jnl.size(), 2u, g_ckpt.data(), g_ckpt.size(),
+                    replay_book_callback, &ckpt_replayed, &ckpt_replayed, 0u, 1u, TAG_BOOK_STATE,
+                    g_fin.data(), g_fin.size(), NULL));
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_INVALID_ARG,
+                rt_journal_replay_from_checkpoint_vobj(
+                    g_jnl.data(), g_jnl.size(), 2u, g_ckpt.data(), g_ckpt.size(),
+                    replay_book_callback, &ckpt_replayed, &ckpt_replayed, sizeof(ckpt_replayed), 1u, TAG_BOOK_STATE,
+                    NULL, 0u, NULL));
+
+    uint8_t bogus_jnl[8] = { 0 };
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_TAPE_FRAME,
+                rt_journal_replay_from_checkpoint_vobj(
+                    bogus_jnl, sizeof(bogus_jnl), 0u, g_ckpt.data(), g_ckpt.size(),
+                    replay_book_callback, &ckpt_replayed, &ckpt_replayed, sizeof(ckpt_replayed), 1u, TAG_BOOK_STATE,
+                    g_fin.data(), g_fin.size(), NULL));
+
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_CHECKPOINT_RANGE,
+                rt_journal_replay_from_checkpoint_vobj(
+                    g_jnl.data(), g_jnl.size(), 99u, g_ckpt.data(), g_ckpt.size(),
+                    replay_book_callback, &ckpt_replayed, &ckpt_replayed, sizeof(ckpt_replayed), 1u, TAG_BOOK_STATE,
+                    g_fin.data(), g_fin.size(), NULL));
+
+    // Bad ckpt VOBJ buffer & mismatched elem_count
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_CHECKPOINT_MISMATCH,
+                rt_journal_replay_from_checkpoint_vobj(
+                    g_jnl.data(), g_jnl.size(), 2u, bogus_jnl, sizeof(bogus_jnl),
+                    replay_book_callback, &ckpt_replayed, &ckpt_replayed, sizeof(ckpt_replayed), 1u, TAG_BOOK_STATE,
+                    g_fin.data(), g_fin.size(), NULL));
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_CHECKPOINT_MISMATCH,
+                rt_journal_replay_from_checkpoint_vobj(
+                    g_jnl.data(), g_jnl.size(), 2u, g_ckpt.data(), g_ckpt.size(),
+                    replay_book_callback, &ckpt_replayed, &ckpt_replayed, sizeof(ckpt_replayed), 2u, TAG_BOOK_STATE,
+                    g_fin.data(), g_fin.size(), NULL));
+
+    // Pointing checkpoint_seq at a non-checkpoint SPSC record (seq 0)
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_CHECKPOINT_MISMATCH,
+                rt_journal_replay_from_checkpoint_vobj(
+                    g_jnl.data(), g_jnl.size(), 0u, g_ckpt.data(), g_ckpt.size(),
+                    replay_book_callback, &ckpt_replayed, &ckpt_replayed, sizeof(ckpt_replayed), 1u, TAG_BOOK_STATE,
+                    g_fin.data(), g_fin.size(), NULL));
+
+    // Corrupted checkpoint record chain_hash / seq at seq 2 (outer VOBJ checksum recomputed)
+    auto tamper_ckpt_jnl = [&](auto mutator) -> std::vector<uint8_t> {
+        std::vector<uint8_t> copy = g_jnl;
+        auto *hdr = reinterpret_cast<struct veriobjc_tape_header *>(copy.data());
+        auto *rs = reinterpret_cast<struct veriobjc_journal_record_v1 *>(copy.data() + sizeof(*hdr));
+        mutator(rs);
+        hdr->checksum = veriobjc_tape_checksum(hdr, reinterpret_cast<const uint8_t *>(rs), hdr->payload_bytes);
+        return copy;
+    };
+
+    auto bad_ckpt_hash = tamper_ckpt_jnl([](struct veriobjc_journal_record_v1 *rs) {
+        rs[2].chain_hash ^= 0x1u;
+    });
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_CHAIN_HASH,
+                rt_journal_replay_from_checkpoint_vobj(
+                    bad_ckpt_hash.data(), bad_ckpt_hash.size(), 2u, g_ckpt.data(), g_ckpt.size(),
+                    replay_book_callback, &ckpt_replayed, &ckpt_replayed, sizeof(ckpt_replayed), 1u, TAG_BOOK_STATE,
+                    g_fin.data(), g_fin.size(), NULL));
+
+    auto bad_ckpt_seq = tamper_ckpt_jnl([](struct veriobjc_journal_record_v1 *rs) {
+        rs[2].seq = 99ULL;
+        rs[2].chain_hash = veriobjc_journal_record_hash(&rs[2]);
+    });
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_CHAIN_HASH,
+                rt_journal_replay_from_checkpoint_vobj(
+                    bad_ckpt_seq.data(), bad_ckpt_seq.size(), 2u, g_ckpt.data(), g_ckpt.size(),
+                    replay_book_callback, &ckpt_replayed, &ckpt_replayed, sizeof(ckpt_replayed), 1u, TAG_BOOK_STATE,
+                    g_fin.data(), g_fin.size(), NULL));
+
+    auto bad_ckpt_plen = tamper_ckpt_jnl([](struct veriobjc_journal_record_v1 *rs) {
+        rs[2].payload_len = 8u;
+        rs[2].chain_hash = veriobjc_journal_record_hash(&rs[2]);
+        for (uint32_t k = 3u; k < 6u; ++k) {
+            rs[k].prev_chain_hash = rs[k - 1u].chain_hash;
+            rs[k].chain_hash = veriobjc_journal_record_hash(&rs[k]);
+        }
+    });
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_CHECKPOINT_MISMATCH,
+                rt_journal_replay_and_verify_vobj(
+                    bad_ckpt_plen.data(), bad_ckpt_plen.size(),
+                    replay_book_callback, &ckpt_replayed, &ckpt_replayed, sizeof(ckpt_replayed), 1u, TAG_BOOK_STATE,
+                    g_fin.data(), g_fin.size(), NULL));
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_CHECKPOINT_MISMATCH,
+                rt_journal_replay_from_checkpoint_vobj(
+                    bad_ckpt_plen.data(), bad_ckpt_plen.size(), 2u, g_ckpt.data(), g_ckpt.size(),
+                    replay_book_callback, &ckpt_replayed, &ckpt_replayed, sizeof(ckpt_replayed), 1u, TAG_BOOK_STATE,
+                    g_fin.data(), g_fin.size(), NULL));
+
+    // Exercise each remaining ckpt_meta mismatch arm (journal_seq, tick_raw, chain_hash_at_mark, state_type_tag, state_payload_bytes)
+    for (int field_id = 0; field_id < 5; ++field_id) {
+        auto bad_meta = tamper_ckpt_jnl([field_id](struct veriobjc_journal_record_v1 *rs) {
+            struct veriobjc_journal_checkpoint_v1 m;
+            memcpy(&m, rs[2].payload, sizeof(m));
+            if (field_id == 0) m.journal_seq = 77ULL;
+            if (field_id == 1) m.tick_raw = 777ULL;
+            if (field_id == 2) m.chain_hash_at_mark ^= 1u;
+            if (field_id == 3) m.state_type_tag ^= 1u;
+            if (field_id == 4) m.state_payload_bytes += 8u;
+            memcpy(rs[2].payload, &m, sizeof(m));
+            rs[2].chain_hash = veriobjc_journal_record_hash(&rs[2]);
+        });
+        CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_CHECKPOINT_MISMATCH,
+                    rt_journal_replay_from_checkpoint_vobj(
+                        bad_meta.data(), bad_meta.size(), 2u, g_ckpt.data(), g_ckpt.size(),
+                        replay_book_callback, &ckpt_replayed, &ckpt_replayed, sizeof(ckpt_replayed), 1u, TAG_BOOK_STATE,
+                        g_fin.data(), g_fin.size(), NULL));
+    }
+
+    // Callback abort during post-checkpoint replay
+    CHECK_EQUAL(RT_JOURNAL_REPLAY_ERR_CALLBACK_ABORT,
+                rt_journal_replay_from_checkpoint_vobj(
+                    g_jnl.data(), g_jnl.size(), 2u, g_ckpt.data(), g_ckpt.size(),
+                    failing_user_callback, &ckpt_replayed, &ckpt_replayed, sizeof(ckpt_replayed), 1u, TAG_BOOK_STATE,
+                    g_fin.data(), g_fin.size(), NULL));
 }

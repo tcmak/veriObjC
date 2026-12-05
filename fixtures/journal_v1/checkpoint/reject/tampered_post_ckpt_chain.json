@@ -1,0 +1,5 @@
+{
+  "description": "Broken FNV-1a chain link after checkpoint at seq 4",
+  "byte_len": 408,
+  "expected_result": "RT_JOURNAL_REPLAY_ERR_CHAIN_HASH"
+}

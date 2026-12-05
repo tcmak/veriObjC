@@ -59,6 +59,8 @@
         "VERIOBJC_JOURNAL_V1_TAG": "Experimental",
         "VERIOBJC_JOURNAL_GENESIS_HASH": "Experimental",
         "VERIOBJC_JOURNAL_PAYLOAD_CAP": "Experimental",
+        "VERIOBJC_JOURNAL_SRC_CHECKPOINT": "Experimental",
+        "veriobjc_journal_checkpoint_v1": "Experimental",
         "veriobjc_journal_record_v1": "Experimental",
         "veriobjc_journal_record_hash": "Experimental"
       }

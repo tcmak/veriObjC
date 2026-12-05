@@ -1012,9 +1012,20 @@ static inline veriobjc_tape_error_t veriobjc_tape_validate_v1(
 // Content-Addressed Journal v1 Wire Record (Task 7a.5 — shared by vstd & host)
 // ---------------------------------------------------------------------------
 
-#define VERIOBJC_JOURNAL_V1_TAG       0x4A4Eu     // "JN"
-#define VERIOBJC_JOURNAL_GENESIS_HASH 0x811c9dc5u // FNV-1a-32 offset basis
-#define VERIOBJC_JOURNAL_PAYLOAD_CAP  32u
+#define VERIOBJC_JOURNAL_V1_TAG          0x4A4Eu     // "JN"
+#define VERIOBJC_JOURNAL_GENESIS_HASH    0x811c9dc5u // FNV-1a-32 offset basis
+#define VERIOBJC_JOURNAL_PAYLOAD_CAP     32u
+#define VERIOBJC_JOURNAL_SRC_CHECKPOINT  3u
+
+struct veriobjc_journal_checkpoint_v1 {
+    uint64_t journal_seq;
+    uint64_t tick_raw;
+    uint32_t chain_hash_at_mark;
+    uint32_t state_vobj_checksum;
+    uint16_t state_type_tag;
+    uint16_t reserved_pad;
+    uint32_t state_payload_bytes;
+};
 
 struct veriobjc_journal_record_v1 {
     uint64_t seq;

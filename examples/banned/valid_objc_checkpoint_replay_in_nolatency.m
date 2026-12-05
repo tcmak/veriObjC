@@ -11,7 +11,7 @@ static bool corpus_ckpt_step(const struct veriobjc_journal_record_v1 *rec, void 
     return true;
 }
 
-veriobjc_nolatency
+__attribute__((annotate("objc_nolatency")))
 enum rt_journal_replay_status corpus_bad_ckpt_replay_in_steady(
     const void *jnl, size_t jnl_len,
     const void *ckpt, size_t ckpt_len,

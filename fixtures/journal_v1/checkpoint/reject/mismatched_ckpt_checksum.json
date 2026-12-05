@@ -1,0 +1,5 @@
+{
+  "description": "Valid VOBJ v1 state whose checksum disagrees with recs[2]",
+  "byte_len": 48,
+  "expected_result": "RT_JOURNAL_REPLAY_ERR_CHECKPOINT_MISMATCH"
+}

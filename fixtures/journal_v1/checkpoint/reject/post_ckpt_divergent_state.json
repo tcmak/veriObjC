@@ -1,0 +1,5 @@
+{
+  "description": "Divergent final VOBJ v1 state after post-checkpoint replay",
+  "byte_len": 48,
+  "expected_result": "RT_JOURNAL_REPLAY_ERR_STATE_DIVERGENCE"
+}

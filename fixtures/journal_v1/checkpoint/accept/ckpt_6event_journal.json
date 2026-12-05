@@ -1,0 +1,5 @@
+{
+  "description": "6-record journal with checkpoint at seq 2",
+  "byte_len": 408,
+  "expected_result": "RT_JOURNAL_REPLAY_OK"
+}

@@ -46,8 +46,9 @@ extern "C" {
 #define VJOURNAL_RECORD_PAYLOAD_CAP VERIOBJC_JOURNAL_PAYLOAD_CAP
 #define VJOURNAL_TAPE_HEADER_BYTES  ((uint32_t)sizeof(struct veriobjc_tape_header))
 
-#define VJOURNAL_SRC_SPSC     1u
-#define VJOURNAL_SRC_DMA_RING 2u
+#define VJOURNAL_SRC_SPSC       1u
+#define VJOURNAL_SRC_DMA_RING   2u
+#define VJOURNAL_SRC_CHECKPOINT VERIOBJC_JOURNAL_SRC_CHECKPOINT
 
 #ifdef __cplusplus
 #define VJOURNAL_STATIC_ASSERT(cond, msg) static_assert(cond, msg)
@@ -58,6 +59,9 @@ extern "C" {
 VJOURNAL_STATIC_ASSERT(
     sizeof(struct veriobjc_journal_record_v1) == VJOURNAL_RECORD_BYTES,
     "veriobjc_journal_record_v1 must be exactly 64 bytes with zero implicit padding");
+VJOURNAL_STATIC_ASSERT(
+    sizeof(struct veriobjc_journal_checkpoint_v1) == VJOURNAL_RECORD_PAYLOAD_CAP,
+    "veriobjc_journal_checkpoint_v1 must be 32 bytes with zero implicit padding");
 
 typedef enum
 #ifdef __cplusplus
@@ -129,7 +133,9 @@ static inline vjournal_status_t vjournal_append_raw_(
     uint32_t payload_len)
 {
     if (!jnl_raw ||
-        (source_kind != VJOURNAL_SRC_SPSC && source_kind != VJOURNAL_SRC_DMA_RING) ||
+        (source_kind != VJOURNAL_SRC_SPSC &&
+         source_kind != VJOURNAL_SRC_DMA_RING &&
+         source_kind != VJOURNAL_SRC_CHECKPOINT) ||
         (payload_len > 0u && !payload)) {
         return VJOURNAL_ERR_INVALID_ARG;
     }
@@ -287,6 +293,73 @@ static inline vjournal_status_t vjournal_submit_dma_raw_(
         __builtin_offsetof(__typeof__(*(ring_ptr)), lines), \
         (const uint8_t *)(payload_ptr), (uint32_t)(payload_len))
 
+// Emit a VOBJ v1 state snapshot and bind a VJOURNAL_SRC_CHECKPOINT record into the journal chain (Task 7e.3)
+static inline vjournal_status_t vjournal_mark_checkpoint_raw_(
+    void *jnl_raw,
+    size_t records_off,
+    vticks now,
+    uint16_t source_id,
+    const void *state_payload,
+    uint32_t elem_size,
+    uint32_t elem_count,
+    uint16_t state_tag,
+    void *out_state_vobj_buf,
+    size_t out_cap,
+    size_t *out_written,
+    struct veriobjc_journal_checkpoint_v1 *out_desc)
+{
+    if (!jnl_raw || !state_payload || elem_size == 0u || elem_count == 0u || !out_state_vobj_buf) {
+        return VJOURNAL_ERR_INVALID_ARG;
+    }
+    struct vjournal_core *core = (struct vjournal_core *)jnl_raw;
+    if (vticks_lt(now, core->last_tick)) {
+        return VJOURNAL_ERR_CLOCK_REGRESSION;
+    }
+    if (core->count >= core->capacity) {
+        return VJOURNAL_ERR_CAPACITY_FULL;
+    }
+
+    size_t written = veriobjc_to_bytes(
+        state_payload, elem_size, elem_count, state_tag, out_state_vobj_buf, out_cap);
+    if (written == 0u) {
+        return VJOURNAL_ERR_BUFFER_TOO_SMALL;
+    }
+
+    struct veriobjc_tape_header hdr;
+    __builtin_memcpy(&hdr, out_state_vobj_buf, sizeof(hdr));
+
+    struct veriobjc_journal_checkpoint_v1 desc = {
+        .journal_seq         = (uint64_t)core->count,
+        .tick_raw            = now.raw,
+        .chain_hash_at_mark  = core->head_hash,
+        .state_vobj_checksum = hdr.checksum,
+        .state_type_tag      = state_tag,
+        .reserved_pad        = 0u,
+        .state_payload_bytes = hdr.payload_bytes
+    };
+
+    (void)vjournal_append_raw_(
+        jnl_raw, records_off, now,
+        VJOURNAL_SRC_CHECKPOINT, source_id,
+        &desc, (uint32_t)sizeof(desc));
+
+    if (out_written) {
+        *out_written = written;
+    }
+    if (out_desc) {
+        *out_desc = desc;
+    }
+    return VJOURNAL_OK;
+}
+
+#define vjournal_mark_checkpoint(jnl_ptr, now, source_id, state_ptr, elem_size, elem_count, state_tag, out_vobj_buf, out_cap, out_written_ptr, out_desc_ptr) \
+    vjournal_mark_checkpoint_raw_( \
+        (void *)(jnl_ptr), \
+        __builtin_offsetof(__typeof__(*(jnl_ptr)), records), \
+        (now), (uint16_t)(source_id), \
+        (const void *)(state_ptr), (uint32_t)(elem_size), (uint32_t)(elem_count), (uint16_t)(state_tag), \
+        (out_vobj_buf), (out_cap), (out_written_ptr), (out_desc_ptr))
+
 // Serialize journal into a VOBJ v1 snapshot buffer
 static inline vjournal_status_t vjournal_to_bytes_raw_(
     const void *jnl_raw,
@@ -360,7 +433,8 @@ static inline vjournal_status_t vjournal_validate_bytes(
             return VJOURNAL_ERR_PAYLOAD_TOO_LARGE;
         }
         if (r->source_kind != VJOURNAL_SRC_SPSC &&
-            r->source_kind != VJOURNAL_SRC_DMA_RING) {
+            r->source_kind != VJOURNAL_SRC_DMA_RING &&
+            r->source_kind != VJOURNAL_SRC_CHECKPOINT) {
             return VJOURNAL_ERR_INVALID_ARG;
         }
         expected_prev = r->chain_hash;
