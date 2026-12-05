@@ -374,3 +374,8 @@ add_test(NAME e2e_sealed_polymorphism_tests
 add_test(NAME veriobjc_cc_sdk_tests
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run_veriobjc_cc_sdk_test.sh ${CMAKE_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR}
 )
+
+# Test target for Freestanding Runtime ABI & Symbol Freeze Gate (Task 7d.4)
+add_test(NAME rt_symbols_tests
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_rt_symbols.sh ${CMAKE_BINARY_DIR}/libveriobjc_rt.a ${CMAKE_CURRENT_SOURCE_DIR}
+)
