@@ -722,6 +722,21 @@
       "replacement": "Rewind vblocklist_mark_t handles in strict nested LIFO order (inner marks before outer marks)"
     },
     {
+      "id": "VOBJC-MEM-030",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject cross-thread veriobjc_partitioned structs whose per-worker fields or array elements are not 64-byte cache-line aligned and padded.",
+      "diagnostic_substring": "VeriObjC Violation: Cross-thread @partitioned struct",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_unpadded_partitioned_struct.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_unpadded_partitioned_struct.m"
+      ],
+      "replacement": "Wrap per-worker state in vcacheline_slot_def or annotate per-worker fields valign_cacheline (<vstd/pad.h>)"
+    },
+    {
       "id": "VOBJC-META-001",
       "category": "metaprogramming_contracts",
       "stage": "AST",

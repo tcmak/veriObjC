@@ -8,10 +8,10 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 
 ## Summary Metrics
 
-- **Registered Check Descriptors:** `63`
-- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `94`
-- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `52`
-- **Checks by Enforcement Stage:** `SEMA`: 1, `AST`: 52, `CFG`: 9, `SMT`: 1
+- **Registered Check Descriptors:** `64`
+- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `95`
+- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `53`
+- **Checks by Enforcement Stage:** `SEMA`: 1, `AST`: 53, `CFG`: 9, `SMT`: 1
 
 ---
 
@@ -40,7 +40,7 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 
 ---
 
-## B. Memory, Linear Ownership, Effects & Containers (`VOBJC-MEM-*`) (29 checks)
+## B. Memory, Linear Ownership, Effects & Containers (`VOBJC-MEM-*`) (30 checks)
 
 | Check ID | Stage | Source | Normative Rule Summary | Diagnostic Substring | Negative Tests | Corpus Tests | Approved Replacement |
 | :--- | :---: | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -73,6 +73,7 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 | `VOBJC-MEM-027` | `AST` | `ContainerChecks.cpp` | Reject unrolled vblocklist_push / vblocklist_push_slot sequences exceeding BlockCap * MaxBlocks. | `"VeriObjC Violation: vblocklist push exceeds static capacity"` | `test_banned_blocklist_capacity_overflow.m` | `valid_objc_blocklist_capacity_overflow.m` | Size vblocklist_def(Name, T, BlockCap, MaxBlocks) for the worst-case bound or rewind scratch marks |
 | `VOBJC-MEM-028` | `CFG` | `CfgDataflowChecks.cpp` | Reject using element pointers or vspan views derived from a vblocklist across vblocklist_rewind. | `"VeriObjC Violation: Dangling vblocklist pointer used after vblocklist_rewind"` | `test_banned_blocklist_ptr_across_rewind.m` | `valid_objc_blocklist_ptr_across_rewind.m` | Consume element pointers and vspan views before vblocklist_rewind or re-acquire after rewind |
 | `VOBJC-MEM-029` | `CFG` | `CfgDataflowChecks.cpp` | Reject vblocklist_rewind calls that skip a newer active mark or violate nested LIFO mark order. | `"VeriObjC Violation: vblocklist rewind violates LIFO mark order"` | `test_banned_blocklist_rewind_past_newer_mark.m` | `valid_objc_blocklist_rewind_past_newer_mark.m` | Rewind vblocklist_mark_t handles in strict nested LIFO order (inner marks before outer marks) |
+| `VOBJC-MEM-030` | `AST` | `AstBanChecks.cpp` | Reject cross-thread veriobjc_partitioned structs whose per-worker fields or array elements are not 64-byte cache-line aligned and padded. | `"VeriObjC Violation: Cross-thread @partitioned struct"` | `test_banned_unpadded_partitioned_struct.m` | `valid_objc_unpadded_partitioned_struct.m` | Wrap per-worker state in vcacheline_slot_def or annotate per-worker fields valign_cacheline (<vstd/pad.h>) |
 
 ---
 

@@ -1,5 +1,6 @@
 #include "veriobjc/VeriObjCVisitor.h"
 
+#include <clang/AST/RecordLayout.h>
 #include <llvm/Support/raw_ostream.h>
 #include <algorithm>
 #include <array>
@@ -37,6 +38,7 @@ bool isKnownVeriObjCAnnotation(llvm::StringRef Ann) {
         "objc_vresult",
         "objc_vasync_task",
         "objc_vatomic",
+        "objc_partitioned",
         "veriobjc_vvector"
     };
     for (llvm::StringRef Allowed : kExactAllowed) {
@@ -84,6 +86,7 @@ llvm::StringRef suggestCanonicalVeriObjCMacro(llvm::StringRef Raw) {
     if (Raw.contains_insensitive("hw_kernel")) return "attribute '__attribute__((objc_hw_kernel))'";
     if (Raw.contains_insensitive("pre")) return "macro 'vcontract_pre(\"...\")'";
     if (Raw.contains_insensitive("post")) return "macro 'vcontract_post(\"...\")'";
+    if (Raw.contains_insensitive("partition")) return "macro 'veriobjc_partitioned'";
     return "macros ('veriobjc_cold', 'veriobjc_pure', 'veriobjc_nolatency', 'veriobjc_export')";
 }
 
@@ -1184,10 +1187,64 @@ bool VeriObjCVisitor::VisitTypedefNameDecl(TypedefNameDecl *D) {
     return true;
 }
 
+void VeriObjCVisitor::checkPartitionedRecord(const RecordDecl *D) {
+    if (!D || !D->isCompleteDefinition()) return;
+    static constexpr uint64_t kCachelineBytes = 64u;
+    const ASTRecordLayout &Layout = Context->getASTRecordLayout(D);
+    const SourceManager &SM = Context->getSourceManager();
+    std::string StructName = !D->getName().empty() ? D->getName().str() : std::string("<anonymous @partitioned struct>");
+
+    unsigned Idx = 0u;
+    for (const FieldDecl *FD : D->fields()) {
+        uint64_t OffsetBytes = Layout.getFieldOffset(Idx) / 8u;
+        ++Idx;
+        QualType FT = FD->getType();
+        if (FT->isArrayType()) {
+            QualType ElemTy = FT;
+            while (const auto *AT = Context->getAsArrayType(ElemTy)) {
+                ElemTy = AT->getElementType();
+            }
+            uint64_t ElemBytes = Context->getTypeSizeInChars(ElemTy).getQuantity();
+            uint64_t ElemAlign = Context->getTypeAlignInChars(ElemTy).getQuantity();
+            if (ElemAlign < kCachelineBytes || ElemBytes == 0u ||
+                (ElemBytes % kCachelineBytes) != 0u || (OffsetBytes % kCachelineBytes) != 0u) {
+                SourceLocation Loc = FD->getLocation();
+                unsigned Line = SM.getSpellingLineNumber(Loc);
+                unsigned Col = SM.getSpellingColumnNumber(Loc);
+                reportError(
+                    Loc,
+                    "VeriObjC Violation: Cross-thread @partitioned struct '%0' field '%1' shares cache line (element size %2B, alignment %3B < %4B at %5:%6); wrap per-worker slots in vcacheline_slot_def or valign_cacheline."
+                ) << StructName << FD->getName() << static_cast<unsigned>(ElemBytes)
+                  << static_cast<unsigned>(ElemAlign) << static_cast<unsigned>(kCachelineBytes)
+                  << Line << Col;
+            }
+        } else {
+            uint64_t TypeAlign = Context->getTypeAlignInChars(FT).getQuantity();
+            uint64_t ExplicitAlign = FD->getMaxAlignment() / 8u;
+            uint64_t EffAlign = std::max(TypeAlign, ExplicitAlign);
+            uint64_t FieldBytes = Context->getTypeSizeInChars(FT).getQuantity();
+            if (EffAlign < kCachelineBytes || (OffsetBytes % kCachelineBytes) != 0u) {
+                SourceLocation Loc = FD->getLocation();
+                unsigned Line = SM.getSpellingLineNumber(Loc);
+                unsigned Col = SM.getSpellingColumnNumber(Loc);
+                reportError(
+                    Loc,
+                    "VeriObjC Violation: Cross-thread @partitioned struct '%0' field '%1' shares cache line (field size %2B, alignment %3B < %4B at %5:%6); mark per-worker fields valign_cacheline or vcacheline_slot_def."
+                ) << StructName << FD->getName() << static_cast<unsigned>(FieldBytes)
+                  << static_cast<unsigned>(EffAlign) << static_cast<unsigned>(kCachelineBytes)
+                  << Line << Col;
+            }
+        }
+    }
+}
+
 bool VeriObjCVisitor::VisitRecordDecl(RecordDecl *D) {
     if (D->isCompleteDefinition()) {
         if (hasVeriObjCAnnotation(D, "objc_flat")) {
             checkFlatPayloadType(Context->getTypeDeclType(static_cast<const TypeDecl *>(D)), D->getName(), D->getLocation());
+        }
+        if (hasVeriObjCAnnotation(D, "objc_partitioned")) {
+            checkPartitionedRecord(D);
         }
         checkInterfaceByValueRecord(D, D->getLocation());
     }

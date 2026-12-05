@@ -1,0 +1,3 @@
+# Task 7e.2 Raw Host Benchmark Artifact (Rule 6: raw cycles recorded, zero claims)
+bench_id=7e2_partitioned_counter_unpadded shape=2x1x32768 baseline=adjacent_u64_shared_cacheline dollar_cents=100 kernel_tier=core dsp_mode=zero-dsp p50=485038 p99=789886 p999=789886 teardown=0
+bench_id=7e2_partitioned_counter_padded64 shape=2x1x32768 baseline=vcacheline_slot_def_64B dollar_cents=100 kernel_tier=core dsp_mode=zero-dsp p50=487098 p99=926262 p999=926262 teardown=0

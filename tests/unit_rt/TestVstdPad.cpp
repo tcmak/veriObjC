@@ -7,8 +7,12 @@ extern "C" {
 #include <host/bench_harness.h>
 }
 
+struct wide_payload_80 {
+    uint8_t bytes[80];
+};
+
 vcacheline_slot_def(WorkerCounterSlot64, uint64_t);
-vcacheline_slot_def(WorkerWideSlot128, uint8_t[80]);
+vcacheline_slot_def(WorkerWideSlot128, struct wide_payload_80);
 
 struct unpadded_counter_table {
     volatile uint64_t counters[4];

@@ -312,6 +312,7 @@ private:
     void auditFunctionEffectsAndReport(const clang::FunctionDecl *FD);
     bool isAllowedFFIBoundaryType(clang::QualType T) const;
     void verifyExportFunctionAndEmitHeader(const clang::FunctionDecl *D);
+    void checkPartitionedRecord(const clang::RecordDecl *D);
     const clang::EnumDecl *extractVVariantTagEnum(const clang::Expr *Cond, std::string &OutVariantName) const;
     void handleMonoInstantiateCall(clang::CallExpr *E);
     void recordDAGEdgeCall(clang::CallExpr *E);

@@ -61,6 +61,7 @@ Two artifacts, both CI gates:
 | Pushing beyond `vblocklist` static capacity (`BlockCap * MaxBlocks`) | Yes | "vblocklist push exceeds static capacity" | Size `vblocklist_def` for the static worst-case bound or rewind scratch marks | `test_banned_blocklist_capacity_overflow.m`, `valid_objc_blocklist_capacity_overflow.m` ✓ |
 | Using element pointers or `vspan` views derived from `vblocklist` after `vblocklist_rewind` | Yes | "Dangling vblocklist pointer used after vblocklist_rewind" | Consume blocklist pointers/views before `vblocklist_rewind` or re-acquire after rewind | `test_banned_blocklist_ptr_across_rewind.m`, `valid_objc_blocklist_ptr_across_rewind.m` ✓ |
 | Rewinding `vblocklist` marks out of LIFO order (skipping newer active marks) | Yes | "vblocklist rewind violates LIFO mark order" | Strict nested LIFO `vblocklist_mark` / `vblocklist_rewind` discipline | `test_banned_blocklist_rewind_past_newer_mark.m`, `valid_objc_blocklist_rewind_past_newer_mark.m` ✓ |
+| Unpadded cross-thread `veriobjc_partitioned` struct fields or array elements sharing a 64B cache line | Yes | "Cross-thread @partitioned struct" | `vcacheline_slot_def` or `valign_cacheline` (`<vstd/pad.h>`) | `test_banned_unpadded_partitioned_struct.m`, `valid_objc_unpadded_partitioned_struct.m` ✓ |
 
 ### C. Metaprogramming (vmeta)
 
