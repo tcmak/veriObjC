@@ -22,3 +22,7 @@ CTestTestfile.cmake
 *.Zone.Identifier
 *:Zone.Identifier
 default.profraw
+
+# Python bytecode
+__pycache__/
+*.py[cod]

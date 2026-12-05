@@ -121,7 +121,7 @@ Files of **genuinely valid stock Objective-C** that VeriObjC must refuse. Each c
 ## 🧱 3. CI Gate: `ban_corpus_tests`
 
 - **Passes iff:** 100% of the registry's corpus fails under the plugin **with the named diagnostic**, *and* 100% compiles clean under stock Clang 23. Both directions asserted on exit codes and diagnostic text.
-- **Runbook:** `tests/integration/run_ban_corpus_test.sh` (CTest target `ban_corpus_tests`), alongside `examples_smoke_tests`.
+- **Runbook:** `tests/integration/run_ban_corpus_test.sh` (CTest target `ban_corpus_tests`) and `tests/integration/check_diag_registry.sh` (CTest target `diag_registry_tests`, enforcing bidirectional sync with [`docs/spec/dialect-v0/checks.json`](./spec/dialect-v0/checks.json)), alongside `examples_smoke_tests`.
 - **Coverage discipline:** a registry row without a green test file is an open defect; a test file without a registry row is an undocumented ban — both fail the audit.
 - **Survivor-report analogue:** `--effects-report`, `--branch-report`, and `--mono-report` tell you what survived *inside* valid code; the ban corpus proves what was refused *at the door*. Together they close the loop.
 
