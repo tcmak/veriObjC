@@ -1,0 +1,908 @@
+{
+  "spec_version": "dialect-v0",
+  "schema_version": 1,
+  "checks": [
+    {
+      "id": "VOBJC-DYN-001",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/include/veriobjc/VeriObjCVisitor.h",
+      "summary": "Reject untyped generic 'id' object pointers in variable, parameter, field, and typedef declarations.",
+      "diagnostic_substring": "VeriObjC Violation: Banned use of generic 'id' type",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_id.m",
+        "tests/plugin/negative/test_banned_id_field.m",
+        "tests/plugin/negative/test_banned_id_param.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_id_usage.m"
+      ],
+      "replacement": "Concrete nominal class pointers or @sealed protocols"
+    },
+    {
+      "id": "VOBJC-DYN-002",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/src/StaticDispatchLowering.cpp",
+      "summary": "Reject inheritance from Apple/GNUstep 'NSObject' root class.",
+      "diagnostic_substring": "VeriObjC Violation: Banned inheritance from 'NSObject'",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_nsobject.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_nsobject_inheritance.m"
+      ],
+      "replacement": "Freestanding @owned or @sealed root classes"
+    },
+    {
+      "id": "VOBJC-DYN-003",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject Objective-C message sends lacking a statically known nominal receiver interface.",
+      "diagnostic_substring": "VeriObjC Violation: Dynamic message dispatch requires an explicitly typed receiver",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_untyped_msg.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_untyped_messaging.m"
+      ],
+      "replacement": "Closed-world nominal receiver types"
+    },
+    {
+      "id": "VOBJC-DYN-004",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject message sends to undeclared selectors on a receiver class.",
+      "diagnostic_substring": "VeriObjC Violation: Unresolved selector",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_unresolved_msg.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "Statically declared @interface methods"
+    },
+    {
+      "id": "VOBJC-DYN-005",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject silent nil-messaging on _Nullable or unproven object pointers.",
+      "diagnostic_substring": "VeriObjC Violation: Banned nil messaging on unproven pointer",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_nil_msg.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_nil_messaging.m"
+      ],
+      "replacement": "Explicit non-null proof or vvariant sum types"
+    },
+    {
+      "id": "VOBJC-DYN-006",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject dynamic runtime reflection and objc_msgSend calls.",
+      "diagnostic_substring": "VeriObjC Violation: Banned Apple runtime reflection",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_reflection.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_runtime_reflection.m"
+      ],
+      "replacement": "Compile-time @reflect structural queries and static dispatch"
+    },
+    {
+      "id": "VOBJC-DYN-007",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject runtime method swizzling and method table mutation.",
+      "diagnostic_substring": "VeriObjC Violation: Banned runtime method surgery",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_swizzling.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_category_swizzle.m"
+      ],
+      "replacement": "Immutable compile-time sealed dispatch tables"
+    },
+    {
+      "id": "VOBJC-DYN-008",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject open-world Objective-C categories.",
+      "diagnostic_substring": "VeriObjC Violation: Banned categories",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_category.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_category.m"
+      ],
+      "replacement": "Primary @interface declarations and @sealed protocols"
+    },
+    {
+      "id": "VOBJC-DYN-009",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject Key-Value Coding and Key-Value Observation selectors.",
+      "diagnostic_substring": "VeriObjC Violation: Banned key-value coding/observation",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_kvc.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_kvc_roundtrip.m"
+      ],
+      "replacement": "Compile-time veriobjc_reflect_offset and vweak handles"
+    },
+    {
+      "id": "VOBJC-DYN-010",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject @dynamic runtime-synthesized properties.",
+      "diagnostic_substring": "VeriObjC Violation: Banned dynamic property synthesis",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_dynamic_prop.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_dynamic_property.m"
+      ],
+      "replacement": "Statically laid-out ivars"
+    },
+    {
+      "id": "VOBJC-DYN-011",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject deferred selector invocation via performSelector:.",
+      "diagnostic_substring": "VeriObjC Violation: Banned deferred dynamic dispatch",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_perform_selector.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_perform_selector.m"
+      ],
+      "replacement": "Direct calls, static task DAGs, or vtimer_wheel_schedule"
+    },
+    {
+      "id": "VOBJC-DYN-012",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/src/StaticDispatchLowering.cpp",
+      "summary": "Reject type-erased Objective-C lightweight generics lacking @sealed constraints.",
+      "diagnostic_substring": "VeriObjC Violation: Banned erased generic hints",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_nsarray_generics.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_lightweight_generics.m"
+      ],
+      "replacement": "Constrained monomorphized vgeneric interfaces"
+    },
+    {
+      "id": "VOBJC-DYN-013",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject dynamic thread/queue spawning (dispatch_async, pthread_create, NSThread) on constrained paths.",
+      "diagnostic_substring": "VeriObjC Violation: Banned runtime scheduling on constrained paths",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_runtime_spawn.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_gcd_pipeline.m"
+      ],
+      "replacement": "Boot-pinned core topology, vrunloop, or static vasync DAGs"
+    },
+    {
+      "id": "VOBJC-DYN-014",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject Objective-C @try/@catch/@throw DWARF exception unwinding.",
+      "diagnostic_substring": "VeriObjC Violation: Banned exception unwinding",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_try_catch.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_try_catch.m"
+      ],
+      "replacement": "vresult error unions or veriobjc_return_err_from"
+    },
+    {
+      "id": "VOBJC-DYN-015",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/src/StaticDispatchLowering.cpp",
+      "summary": "Require polymorphic classes in an inheritance hierarchy to carry __attribute__((objc_sealed)).",
+      "diagnostic_substring": "VeriObjC Violation: Polymorphic class",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_unsealed_inheritance.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_unsealed_inheritance.m"
+      ],
+      "replacement": "__attribute__((objc_sealed)) on base classes and __attribute__((objc_final)) on leaves"
+    },
+    {
+      "id": "VOBJC-DYN-016",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/src/StaticDispatchLowering.cpp",
+      "summary": "Reject subclassing a class marked __attribute__((objc_final)).",
+      "diagnostic_substring": "VeriObjC Violation: Cannot inherit from final class",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_final_inheritance.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "Compose or inherit from a @sealed non-final base class"
+    },
+    {
+      "id": "VOBJC-DYN-017",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/src/StaticDispatchLowering.cpp",
+      "summary": "Require conformed Objective-C protocols to carry __attribute__((objc_sealed)).",
+      "diagnostic_substring": "VeriObjC Violation: Protocol",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_unsealed_protocol.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "__attribute__((objc_sealed)) on protocol declarations"
+    },
+    {
+      "id": "VOBJC-DYN-018",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject raw pointer casts or unchecked downcasts forging @sealed/@final object pointers without veriobjc_sealed_header.",
+      "diagnostic_substring": "VeriObjC Violation: Banned raw or unchecked pointer cast to @sealed/@final class",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_raw_cast_to_sealed.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_raw_cast_to_sealed.m"
+      ],
+      "replacement": "veriobjc_alloc_sealed(Cls, stack) and safe derived-to-base upcasts"
+    },
+    {
+      "id": "VOBJC-MEM-001",
+      "category": "memory_ownership",
+      "stage": "CFG",
+      "source_file": "compiler/src/CfgDataflowChecks.cpp",
+      "summary": "Reject escaping data-stack allocations, subobject addresses, sealed upcasts, or views via outer variables, globals, fields, out-params, returns, or helper sinks.",
+      "diagnostic_substring": "VeriObjC Violation: Escaping data-stack reference",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_escape_identity_helper.m",
+        "tests/plugin/negative/test_banned_escape_sealed_compound_span.m",
+        "tests/plugin/negative/test_banned_escape_sealed_field_and_outparam.m",
+        "tests/plugin/negative/test_banned_escape_sealed_span.m",
+        "tests/plugin/negative/test_banned_escape_sealed_upcast.m",
+        "tests/plugin/negative/test_banned_escape_subobject_addr.m",
+        "tests/plugin/negative/test_banned_escape_via_field.m",
+        "tests/plugin/negative/test_banned_escape_via_global.m",
+        "tests/plugin/negative/test_banned_escape_via_helper_global.m",
+        "tests/plugin/negative/test_banned_escape_via_out_param.m",
+        "tests/plugin/negative/test_banned_escape_via_pointee_field.m",
+        "tests/plugin/negative/test_banned_escaping_stack_ref.m",
+        "tests/plugin/negative/test_banned_view_escapes_root.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_escape_via_helper_global.m",
+        "examples/banned/valid_objc_escape_via_out_param.m",
+        "examples/banned/valid_objc_sealed_upcast_escape.m",
+        "examples/banned/valid_objc_view_escapes_root.m"
+      ],
+      "replacement": "Keep references within VERIOBJC_SCOPED_STACK lifetime, copy flat values out, or use veriobjc_gen_pool handles"
+    },
+    {
+      "id": "VOBJC-MEM-002",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/include/veriobjc/VeriObjCVisitor.h",
+      "summary": "Reject storing or returning escaping Objective-C block closures.",
+      "diagnostic_substring": "VeriObjC Violation: Banned escaping function block",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_escaping_block.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_escaping_block.m"
+      ],
+      "replacement": "Non-escaping function blocks monomorphized at compile time"
+    },
+    {
+      "id": "VOBJC-MEM-003",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/ContainerChecks.cpp",
+      "summary": "Reject non-flat structs containing pointers or references in channel payloads or objc_flat records.",
+      "diagnostic_substring": "VeriObjC Violation: Non-flat channel payload type",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_nonflat_channel.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "Recursively pointer-free objc_flat value structs or self-relative offsets"
+    },
+    {
+      "id": "VOBJC-MEM-004",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject general heap allocation (malloc, calloc, realloc) in VeriObjC code.",
+      "diagnostic_substring": "VeriObjC Violation: @alloc not permitted in @nolatency context",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_heap_nolatency.m",
+        "tests/plugin/negative/test_banned_runloop_alloc_in_step.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "veriobjc_stack arenas, veriobjc_pool, or static staging buffers"
+    },
+    {
+      "id": "VOBJC-MEM-005",
+      "category": "memory_ownership",
+      "stage": "CFG",
+      "source_file": "compiler/include/veriobjc/VeriObjCVisitor.h",
+      "summary": "Reject use-after-move, double-free, pointer/field alias reads after move, and loop back-edge re-consumption.",
+      "diagnostic_substring": "VeriObjC Violation: Use of consumed linear variable",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_double_free.m",
+        "tests/plugin/negative/test_banned_use_after_move.m",
+        "tests/plugin/negative/test_banned_use_after_move_alias.m",
+        "tests/plugin/negative/test_banned_use_after_move_field_alias.m",
+        "tests/plugin/negative/test_banned_use_after_move_loop_backedge.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_use_after_move_field_alias.m"
+      ],
+      "replacement": "Single-consumption linear transfer via veriobjc_move or branch-symmetric moves"
+    },
+    {
+      "id": "VOBJC-MEM-006",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject calling an explicit @cold bootstrap/staging function from a non-@cold caller.",
+      "diagnostic_substring": "cannot be called from non-@cold function",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_capability_forged_init.m",
+        "tests/plugin/negative/test_banned_host_io_in_default_fn.m",
+        "tests/plugin/negative/test_banned_journal_host_load_in_nolatency.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_capability_forged_init.m",
+        "examples/banned/valid_objc_clock_cal_in_nolatency.m",
+        "examples/banned/valid_objc_host_io_outside_cold.m",
+        "examples/banned/valid_objc_journal_host_load_in_nolatency.m"
+      ],
+      "replacement": "Quarantine boot calibration, capability reservation, and host file staging inside veriobjc_cold functions"
+    },
+    {
+      "id": "VOBJC-MEM-007",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Treat unannotated bodyless extern C functions as @cold by default and reject calls from @nolatency/@pure contexts.",
+      "diagnostic_substring": "defaults to @cold",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_isystem_c99_in_nolatency.m",
+        "tests/plugin/negative/test_cold_ffi_call.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_isystem_extern_in_nolatency.m"
+      ],
+      "replacement": "Annotate verified FFI declarations or call external C helpers inside veriobjc_cold init"
+    },
+    {
+      "id": "VOBJC-MEM-008",
+      "category": "memory_ownership",
+      "stage": "CFG",
+      "source_file": "compiler/src/CfgDataflowChecks.cpp",
+      "summary": "Reject passing data-stack references across FFI or exposing non-flat types on @export signatures.",
+      "diagnostic_substring": "VeriObjC Violation: Banned cross-boundary ownership",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_ffi_nonflat_export.m",
+        "tests/plugin/negative/test_ffi_stack_ref_export.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "Pass flat value structs or opaque generation-counted handles across @export boundaries"
+    },
+    {
+      "id": "VOBJC-MEM-009",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject C heap free() allocator mixing with VeriObjC arenas and pools.",
+      "diagnostic_substring": "VeriObjC Violation: Banned allocator mixing",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_alloc_mixing.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_alloc_mixing.m"
+      ],
+      "replacement": "VERIOBJC_SCOPED_STACK single-store resets and veriobjc_gen_pool_free"
+    },
+    {
+      "id": "VOBJC-MEM-010",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject blocking OS I/O or sleep calls (read, write, recv, send, sleep, usleep, @blocking) in @nolatency contexts.",
+      "diagnostic_substring": "VeriObjC Violation: Banned blocking I/O in @nolatency context",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_blocking_io.m",
+        "tests/plugin/negative/test_banned_runloop_blocking_in_step.m",
+        "tests/plugin/negative/test_banned_timer_blocking_in_nolatency.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_blocking_io.m",
+        "examples/banned/valid_objc_runloop_blocking_in_step.m",
+        "examples/banned/valid_objc_timer_blocking_in_nolatency.m"
+      ],
+      "replacement": "Non-blocking vdma_ring, vspsc_channel, vrunloop_step, and vtimer_spin_until"
+    },
+    {
+      "id": "VOBJC-MEM-011",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject @shared reference-counted retain operations outside @cold quarantine.",
+      "diagnostic_substring": "VeriObjC Violation: @shared retain permitted only in @cold",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_shared_nolatency.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_shared_nolatency.m"
+      ],
+      "replacement": "Scoped data stacks, veriobjc_pool, or vweak handles"
+    },
+    {
+      "id": "VOBJC-MEM-012",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject intermediate value copies of veriobjc_inplace_only types.",
+      "diagnostic_substring": "VeriObjC Violation: Intermediate copy of built-in-place type",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_temp_copy_inplace.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "Destination-slot construction via veriobjc_push_inplace"
+    },
+    {
+      "id": "VOBJC-MEM-013",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject cycles in compile-time static task DAG declarations (veriobjc_dag_edge).",
+      "diagnostic_substring": "VeriObjC Violation: Cycle detected in static task DAG",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_dag_cycle.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "Acyclic static task topologies with bounded critical-path WCET"
+    },
+    {
+      "id": "VOBJC-MEM-014",
+      "category": "memory_ownership",
+      "stage": "CFG",
+      "source_file": "compiler/src/ContainerChecks.cpp",
+      "summary": "Reject reading vresult '.value' without proving '.is_ok' in an enclosing branch or early-return guard.",
+      "diagnostic_substring": "VeriObjC Violation: Unchecked vresult access",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_unchecked_vresult.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_unchecked_vresult.m"
+      ],
+      "replacement": "Guard '.value' reads with if (res.is_ok) or if (!res.is_ok) return"
+    },
+    {
+      "id": "VOBJC-MEM-015",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/ContainerChecks.cpp",
+      "summary": "Reject initializing a second live growable vstack_array on the same veriobjc_stack.",
+      "diagnostic_substring": "VeriObjC Violation: Second live vstack_array",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_two_stack_arrays.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_two_stack_arrays.m"
+      ],
+      "replacement": "Separate veriobjc_stack instances or disjoint nested VERIOBJC_SCOPED_STACK lifetimes"
+    },
+    {
+      "id": "VOBJC-MEM-016",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/ContainerChecks.cpp",
+      "summary": "Reject static push sequences exceeding a VVector container's declared capacity.",
+      "diagnostic_substring": "VeriObjC Violation: vvector push exceeds static capacity",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_vvector_macro_overflow8.m",
+        "tests/plugin/negative/test_banned_vvector_overflow.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_vvector_overflow.m"
+      ],
+      "replacement": "Size VVector_decl / VVector capacity N >= worst-case burst count"
+    },
+    {
+      "id": "VOBJC-MEM-017",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/ContainerChecks.cpp",
+      "summary": "Reject value-carrier allocation/return of Objective-C interfaces lacking @flat @final @sealed (VG-006).",
+      "diagnostic_substring": "cannot be allocated or returned by value: only @flat @final @sealed interfaces support value semantics (VG-006)",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_nonflat_interface_by_value.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_nonflat_interface_by_value.m"
+      ],
+      "replacement": "Mark value-carried interfaces @flat @final @sealed or pass arena pointers"
+    },
+    {
+      "id": "VOBJC-MEM-018",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/ContainerChecks.cpp",
+      "summary": "Reject static insertion sequences exceeding vhash_flat's 75% load-factor ceiling.",
+      "diagnostic_substring": "VeriObjC Violation: vhash_flat load-factor ceiling exceeded",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_vhash_load_ceiling.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_vhash_load_ceiling.m"
+      ],
+      "replacement": "Size power-of-two vhash_flat_def capacity so max entries <= 3/4 * CapPow2"
+    },
+    {
+      "id": "VOBJC-MEM-019",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/ContainerChecks.cpp",
+      "summary": "Reject multiple distinct producer functions sending to a single vspsc_channel instance.",
+      "diagnostic_substring": "VeriObjC Violation: SPSC invariant violated on channel",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_spsc_two_producers.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_spsc_two_producers.m"
+      ],
+      "replacement": "Dedicate one vspsc_channel per producer-consumer pair"
+    },
+    {
+      "id": "VOBJC-MEM-020",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/ContainerChecks.cpp",
+      "summary": "Reject direct member access to '.payload_DoNotAccessDirectly' on vatomic and opaque boot capabilities (LG-001).",
+      "diagnostic_substring": "VeriObjC Violation: Direct vatomic payload access without linear acquire guard",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_capability_direct_access.m",
+        "tests/plugin/negative/test_banned_unacquired_vatomic.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_capability_direct_access.m",
+        "examples/banned/valid_objc_unacquired_vatomic.m"
+      ],
+      "replacement": "Use vatomic_acquire linear guards or <sys0/mem.h>/<sys0/mmu.h> capability accessors"
+    },
+    {
+      "id": "VOBJC-MEM-021",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/ContainerChecks.cpp",
+      "summary": "Reject static frame submissions exceeding a vdma_ring's declared descriptor capacity.",
+      "diagnostic_substring": "VeriObjC Violation: DMA ring capacity exceeded",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_dma_ring_overflow.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_dma_ring_overflow.m"
+      ],
+      "replacement": "Size vdma_ring_def RingCap >= burst bound or drain between bursts"
+    },
+    {
+      "id": "VOBJC-MEM-022",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/ContainerChecks.cpp",
+      "summary": "Reject busy-wait while loops polling vasync_task_is_ready.",
+      "diagnostic_substring": "VeriObjC Violation: Banned polling ring in vasync pipeline",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_vasync_poll_ring.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_vasync_poll_ring.m"
+      ],
+      "replacement": "Interrupt-driven vasync_irq_wake or bounded vrunloop_step / vtimer_spin_until"
+    },
+    {
+      "id": "VOBJC-MEM-023",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/ContainerChecks.cpp",
+      "summary": "Reject raw vendor SIMD intrinsics (_mm_*, vld1q_*) inside @nolatency functions.",
+      "diagnostic_substring": "VeriObjC Violation: Raw SIMD intrinsic in @nolatency code is banned",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_raw_simd_intrinsic.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_raw_simd_intrinsic.m"
+      ],
+      "replacement": "Portable <vstd/simd.h> vector types and operations"
+    },
+    {
+      "id": "VOBJC-MEM-024",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/StaticDispatchLowering.cpp",
+      "summary": "Require Objective-C for-in fast enumeration targets to expose a statically bounded inline array field.",
+      "diagnostic_substring": "VeriObjC Violation: Range-based for loop requires a container with a statically bounded array field",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_unbounded_for_in.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "Iterate over VVector or fixed-capacity array-backed containers"
+    },
+    {
+      "id": "VOBJC-MEM-025",
+      "category": "memory_ownership",
+      "stage": "CFG",
+      "source_file": "compiler/src/CfgDataflowChecks.cpp",
+      "summary": "Reject veriobjc_return_err_from calls not statically enclosed within an active target frame on every call path.",
+      "diagnostic_substring": "VeriObjC Violation: Uncaught multi-frame error return",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_uncaught_err_from.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "Ensure every call path raising 'from f' originates inside target function 'f'"
+    },
+    {
+      "id": "VOBJC-MEM-026",
+      "category": "memory_ownership",
+      "stage": "SEMA",
+      "source_file": "rt/include/veriobjc_runtime.h",
+      "summary": "Reject mixing distinct nominal strong clock-domain types (vticks vs. vns) without calibrated conversion.",
+      "diagnostic_substring": "incompatible",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_clock_domain_mix.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "Convert explicitly via sys0_ticks_to_ns / sys0_ns_to_ticks using a calibrated sys0_clock_cal"
+    },
+    {
+      "id": "VOBJC-META-001",
+      "category": "metaprogramming_contracts",
+      "stage": "AST",
+      "source_file": "compiler/src/StaticDispatchLowering.cpp",
+      "summary": "Reject unconstrained generic type parameters on @interface declarations.",
+      "diagnostic_substring": "VeriObjC Violation: Unconstrained type parameter",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_unconstrained_generic.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "Declare explicit @sealed upper bounds (<T : SealedBound *>)"
+    },
+    {
+      "id": "VOBJC-META-002",
+      "category": "metaprogramming_contracts",
+      "stage": "AST",
+      "source_file": "compiler/src/ContainerChecks.cpp",
+      "summary": "Reject specializing a constrained vgeneric interface with an unsealed class argument.",
+      "diagnostic_substring": "VeriObjC Violation: Invalid vgeneric type argument",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_vvector_unsealed_arg.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_vvector_unsealed_arg.m"
+      ],
+      "replacement": "Annotate concrete type arguments with __attribute__((objc_sealed))"
+    },
+    {
+      "id": "VOBJC-META-003",
+      "category": "metaprogramming_contracts",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject ad-hoc template specialization or SFINAE-style probing (veriobjc_specialize).",
+      "diagnostic_substring": "VeriObjC Violation: Banned specialization/probing",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_specialization.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "Definition-site constrained vgeneric or closed vtrait tables"
+    },
+    {
+      "id": "VOBJC-META-004",
+      "category": "metaprogramming_contracts",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject GNU statement-expression ({ ... }) computation macros in user code outside system/runtime headers.",
+      "diagnostic_substring": "VeriObjC Violation: Banned computation macro",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_computation_macro.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "Fueled vconstexpr inline functions"
+    },
+    {
+      "id": "VOBJC-META-005",
+      "category": "metaprogramming_contracts",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Fail closed when vconstexpr evaluation exceeds the deterministic compile-time step/depth fuel budget.",
+      "diagnostic_substring": "VeriObjC Violation: Fuel exhausted: vconstexpr evaluation",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_vconstexpr_fuel.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "Bounded recursion/loops within MAX_STEPS = 4096, MAX_DEPTH = 64"
+    },
+    {
+      "id": "VOBJC-META-006",
+      "category": "metaprogramming_contracts",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject 'auto' / vauto type inference in function/method parameters and @export/protocol return types.",
+      "diagnostic_substring": "VeriObjC Violation: Banned inference in signature position",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_auto_export.m",
+        "tests/plugin/negative/test_banned_auto_param.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "Explicit nominal parameter and return types"
+    },
+    {
+      "id": "VOBJC-META-007",
+      "category": "metaprogramming_contracts",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject non-regular backreferences and lookarounds in compile-time vregex patterns.",
+      "diagnostic_substring": "Banned backreference or lookaround in vregex pattern",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_backref_regex.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "Pure regular expressions compilable to O(1)-per-byte .rodata DFAs"
+    },
+    {
+      "id": "VOBJC-META-008",
+      "category": "metaprogramming_contracts",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject vregex patterns whose minimized DFA transition table exceeds the 4096-byte .rodata budget.",
+      "diagnostic_substring": "VeriObjC Violation: Byte budget exceeded",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_regex_state_explosion.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "Factor or Bound vregex state count <= 16 minimized states (4096 bytes)"
+    },
+    {
+      "id": "VOBJC-META-009",
+      "category": "metaprogramming_contracts",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject non-exhaustive vmatch switch statements missing any enumerator of a vvariant tag enum.",
+      "diagnostic_substring": "VeriObjC Violation: Non-exhaustive vmatch on vvariant",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_nonexhaustive_match.m",
+        "tests/plugin/negative/test_banned_vvariant_added_case.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_vvariant_added_case.m"
+      ],
+      "replacement": "Handle every vvariant enum tag explicitly in vmatch"
+    },
+    {
+      "id": "VOBJC-META-010",
+      "category": "metaprogramming_contracts",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject generic instantiations exceeding a package's declared vmono_instantiate count budget.",
+      "diagnostic_substring": "VeriObjC Violation: Monomorphization budget exceeded",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_mono_budget.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "Deduplicate specializations or size package monomorphization budget explicitly"
+    },
+    {
+      "id": "VOBJC-META-011",
+      "category": "metaprogramming_contracts",
+      "stage": "SMT",
+      "source_file": "compiler/src/SmtContractVerifier.cpp",
+      "summary": "Reject bounded @pre/@post functions when Z3 QF_BV finds a concrete counterexample witness under --smt-verify.",
+      "diagnostic_substring": "Z3_SAT_COUNTEREXAMPLE",
+      "extra_plugin_args": [
+        "--smt-verify"
+      ],
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_smt_z3_counterexample.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_contract_counterexample.m"
+      ],
+      "replacement": "Strengthen @pre guards or fix arithmetic/bounds logic so Z3 proves UNSAT_PROVEN"
+    },
+    {
+      "id": "VOBJC-META-012",
+      "category": "metaprogramming_contracts",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject unrecognized raw annotate(\"veriobjc_*\") or annotate(\"objc_*\") spellings with canonical macro suggestions.",
+      "diagnostic_substring": "VeriObjC Violation: Unknown VeriObjC annotation",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_unknown_veriobjc_annotate.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_unknown_veriobjc_annotate.m"
+      ],
+      "replacement": "Canonical macros (veriobjc_cold, veriobjc_pure, veriobjc_nolatency, veriobjc_export)"
+    },
+    {
+      "id": "VOBJC-HW-001",
+      "category": "hardware_streams",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject vstream_zip calls pairing streams of unequal static lane widths.",
+      "diagnostic_substring": "VeriObjC Violation: Stream width mismatch",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_stream_width_mismatch.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "Zip vstream_def types with identical static lane counts"
+    },
+    {
+      "id": "VOBJC-HW-002",
+      "category": "hardware_streams",
+      "stage": "AST",
+      "source_file": "compiler/src/ContainerChecks.cpp",
+      "summary": "Reject static token/KV-arena indices exceeding the declared ContextCap ceiling.",
+      "diagnostic_substring": "Context cap exceeded — compile error",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_context_overflow.m",
+        "tests/plugin/negative/test_banned_kv_arena_overflow.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_kv_arena_overflow.m"
+      ],
+      "replacement": "Bound token positions strictly below vstream_kv_arena_def ContextCap"
+    },
+    {
+      "id": "VOBJC-HW-003",
+      "category": "hardware_streams",
+      "stage": "CFG",
+      "source_file": "compiler/src/CfgDataflowChecks.cpp",
+      "summary": "Reject direct or transitive runtime multiplication, division, or modulo inside objc_hw_kernel call graphs.",
+      "diagnostic_substring": "ternary datapaths must use 0 DSPs",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_zero_dsp_helper_mul.m"
+      ],
+      "ban_corpus_tests": [],
+      "replacement": "Branchless shift, CMUX, and popcount reductions (<vstd/ternary.h>)"
+    },
+    {
+      "id": "VOBJC-HW-004",
+      "category": "hardware_streams",
+      "stage": "CFG",
+      "source_file": "compiler/src/CfgDataflowChecks.cpp",
+      "summary": "Reject indirect function-pointer/block calls and bodyless non-vconstexpr extern calls reachable from objc_hw_kernel.",
+      "diagnostic_substring": "closed-world 0-DSP verification requires statically visible callee bodies",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_hw_kernel_extern_call.m",
+        "tests/plugin/negative/test_banned_hw_kernel_fnptr_call.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_hw_kernel_extern_call.m",
+        "examples/banned/valid_objc_hw_kernel_fnptr_call.m"
+      ],
+      "replacement": "Statically visible inline/in-TU helper bodies or vconstexpr constants"
+    }
+  ]
+}
