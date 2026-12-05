@@ -379,3 +379,8 @@ add_test(NAME veriobjc_cc_sdk_tests
 add_test(NAME rt_symbols_tests
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_rt_symbols.sh ${CMAKE_BINARY_DIR}/libveriobjc_rt.a ${CMAKE_CURRENT_SOURCE_DIR}
 )
+
+# Test target for Dialect v0 Diagnostic & Ban-Registry Compliance Gate (Task 7d.3)
+add_test(NAME diag_registry_tests
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_diag_registry.sh ${CMAKE_BINARY_DIR}/libVeriObjCPlugin.so ${CMAKE_CURRENT_SOURCE_DIR}
+)
