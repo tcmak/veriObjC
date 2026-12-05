@@ -363,6 +363,8 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="vblocklist rewind violates LIFO mark order"
     elif [[ "$base_name" == test_banned_unpadded_partitioned_struct* ]]; then
         EXPECTED_MSG="Cross-thread @partitioned struct"
+    elif [[ "$base_name" == test_banned_checkpoint_replay_in_nolatency* ]]; then
+        EXPECTED_MSG="@cold function 'rt_journal_replay_from_checkpoint_vobj' cannot be called from non-@cold function"
     fi
 
     EXTRA_PLUGIN_ARGS=()

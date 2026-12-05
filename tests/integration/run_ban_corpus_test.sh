@@ -189,6 +189,9 @@ for corpus_file in "$REPO_ROOT"/examples/banned/valid_objc_*.m; do
         valid_objc_unpadded_partitioned_struct.m)
             EXPECTED_DIAG="Cross-thread @partitioned struct"
             ;;
+        valid_objc_checkpoint_replay_in_nolatency.m)
+            EXPECTED_DIAG="@cold function 'rt_journal_replay_from_checkpoint_vobj' cannot be called from non-@cold function"
+            ;;
         *)
             echo "[FAIL] Unmapped corpus file $base_name in Ban Registry!"
             exit 1
