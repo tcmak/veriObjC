@@ -186,6 +186,9 @@ for corpus_file in "$REPO_ROOT"/examples/banned/valid_objc_*.m; do
         valid_objc_blocklist_rewind_past_newer_mark.m)
             EXPECTED_DIAG="vblocklist rewind violates LIFO mark order"
             ;;
+        valid_objc_unpadded_partitioned_struct.m)
+            EXPECTED_DIAG="Cross-thread @partitioned struct"
+            ;;
         *)
             echo "[FAIL] Unmapped corpus file $base_name in Ban Registry!"
             exit 1

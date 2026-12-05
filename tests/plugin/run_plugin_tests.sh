@@ -361,6 +361,8 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="Dangling vblocklist pointer used after vblocklist_rewind"
     elif [[ "$base_name" == test_banned_blocklist_rewind_past_newer_mark* ]]; then
         EXPECTED_MSG="vblocklist rewind violates LIFO mark order"
+    elif [[ "$base_name" == test_banned_unpadded_partitioned_struct* ]]; then
+        EXPECTED_MSG="Cross-thread @partitioned struct"
     fi
 
     EXTRA_PLUGIN_ARGS=()
@@ -467,6 +469,15 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
             for req_tok in "illegal_use_elem_ptr_after_rewind" "held_ptr" "illegal_use_vspan_view_after_rewind" "held_span"; do
                 if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
                     echo "[FAIL] Missing expected blocklist pointer/view rewind invalidation token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_unpadded_partitioned_struct* ]]; then
+            for req_tok in "BadAdjacentScalarPartitions" "worker0_count" "BadUnpaddedWorkerArray" "workers" "shares cache line"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing expected @partitioned false-sharing token '$req_tok' in $base_name!"
                     echo "$OUTPUT"
                     exit 1
                 fi

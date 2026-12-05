@@ -181,6 +181,7 @@ if(BUILD_TESTING)
         tests/unit_rt/TestVstdRunloop.cpp
         tests/unit_rt/TestVstdJournal.cpp
         tests/unit_rt/TestVstdBlocklist.cpp
+        tests/unit_rt/TestVstdPad.cpp
     )
 
     target_compile_definitions(unit_rt_tests PRIVATE
@@ -198,6 +199,7 @@ if(BUILD_TESTING)
         tests/unit_rt/TestVstdRunloop.cpp
         tests/unit_rt/TestVstdJournal.cpp
         tests/unit_rt/TestVstdBlocklist.cpp
+        tests/unit_rt/TestVstdPad.cpp
         PROPERTIES COMPILE_OPTIONS "-x;objective-c++;-fno-exceptions"
     )
 
