@@ -44,7 +44,7 @@ if [ ! -f "$GUIDE_DOC" ]; then
     exit 1
 fi
 for required_term in "-ffreestanding" "-nostdlibinc" "-mno-sse" "-nostdlib" "sys0/" "host/" "@cold" "varena_cap" "libveriobjc_rt.a"; do
-    if ! grep -Fq "$required_term" "$GUIDE_DOC"; then
+    if ! grep -Fq -- "$required_term" "$GUIDE_DOC"; then
         echo "[FAIL] Bare-metal guide $GUIDE_DOC is missing required topic '$required_term'!" >&2
         exit 1
     fi
@@ -100,7 +100,7 @@ audit_freestanding_object() {
     nm_out="$("$NM_BIN" "$obj_path")"
 
     # Forbidden runtime, libc, or heap symbols
-    if grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|_NSConcrete|_Block_|malloc|free|calloc|realloc|printf|fprintf|fopen|abort" <<< "$nm_out"; then
+    if grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|_NSConcrete|_Block_|(^|[[:space:]])(malloc|free|calloc|realloc|printf|fprintf|fopen|abort)($|[[:space:]@])" <<< "$nm_out"; then
         echo "[FAIL] Freestanding object '$label' emitted forbidden dynamic/libc/heap symbol!" >&2
         echo "$nm_out" >&2
         return 1
@@ -180,7 +180,16 @@ COMPOSED_ELF="$TMP_DIR/bare_metal_steady_elf"
 "$CLANG_BIN" "${FREESTANDING_CFLAGS[@]}" -fblocks -Wno-objc-root-class \
     "${PLUGIN_FLAGS[@]}" "${FREESTANDING_INC[@]}" \
     -c "$COMPOSED_SRC" -o "$COMPOSED_OBJ"
-audit_freestanding_object "$COMPOSED_OBJ" "test_bare_metal_steady_composed.m"
+
+# Note: COMPOSED_OBJ intentionally references the sibling freestanding example .o
+# entrypoints and veriobjc_rt_abi_version, which resolve to 0 undefined symbols
+# in the -nostdlib static ELF link immediately below.
+COMPOSED_OBJ_NM="$("$NM_BIN" "$COMPOSED_OBJ")"
+if grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|_NSConcrete|_Block_|(^|[[:space:]])(malloc|free|calloc|realloc|printf|fprintf|fopen|abort)($|[[:space:]@])" <<< "$COMPOSED_OBJ_NM"; then
+    echo "[FAIL] Composed bare-metal object emitted forbidden dynamic/libc/heap symbol!" >&2
+    echo "$COMPOSED_OBJ_NM" >&2
+    exit 1
+fi
 
 "$CLANG_BIN" -nostdlib -static -Wl,--build-id=none -Wl,-e,_start \
     "$COMPOSED_OBJ" \
@@ -201,7 +210,7 @@ if grep -qE "^[[:space:]]*U[[:space:]]+" <<< "$ELF_NM"; then
     echo "$ELF_NM" >&2
     exit 1
 fi
-if grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|malloc|free" <<< "$ELF_NM"; then
+if grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|(^|[[:space:]])(malloc|free|calloc|realloc)($|[[:space:]@])" <<< "$ELF_NM"; then
     echo "[FAIL] Linked bare-metal ELF binary contains forbidden ObjC runtime or heap symbols!" >&2
     echo "$ELF_NM" >&2
     exit 1
