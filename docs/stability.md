@@ -1,0 +1,113 @@
+# VeriObjC Stability Matrix & Release Governance Policy
+
+> **Status:** Normative (`Task 7d.2` & `Task 7d.6`)  
+> **Machine-Readable Manifest:** [`docs/spec/stability.json`](./spec/stability.json) *(valid JSON and valid YAML 1.2; parsed with Python 3 stdlib only)*  
+> **Automated CI Gate:** [`scripts/check_stability_tiers.py`](../scripts/check_stability_tiers.py) / [`tests/integration/check_stability_tiers.sh`](../tests/integration/check_stability_tiers.sh) (`stability_tiers_tests`)
+
+VeriObjC separates **what is already byte-frozen or contract-stable** from **what is actively dogfooded or draft** so contributors, downstream bare-metal targets, and automated verifiers never mistake an experimental API for a permanent ABI commitment—or accidentally wire a `Stable` primitive on top of an `Experimental` one.
+
+---
+
+## 1. The Four Governance Tiers & Promise Rules
+
+Tiers are strictly ordered from strongest to weakest:
+
+$$\text{Frozen} \; (3) \;>\; \text{Stable} \; (2) \;>\; \text{Experimental} \; (1) \;>\; \text{Provisional} \; (0)$$
+
+| Tier | Rank | Compatibility Promise & Breakage Rule | Migration & CI Requirement |
+| :--- | :---: | :--- | :--- |
+| **`Frozen`** | `3` | **Bit-exact wire & symbol ABI lock.** Struct layouts, endianness, checksum polynomials, magic constants, and exported archive symbols (`rt/abi/libveriobjc_rt_v1.symbols`) never change incompatibly within `v1`. | Any incompatible revision **must** introduce a parallel versioned symbol/format (`VERIOBJC_TAPE_VERSION = 2`, `veriobjc_rt_abi_version = 2`, `fixtures/vobj_v2/`) while retaining `v1` golden validation. |
+| **`Stable`** | `2` | **Source, semantic & diagnostic contract.** Function signatures, ownership/effect rules, `veriobjc-cc` flags, and registered `checks.json` diagnostic substrings remain backward-compatible across `0.1.x` commits. | Breaking a `Stable` API or demoting its tier fails `check_stability_tiers.py --diff` unless `abi_version` is bumped and a migration note is recorded in §6 of this document. |
+| **`Experimental`** | `1` | **Shipped, 100% tested, surface-mutable.** Covered by the full Audit Trifecta (`llvm-cov` 100%, `nm`, `llvm-objdump`) and CI gates, but parameter shapes, macro spellings, or wire tags may be refined as real pipelines (`Block 7b`) or hardware targets exercise them. | Clearly labeled *experimental* in [`README.md`](../README.md) and header docblocks. Eligible to graduate to `Stable` once empirical gate artifacts (`7b.3`) are committed. |
+| **`Provisional`** | `0` | **Design / roadmap candidate.** Specified in `plan.md` or execution guides (`Block 7e`, `Block 7c`, `Phase 8`, deferred `vosh`/`vpm`) prior to implementation or promotion gate passage. | **Zero shipped `Frozen`, `Stable`, or `Experimental` headers may reference `Provisional` symbols.** |
+
+---
+
+## 2. Per-Symbol Granularity & The "No Upward Dependency Inversion" Rule
+
+### 2.1 Why Tiers Attach to Symbols (Not Coarse Files Alone)
+
+Several foundational headers intentionally host symbols of different maturity so VeriObjC's strict layer table (`rt` $\leftarrow$ `vstd` / `sys0` $\leftarrow$ `hw`) stays minimal without header explosion:
+
+- **`rt/include/veriobjc_runtime.h`** hosts **`Frozen`** wire/ABI anchors (`veriobjc_tape_header`, `veriobjc_to_bytes`, `veriobjc_from_bytes`, `veriobjc_rel{8,16,32}`, `veriobjc_rt_abi_version`), **`Stable`** core allocators/dispatch/clock strong types (`veriobjc_stack`, `veriobjc_pool`, `veriobjc_gen_pool`, `vticks`, `vns`), and **`Experimental`** hardware-stream / `Journal v1` wire helpers (`veriobjc_hw_kernel`, `vstream_def`, `veriobjc_journal_record_v1`).
+- **`<sys0/mem.h>`** hosts **`Stable`** freestanding memory primitives (`sys0_memset`, `sys0_memcpy`, `sys0_memcpy_nt`, `sys0_memcmp`) alongside **`Experimental`** Task `7a.2` boot capabilities (`vcore_set`, `varena_cap`).
+- **`<sys0/mmu.h>`** hosts **`Stable`** MMU page/PTE/region descriptors (`sys0_wb_region_t`, `sys0_dma_region_t`, `sys0_mmu_encode_pte`) alongside **`Experimental`** `vmap_cap` boot capabilities.
+- **`<sys0/time.h>`** hosts **`Stable`** cycle-counter fences (`sys0_rdtsc`, `sys0_lfence`) alongside **`Experimental`** Task `7a.1` `@cold` calibration & virtual clock APIs (`sys0_clock_cal_init`, `sys0_ticks_to_ns`).
+
+Grading at **per-symbol granularity** allows `<hw/loopback.h>` (`Stable`) to `#include <sys0/mem.h>` and call `sys0_memset`/`sys0_memcpy` (`Stable`) without false positives—while still failing closed the instant `<hw/loopback.h>` touches `varena_cap` (`Experimental`)!
+
+### 2.2 Two-Level CI Enforcement ("No Upward Vegetables" — Task `7d.6`)
+
+[`scripts/check_stability_tiers.py`](../scripts/check_stability_tiers.py) enforces strict downward-only dependency monotonicity on every build:
+
+1. **Header `#include` Closure (`clang -H`):** A header exporting any `Frozen` or `Stable` symbol may **never** `#include` (directly or transitively) a repository header whose *highest* exported symbol tier is `< Stable` (e.g., `<vstd/span.h>` including `<vstd/timer.h>` fails CI immediately).
+2. **Per-Symbol Token Consumption:** Within and across all headers (including mixed-tier headers), a top-level macro, typedef, struct, enum, or `static inline` function at tier $T$ may **never** reference a repository symbol at tier $T_{\text{dep}} < T$:
+   - `Frozen` symbols may consume **only** `Frozen` symbols.
+   - `Stable` symbols may consume **only** `Frozen` or `Stable` symbols (never `Experimental` or `Provisional`).
+   - `Experimental` symbols may consume `Frozen`, `Stable`, or `Experimental` symbols (never `Provisional`).
+
+---
+
+## 3. Subsystem Stability Matrix (`0.1.0` Baseline)
+
+### 3.1 Runtime, Standard Library, Hardware & Host Headers (`33` Public Headers)
+
+| Layer | Header(s) | Default Tier | Per-Symbol Overrides | Notes & Corpus |
+| :--- | :--- | :---: | :--- | :--- |
+| `rt` | `rt/include/veriobjc_runtime.h` | `Stable` | `28` `Frozen` (`VOBJ v1`, `RelPtr`, `veriobjc_rt_abi_version`); `18` `Experimental` (`veriStream`/`objc_hw_kernel`, `Journal v1` record) | `vticks` & `vns` strong types + arithmetic helpers are **`Stable`** |
+| `rt` | `<rt/dispatch.h>` | `Stable` | — | Closed-world static dispatch & selector hash macros |
+| `vstd` | `<vstd/atomic.h>`, `<vstd/channel.h>`, `<vstd/contracts.h>`, `<vstd/execution.h>`, `<vstd/hash.h>`, `<vstd/io.h>`, `<vstd/map.h>`, `<vstd/result.h>`, `<vstd/simd.h>`, `<vstd/span.h>`, `<vstd/stack.h>`, `<vstd/string.h>`, `<vstd/strong.h>`, `<vstd/variant.h>`, `<vstd/vector.h>` | `Stable` | — | Core Phase 3 verifiable standard library (`15` headers) |
+| `vstd` | `<vstd/stream.h>`, `<vstd/ternary.h>` | `Experimental` | — | Compile-time streaming wires, `ContextCap` KV arena, 2-bit ternary CPU fallback |
+| `vstd` | `<vstd/timer.h>`, `<vstd/runloop.h>`, `<vstd/journal.h>` | `Experimental` | — | Block `7a` low-latency kit (eligible for `Stable` after `7b.3` gate) |
+| `sys0` | `<sys0/boot.h>` | `Stable` | — | Per-core boot descriptor floor |
+| `sys0` | `<sys0/mem.h>` | `Experimental` | `sys0_memset`, `sys0_memcpy`, `sys0_memcpy_nt`, `sys0_memcmp` = **`Stable`** | `vcore_set` & `varena_cap` (`7a.2`) are `Experimental` |
+| `sys0` | `<sys0/mmu.h>` | `Stable` | `SYS0_MAP_FLAG_*`, `vmap_cap`, `sys0_boot_map_*`, `sys0_map_cap_*` = **`Experimental`** | Page/PTE/WB/WC/DMA regions (`3.10`) are `Stable` |
+| `sys0` | `<sys0/time.h>` | `Experimental` | `sys0_rdtsc`, `sys0_lfence` = **`Stable`** | `@cold` clock calibration & virtual clock (`7a.1`) are `Experimental` |
+| `hw` | `<hw/loopback.h>` | `Stable` | — | Non-blocking driver-as-library UART/NIC loopback |
+| `host` | `<host/bench_harness.h>`, `<host/latency_gate.h>`, `<host/smt_bridge.h>`, `<host/survivor_report.h>`, `<veriobjc_host_io.h>` | `Stable` | — | Hosted benchmark, Z3 `QF_BV` bridge, survivor diff, `@cold` file staging |
+| `host` | `<host/journal_replay.h>` | `Experimental` | — | Hosted `Journal v1` + `VOBJ v1` bit-exact replay verifier (`7a.5`) |
+
+### 3.2 Dialect Checks (`docs/spec/dialect-v0/checks.json`)
+
+- **`Stable` (`55` descriptors):** `VOBJC-DYN-001`..`018` (closed-world object/dispatch bans), `VOBJC-MEM-001`..`025` (stack/pool/CFG escape/move/effect/capability-field gates), `VOBJC-META-001`..`012` (`vgeneric`, `vconstexpr`, exhaustive `vmatch`, Z3 `QF_BV` contracts, annotation allowlist).
+- **`Experimental` (`5` descriptors):** `VOBJC-MEM-026` (`vticks`/`vns` clock-domain Sema check) and `VOBJC-HW-001`..`004` (`veriStream` width/`ContextCap` & `objc_hw_kernel` zero-DSP call-graph checks).
+
+### 3.3 Compiler Driver Flags (`veriobjc-cc`)
+
+All `10` shipped driver flags (`--smt-verify`, `--smt-report`, `--smt-timeout-ms`, `--z3-path`, `--effects-report`, `--branch-report`, `--mono-report`, `--export-header-stdout`, `--version`, `-h`/`--help`) are **`Stable`**.
+
+### 3.4 Wire Formats & Golden Corpora
+
+| Format | Magic / Tag | Tier | Golden Corpus | Guarantee |
+| :--- | :---: | :---: | :--- | :--- |
+| **`VOBJ v1`** (`struct veriobjc_tape_header` + `RelPtr`) | `0x564F424A` (`"VOBJ"`, `v1`) | **`Frozen`** | [`fixtures/vobj_v1/`](../fixtures/vobj_v1/) | 24-byte header + FNV-1a-32 checksum + `veriobjc_rel{8,16,32}` offset rules locked across releases |
+| **`Journal v1`** (`struct veriobjc_journal_record_v1` inside `VOBJ v1`) | `0x4A4E` (`"JN"`, `v1`) | **`Experimental`** | [`fixtures/journal_v1/`](../fixtures/journal_v1/) | 64-byte chained ring record; checkpoint extension scheduled in Task `7e.3` before `Stable` promotion |
+
+---
+
+## 4. Promotion Gates (How Items Move Up Tiers)
+
+1. **`Provisional` $\rightarrow$ `Experimental`:** Requires Red $\rightarrow$ Green unit + plugin + dual-direction ban-corpus tests, 100% `llvm-cov` region/function/branch coverage, `check_vstd_cohesion.sh` compliance, and registration in both `checks.json` and `stability.json`.
+2. **`Experimental` $\rightarrow$ `Stable`:** Requires dogfooding on a composed end-to-end workload (e.g., Block `7b` HFT feed-handler pipeline artifacts in `7b.3`) with zero open soundness defects. **Block `7c` entry gate (`plan.md` §7c):** no language-property hardening candidate (`7c.1`–`7c.4`) may enter planning unless its justification memo row (`7b.4`) is `promote` **and** its underlying substrate holds a `>= Stable` grade here.
+3. **`Stable` $\rightarrow$ `Frozen`:** Reserved for persisted/cross-process binary boundaries (`libveriobjc_rt.a` symbol surface, `VOBJ` / `Journal` wire envelopes) backed by positive + negative byte-level golden corpora.
+
+---
+
+## 5. CI Verification & Tier-Diff Archival
+
+```bash
+# Full repository completeness + clang -H + per-symbol tier-inversion audit
+python3 scripts/check_stability_tiers.py
+
+# Compare a candidate manifest against a baseline (Task 6.3 report archival integration)
+python3 scripts/check_stability_tiers.py --diff baseline_stability.json docs/spec/stability.json
+
+# Run full CTest gate (includes 6 negative self-tests in /tmp shadow trees)
+ctest --test-dir build -R stability_tiers_tests --output-on-failure
+```
+
+---
+
+## 6. Compatibility & Migration Log
+
+- **`0.1.0` (`ABI_VERSION: 1`):** Initial governance baseline established (`Tasks 7d.2` & `7d.6`). Zero demotions.

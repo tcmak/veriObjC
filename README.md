@@ -113,7 +113,7 @@ __attribute__((objc_sealed))
 @end
 ```
 
-Full runnable examples in [`examples/`](examples/) include `@sealed` mixed-size scope dispatch (`sealed_mixed_scope.m`), Z3 bounds proofs (`vcontracts_bounds_proof.m`), `@cold` static file staging (`host_staged_file_loader.m`), `-isystem` freestanding C99 interop (`isystem_c99_frame_stage.m`), fixed-point audio processing, and matmul-free ternary inference (`objc_hw_kernel` — experimental compile-time AST/call-graph zero-DSP contract check; emits freestanding C/ObjC machine code rather than Verilog/RTL, consuming external MMIO/CSR headers via `veriobjc-cc -isystem`).
+Full runnable examples in [`examples/`](examples/) include `@sealed` mixed-size scope dispatch (`sealed_mixed_scope.m`), Z3 bounds proofs (`vcontracts_bounds_proof.m`), `@cold` static file staging (`host_staged_file_loader.m`), `-isystem` freestanding C99 interop (`isystem_c99_frame_stage.m`), fixed-point audio processing, and matmul-free ternary inference (`objc_hw_kernel` — [`Experimental` tier](docs/stability.md) compile-time AST/call-graph zero-DSP contract check; emits freestanding C/ObjC machine code rather than Verilog/RTL, consuming external MMIO/CSR headers via `veriobjc-cc -isystem`).
 
 ---
 
@@ -163,6 +163,7 @@ The **Valid-ObjC Rejection Corpus** (`examples/banned/`) is dual-direction gated
 | :--- | :--- |
 | [`docs/veriobjc-specification.md`](docs/veriobjc-specification.md) | Architectural specification: pipeline, memory model, syntax inventions |
 | [`docs/spec/dialect-v0/README.md`](docs/spec/dialect-v0/README.md) | Normative Dialect Specification v0 + generated [`generated-checks-table.md`](docs/spec/dialect-v0/generated-checks-table.md) (`60` CI-enforced check descriptors) |
+| [`docs/stability.md`](docs/stability.md) | Stability Matrix & Release Governance Policy (`Frozen / Stable / Experimental / Provisional`) + per-symbol [`docs/spec/stability.json`](docs/spec/stability.json) |
 | [`docs/veriobjc-poc-execution-plan.md`](docs/veriobjc-poc-execution-plan.md) | PoC execution plan, language decision record, acceptance criteria |
 | [`docs/veriobjc-ban-list.md`](docs/veriobjc-ban-list.md) | Ban Registry (54 bans, diagnostics, tests) + rejection corpus rules |
 | [`docs/veriobjc-foundational-library.md`](docs/veriobjc-foundational-library.md) | `vstd` design: strings, stacks, variants, channels, atomics, FFI matrix |

@@ -1,0 +1,395 @@
+{
+  "schema_version": 1,
+  "release_series": "0.1.0",
+  "abi_version": 1,
+  "note": "JSON is a strict subset of YAML 1.2; this file serves as both stability.json and YAML-1.2 manifest with zero third-party Python dependencies.",
+  "tiers": [
+    "Frozen",
+    "Stable",
+    "Experimental",
+    "Provisional"
+  ],
+  "headers": [
+    {
+      "path": "rt/include/veriobjc_runtime.h",
+      "layer": "rt",
+      "default_tier": "Stable",
+      "symbol_tiers": {
+        "VERIOBJC_CONCAT_INNER": "Frozen",
+        "VERIOBJC_CONCAT": "Frozen",
+        "__relative": "Frozen",
+        "veriobjc_rel8": "Frozen",
+        "veriobjc_rel16": "Frozen",
+        "veriobjc_rel32": "Frozen",
+        "veriobjc_rel8_set": "Frozen",
+        "veriobjc_rel8_get": "Frozen",
+        "veriobjc_rel16_set": "Frozen",
+        "veriobjc_rel16_get": "Frozen",
+        "veriobjc_rel32_set": "Frozen",
+        "veriobjc_rel32_get": "Frozen",
+        "VERIOBJC_TAPE_MAGIC": "Frozen",
+        "VERIOBJC_TAPE_VERSION": "Frozen",
+        "veriobjc_tape_header": "Frozen",
+        "veriobjc_tape_checksum": "Frozen",
+        "veriobjc_to_bytes": "Frozen",
+        "veriobjc_from_bytes": "Frozen",
+        "veriobjc_verify_rel32_link": "Frozen",
+        "veriobjc_tape_error_t": "Frozen",
+        "VERIOBJC_TAPE_OK": "Frozen",
+        "VERIOBJC_TAPE_ERR_NULL_OR_TRUNCATED": "Frozen",
+        "VERIOBJC_TAPE_ERR_HEADER": "Frozen",
+        "VERIOBJC_TAPE_ERR_PAYLOAD_SIZE": "Frozen",
+        "VERIOBJC_TAPE_ERR_CHECKSUM": "Frozen",
+        "VERIOBJC_TAPE_ERR_REL_LINK": "Frozen",
+        "veriobjc_tape_validate_v1": "Frozen",
+        "veriobjc_rt_abi_version": "Frozen",
+        "veriobjc_hw_kernel": "Experimental",
+        "vstream_def": "Experimental",
+        "veriobjc_clog2": "Experimental",
+        "veriobjc_cmux": "Experimental",
+        "veriobjc_ternary_select": "Experimental",
+        "veriobjc_ternary_popcount_reduce": "Experimental",
+        "veriobjc_glu_gate": "Experimental",
+        "__veriobjc_stream_zip": "Experimental",
+        "__veriobjc_check_context_cap": "Experimental",
+        "__veriobjc_verify_reduce_latency": "Experimental",
+        "vstream_zip": "Experimental",
+        "vstream_check_context": "Experimental",
+        "vstream_latency_contract": "Experimental",
+        "VERIOBJC_JOURNAL_V1_TAG": "Experimental",
+        "VERIOBJC_JOURNAL_GENESIS_HASH": "Experimental",
+        "VERIOBJC_JOURNAL_PAYLOAD_CAP": "Experimental",
+        "veriobjc_journal_record_v1": "Experimental",
+        "veriobjc_journal_record_hash": "Experimental"
+      }
+    },
+    {
+      "path": "rt/include/rt/dispatch.h",
+      "layer": "rt",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "vstd/include/vstd/atomic.h",
+      "layer": "vstd",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "vstd/include/vstd/channel.h",
+      "layer": "vstd",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "vstd/include/vstd/contracts.h",
+      "layer": "vstd",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "vstd/include/vstd/execution.h",
+      "layer": "vstd",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "vstd/include/vstd/hash.h",
+      "layer": "vstd",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "vstd/include/vstd/io.h",
+      "layer": "vstd",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "vstd/include/vstd/journal.h",
+      "layer": "vstd",
+      "default_tier": "Experimental",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "vstd/include/vstd/map.h",
+      "layer": "vstd",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "vstd/include/vstd/result.h",
+      "layer": "vstd",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "vstd/include/vstd/runloop.h",
+      "layer": "vstd",
+      "default_tier": "Experimental",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "vstd/include/vstd/simd.h",
+      "layer": "vstd",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "vstd/include/vstd/span.h",
+      "layer": "vstd",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "vstd/include/vstd/stack.h",
+      "layer": "vstd",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "vstd/include/vstd/stream.h",
+      "layer": "vstd",
+      "default_tier": "Experimental",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "vstd/include/vstd/string.h",
+      "layer": "vstd",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "vstd/include/vstd/strong.h",
+      "layer": "vstd",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "vstd/include/vstd/ternary.h",
+      "layer": "vstd",
+      "default_tier": "Experimental",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "vstd/include/vstd/timer.h",
+      "layer": "vstd",
+      "default_tier": "Experimental",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "vstd/include/vstd/variant.h",
+      "layer": "vstd",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "vstd/include/vstd/vector.h",
+      "layer": "vstd",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "sys0/include/sys0/boot.h",
+      "layer": "sys0",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "sys0/include/sys0/mem.h",
+      "layer": "sys0",
+      "default_tier": "Experimental",
+      "symbol_tiers": {
+        "sys0_memset": "Stable",
+        "sys0_memcpy": "Stable",
+        "sys0_memcpy_nt": "Stable",
+        "sys0_memcmp": "Stable"
+      }
+    },
+    {
+      "path": "sys0/include/sys0/mmu.h",
+      "layer": "sys0",
+      "default_tier": "Stable",
+      "symbol_tiers": {
+        "SYS0_MAP_FLAG_READ": "Experimental",
+        "SYS0_MAP_FLAG_WRITE": "Experimental",
+        "SYS0_MAP_FLAG_PINNED": "Experimental",
+        "SYS0_MAP_FLAG_HUGEPAGE_2MB": "Experimental",
+        "SYS0_MAP_FLAG_FREESTANDING": "Experimental",
+        "__sys0_map_cap_payload": "Experimental",
+        "vmap_cap": "Experimental",
+        "sys0_boot_map_dma": "Experimental",
+        "sys0_boot_map_from_arena": "Experimental",
+        "sys0_map_cap_is_valid": "Experimental",
+        "sys0_map_cap_size": "Experimental",
+        "sys0_map_cap_flags": "Experimental",
+        "sys0_map_cap_as_dma": "Experimental",
+        "sys0_map_cap_as_wb": "Experimental",
+        "sys0_map_cap_bind_stack": "Experimental"
+      }
+    },
+    {
+      "path": "sys0/include/sys0/time.h",
+      "layer": "sys0",
+      "default_tier": "Experimental",
+      "symbol_tiers": {
+        "sys0_rdtsc": "Stable",
+        "sys0_lfence": "Stable"
+      }
+    },
+    {
+      "path": "hw/include/hw/loopback.h",
+      "layer": "hw",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "host/include/host/bench_harness.h",
+      "layer": "host",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "host/include/host/journal_replay.h",
+      "layer": "host",
+      "default_tier": "Experimental",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "host/include/host/latency_gate.h",
+      "layer": "host",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "host/include/host/smt_bridge.h",
+      "layer": "host",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "host/include/host/survivor_report.h",
+      "layer": "host",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "host/include/veriobjc_host_io.h",
+      "layer": "host",
+      "default_tier": "Stable",
+      "symbol_tiers": {}
+    }
+  ],
+  "plugin_checks": {
+    "VOBJC-DYN-001": "Stable",
+    "VOBJC-DYN-002": "Stable",
+    "VOBJC-DYN-003": "Stable",
+    "VOBJC-DYN-004": "Stable",
+    "VOBJC-DYN-005": "Stable",
+    "VOBJC-DYN-006": "Stable",
+    "VOBJC-DYN-007": "Stable",
+    "VOBJC-DYN-008": "Stable",
+    "VOBJC-DYN-009": "Stable",
+    "VOBJC-DYN-010": "Stable",
+    "VOBJC-DYN-011": "Stable",
+    "VOBJC-DYN-012": "Stable",
+    "VOBJC-DYN-013": "Stable",
+    "VOBJC-DYN-014": "Stable",
+    "VOBJC-DYN-015": "Stable",
+    "VOBJC-DYN-016": "Stable",
+    "VOBJC-DYN-017": "Stable",
+    "VOBJC-DYN-018": "Stable",
+    "VOBJC-MEM-001": "Stable",
+    "VOBJC-MEM-002": "Stable",
+    "VOBJC-MEM-003": "Stable",
+    "VOBJC-MEM-004": "Stable",
+    "VOBJC-MEM-005": "Stable",
+    "VOBJC-MEM-006": "Stable",
+    "VOBJC-MEM-007": "Stable",
+    "VOBJC-MEM-008": "Stable",
+    "VOBJC-MEM-009": "Stable",
+    "VOBJC-MEM-010": "Stable",
+    "VOBJC-MEM-011": "Stable",
+    "VOBJC-MEM-012": "Stable",
+    "VOBJC-MEM-013": "Stable",
+    "VOBJC-MEM-014": "Stable",
+    "VOBJC-MEM-015": "Stable",
+    "VOBJC-MEM-016": "Stable",
+    "VOBJC-MEM-017": "Stable",
+    "VOBJC-MEM-018": "Stable",
+    "VOBJC-MEM-019": "Stable",
+    "VOBJC-MEM-020": "Stable",
+    "VOBJC-MEM-021": "Stable",
+    "VOBJC-MEM-022": "Stable",
+    "VOBJC-MEM-023": "Stable",
+    "VOBJC-MEM-024": "Stable",
+    "VOBJC-MEM-025": "Stable",
+    "VOBJC-MEM-026": "Experimental",
+    "VOBJC-META-001": "Stable",
+    "VOBJC-META-002": "Stable",
+    "VOBJC-META-003": "Stable",
+    "VOBJC-META-004": "Stable",
+    "VOBJC-META-005": "Stable",
+    "VOBJC-META-006": "Stable",
+    "VOBJC-META-007": "Stable",
+    "VOBJC-META-008": "Stable",
+    "VOBJC-META-009": "Stable",
+    "VOBJC-META-010": "Stable",
+    "VOBJC-META-011": "Stable",
+    "VOBJC-META-012": "Stable",
+    "VOBJC-HW-001": "Experimental",
+    "VOBJC-HW-002": "Experimental",
+    "VOBJC-HW-003": "Experimental",
+    "VOBJC-HW-004": "Experimental"
+  },
+  "cli_flags": {
+    "--smt-verify": "Stable",
+    "--smt-report": "Stable",
+    "--smt-timeout-ms": "Stable",
+    "--z3-path": "Stable",
+    "--effects-report": "Stable",
+    "--branch-report": "Stable",
+    "--mono-report": "Stable",
+    "--export-header-stdout": "Stable",
+    "--version": "Stable",
+    "--help": "Stable"
+  },
+  "wire_formats": [
+    {
+      "name": "VOBJ v1",
+      "magic": "0x564F424A",
+      "version": 1,
+      "tier": "Frozen",
+      "fixture_corpus": "fixtures/vobj_v1"
+    },
+    {
+      "name": "Journal v1",
+      "magic": "0x4A4E",
+      "version": 1,
+      "tier": "Experimental",
+      "fixture_corpus": "fixtures/journal_v1"
+    }
+  ],
+  "provisional_roadmap": [
+    {
+      "id": "Block 7e",
+      "tier": "Provisional",
+      "summary": "Growable blocklist (<vstd/blocklist.h>), false-sharing pad (<vstd/pad.h>), checkpointed replay, cold batch drain (<vstd/batch.h>), partitioned determinism (<vstd/partition.h>)."
+    },
+    {
+      "id": "Block 7c",
+      "tier": "Provisional",
+      "summary": "Effect-carrying function types, @steady module gate, promoted lmax/@spin checks, compiler-attested determinism (gated on 7b.4 memo + >= Stable substrate)."
+    },
+    {
+      "id": "Phase 8",
+      "tier": "Provisional",
+      "summary": "SMT-backed refinement & index types (veriobjc_where / veriobjc_index over QF_BV)."
+    },
+    {
+      "id": "Tasks 6.0 / 6.1 / 7a.6",
+      "tier": "Provisional",
+      "summary": "Deferred interactive runner (vosh) and package manager (vpm)."
+    }
+  ]
+}

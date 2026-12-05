@@ -234,20 +234,59 @@ def parse_header_items(hdr_path: Path) -> List[TopLevelItem]:
     return items
 
 
+def strip_gnu_attributes(text: str) -> str:
+    """Remove `__attribute__((...))` clauses with balanced parentheses."""
+    out: List[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        m = re.match(r"__attribute__\s*\(\(", text[i:])
+        if not m:
+            out.append(text[i])
+            i += 1
+            continue
+        i += m.end()
+        depth = 2
+        while i < n and depth > 0:
+            if text[i] == "(":
+                depth += 1
+            elif text[i] == ")":
+                depth -= 1
+            elif text[i] == "\n":
+                out.append("\n")
+            i += 1
+        out.append(" ")
+    return "".join(out)
+
+
 def _classify_c_decl(decl_text: str, approx_line: int) -> Optional[TopLevelItem]:
-    # Adjust line number for leading blank lines in segment
-    leading_newlines = len(decl_text) - len(decl_text.lstrip("\n"))
     first_non_ws_idx = len(decl_text) - len(decl_text.lstrip())
     decl_line = approx_line + decl_text[:first_non_ws_idx].count("\n")
-    _ = leading_newlines
 
-    s = decl_text.strip()
+    raw_stripped = decl_text.strip()
+    if not raw_stripped or raw_stripped == ";":
+        return None
+    s = strip_gnu_attributes(raw_stripped).strip()
     if not s or s == ";":
         return None
     if re.match(r"^_Static_assert\s*\(|^static_assert\s*\(", s):
         return None
 
     declared: List[str] = []
+
+    # 0. Top-level type-generator macro invocation: e.g. `vstrong_def(vticks, uint64_t);`
+    m_macro_td = re.match(
+        r"^([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,[\s\S]*\)\s*;$",
+        s,
+    )
+    if m_macro_td and m_macro_td.group(1).endswith("_def"):
+        gen_name = m_macro_td.group(2)
+        return TopLevelItem(
+            primary_name=gen_name,
+            declared_names=[gen_name],
+            line=decl_line,
+            refs=extract_referenced_idents(s),
+        )
 
     # 1. Function definition or prototype (`static inline ... name(...) { ... }`)
     m_fn = re.search(
@@ -262,16 +301,14 @@ def _classify_c_decl(decl_text: str, approx_line: int) -> Optional[TopLevelItem]
         and not s.startswith("enum ")
         and not s.startswith("@")
     ):
-        # Verify before `{` this isn't a bare `extern const uint32_t var;`
         fn_name = m_fn.group(1)
-        if fn_name not in {"__attribute__", "annotate", "aligned", "cleanup"}:
-            declared.append(fn_name)
-            return TopLevelItem(
-                primary_name=fn_name,
-                declared_names=declared,
-                line=decl_line,
-                refs=extract_referenced_idents(s),
-            )
+        declared.append(fn_name)
+        return TopLevelItem(
+            primary_name=fn_name,
+            declared_names=declared,
+            line=decl_line,
+            refs=extract_referenced_idents(s),
+        )
 
     # 2. `typedef ... (*fn_ptr_name)(...);`
     m_fn_td = re.match(
