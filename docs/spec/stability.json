@@ -76,6 +76,12 @@
       "symbol_tiers": {}
     },
     {
+      "path": "vstd/include/vstd/blocklist.h",
+      "layer": "vstd",
+      "default_tier": "Experimental",
+      "symbol_tiers": {}
+    },
+    {
       "path": "vstd/include/vstd/channel.h",
       "layer": "vstd",
       "default_tier": "Stable",
@@ -325,6 +331,9 @@
     "VOBJC-MEM-024": "Stable",
     "VOBJC-MEM-025": "Stable",
     "VOBJC-MEM-026": "Experimental",
+    "VOBJC-MEM-027": "Experimental",
+    "VOBJC-MEM-028": "Experimental",
+    "VOBJC-MEM-029": "Experimental",
     "VOBJC-META-001": "Stable",
     "VOBJC-META-002": "Stable",
     "VOBJC-META-003": "Stable",

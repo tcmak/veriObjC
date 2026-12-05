@@ -58,6 +58,9 @@ Two artifacts, both CI gates:
 | Submitting beyond `vdma_ring` static capacity | Yes | "DMA ring capacity exceeded" | Size `vdma_ring_def` capacity for the static burst bound or poll between bursts | `test_banned_dma_ring_overflow.m` ✓ |
 | Busy-wait polling loop on `vasync_task_is_ready` | Yes | "Banned polling ring in vasync pipeline" | Wake `vasync` tasks exclusively via hardware interrupt hooks (`vasync_irq_wake`) | `test_banned_vasync_poll_ring.m` ✓ |
 | Raw vendor SIMD intrinsics in `@nolatency` code | Yes | "Raw SIMD intrinsic in @nolatency code is banned" | Portable `<vstd/simd.h>` operations (`vsimd_i32x4`) | `test_banned_raw_simd_intrinsic.m` ✓ |
+| Pushing beyond `vblocklist` static capacity (`BlockCap * MaxBlocks`) | Yes | "vblocklist push exceeds static capacity" | Size `vblocklist_def` for the static worst-case bound or rewind scratch marks | `test_banned_blocklist_capacity_overflow.m`, `valid_objc_blocklist_capacity_overflow.m` ✓ |
+| Using element pointers or `vspan` views derived from `vblocklist` after `vblocklist_rewind` | Yes | "Dangling vblocklist pointer used after vblocklist_rewind" | Consume blocklist pointers/views before `vblocklist_rewind` or re-acquire after rewind | `test_banned_blocklist_ptr_across_rewind.m`, `valid_objc_blocklist_ptr_across_rewind.m` ✓ |
+| Rewinding `vblocklist` marks out of LIFO order (skipping newer active marks) | Yes | "vblocklist rewind violates LIFO mark order" | Strict nested LIFO `vblocklist_mark` / `vblocklist_rewind` discipline | `test_banned_blocklist_rewind_past_newer_mark.m`, `valid_objc_blocklist_rewind_past_newer_mark.m` ✓ |
 
 ### C. Metaprogramming (vmeta)
 

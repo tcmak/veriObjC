@@ -131,10 +131,10 @@ TEST(VstdBlocklistTests, NestedLifoMarkAndRewindRestoresArenaInO1) {
 
 TEST(VstdBlocklistTests, NullArgsArenaOomAndCorruptedMarksFailClosed) {
     PriceBlocklist bl;
-    CHECK_EQUAL(VBLOCKLIST_ERR_INVALID_ARG, vblocklist_init(nullptr, &arena));
+    PriceBlocklist *null_bl = nullptr;
+    CHECK_EQUAL(VBLOCKLIST_ERR_INVALID_ARG, vblocklist_init(null_bl, &arena));
     CHECK_EQUAL(VBLOCKLIST_ERR_INVALID_ARG, vblocklist_init(&bl, nullptr));
 
-    PriceBlocklist *null_bl = nullptr;
     CHECK_EQUAL(0u, vblocklist_len(null_bl));
     CHECK_EQUAL(0u, vblocklist_cap(null_bl));
     CHECK_EQUAL(0u, vblocklist_allocated_blocks(null_bl));
@@ -190,8 +190,8 @@ TEST(VstdBlocklistTests, NullArgsArenaOomAndCorruptedMarksFailClosed) {
     bad_ptr_high.arena_mark = arena.top + 8;
     CHECK_EQUAL(VBLOCKLIST_ERR_BAD_MARK, vblocklist_rewind(&bl, bad_ptr_high));
 
-    // Detaching bl.arena -> rewind fails closed with INVALID_ARG
+    // Detaching bl.core.arena -> rewind fails closed with INVALID_ARG
     vblocklist_mark_t valid_m = vblocklist_mark(&bl);
-    bl.arena = nullptr;
+    bl.core.arena = nullptr;
     CHECK_EQUAL(VBLOCKLIST_ERR_INVALID_ARG, vblocklist_rewind(&bl, valid_m));
 }

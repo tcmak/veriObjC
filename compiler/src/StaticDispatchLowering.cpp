@@ -1030,9 +1030,10 @@ bool VeriObjCVisitor::analyzeAndRewriteBody(Stmt *Body, DeclContext *DC) {
     llvm::DenseMap<const VarDecl *, uint32_t> VVectorPushCounts;
     llvm::DenseMap<const VarDecl *, uint32_t> VHashInsertCounts;
     llvm::DenseMap<const VarDecl *, uint32_t> VDmaRingCounts;
+    llvm::DenseMap<const VarDecl *, uint32_t> VBlocklistPushCounts;
     analyzeVResultAndStackArrays(
         Body, FnName, IsNoLatencyFn, ProvenOkVars, ActiveStackArray,
-        VVectorPushCounts, VHashInsertCounts, VDmaRingCounts);
+        VVectorPushCounts, VHashInsertCounts, VDmaRingCounts, VBlocklistPushCounts);
     if (Context->getDiagnostics().hasErrorOccurred()) return false;
 
     rewriteStmtTree(Body, DC);

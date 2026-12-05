@@ -8,10 +8,10 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 
 ## Summary Metrics
 
-- **Registered Check Descriptors:** `60`
-- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `91`
-- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `49`
-- **Checks by Enforcement Stage:** `SEMA`: 1, `AST`: 51, `CFG`: 7, `SMT`: 1
+- **Registered Check Descriptors:** `63`
+- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `94`
+- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `52`
+- **Checks by Enforcement Stage:** `SEMA`: 1, `AST`: 52, `CFG`: 9, `SMT`: 1
 
 ---
 
@@ -40,7 +40,7 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 
 ---
 
-## B. Memory, Linear Ownership, Effects & Containers (`VOBJC-MEM-*`) (26 checks)
+## B. Memory, Linear Ownership, Effects & Containers (`VOBJC-MEM-*`) (29 checks)
 
 | Check ID | Stage | Source | Normative Rule Summary | Diagnostic Substring | Negative Tests | Corpus Tests | Approved Replacement |
 | :--- | :---: | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -70,6 +70,9 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 | `VOBJC-MEM-024` | `AST` | `StaticDispatchLowering.cpp` | Require Objective-C for-in fast enumeration targets to expose a statically bounded inline array field. | `"VeriObjC Violation: Range-based for loop requires a container with a statically bounded array field"` | `test_banned_unbounded_for_in.m` | — | Iterate over VVector or fixed-capacity array-backed containers |
 | `VOBJC-MEM-025` | `CFG` | `CfgDataflowChecks.cpp` | Reject veriobjc_return_err_from calls not statically enclosed within an active target frame on every call path. | `"VeriObjC Violation: Uncaught multi-frame error return"` | `test_banned_uncaught_err_from.m` | — | Ensure every call path raising 'from f' originates inside target function 'f' |
 | `VOBJC-MEM-026` | `SEMA` | `veriobjc_runtime.h` | Reject mixing distinct nominal strong clock-domain types (vticks vs. vns) without calibrated conversion. | `"incompatible"` | `test_banned_clock_domain_mix.m` | — | Convert explicitly via sys0_ticks_to_ns / sys0_ns_to_ticks using a calibrated sys0_clock_cal |
+| `VOBJC-MEM-027` | `AST` | `ContainerChecks.cpp` | Reject unrolled vblocklist_push / vblocklist_push_slot sequences exceeding BlockCap * MaxBlocks. | `"VeriObjC Violation: vblocklist push exceeds static capacity"` | `test_banned_blocklist_capacity_overflow.m` | `valid_objc_blocklist_capacity_overflow.m` | Size vblocklist_def(Name, T, BlockCap, MaxBlocks) for the worst-case bound or rewind scratch marks |
+| `VOBJC-MEM-028` | `CFG` | `CfgDataflowChecks.cpp` | Reject using element pointers or vspan views derived from a vblocklist across vblocklist_rewind. | `"VeriObjC Violation: Dangling vblocklist pointer used after vblocklist_rewind"` | `test_banned_blocklist_ptr_across_rewind.m` | `valid_objc_blocklist_ptr_across_rewind.m` | Consume element pointers and vspan views before vblocklist_rewind or re-acquire after rewind |
+| `VOBJC-MEM-029` | `CFG` | `CfgDataflowChecks.cpp` | Reject vblocklist_rewind calls that skip a newer active mark or violate nested LIFO mark order. | `"VeriObjC Violation: vblocklist rewind violates LIFO mark order"` | `test_banned_blocklist_rewind_past_newer_mark.m` | `valid_objc_blocklist_rewind_past_newer_mark.m` | Rewind vblocklist_mark_t handles in strict nested LIFO order (inner marks before outer marks) |
 
 ---
 

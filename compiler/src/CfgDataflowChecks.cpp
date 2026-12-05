@@ -107,6 +107,17 @@ void collectSubtreeStmts(const Stmt *S, llvm::DenseSet<const Stmt *> &Out) {
     }
 }
 
+struct BlocklistDerivedState {
+    const VarDecl *OwnerBL = nullptr;
+    bool Dangling = false;
+};
+
+BlocklistDerivedState joinBlocklistDerived(const BlocklistDerivedState &A, const BlocklistDerivedState &B) {
+    if (!A.OwnerBL) return B;
+    if (!B.OwnerBL) return A;
+    return { A.OwnerBL, A.Dangling || B.Dangling };
+}
+
 struct CFGDataflowState {
     bool Initialized = false;
     llvm::DenseMap<const VarDecl *, LinearValState> Linear;
@@ -116,6 +127,10 @@ struct CFGDataflowState {
     std::map<const VarDecl *, std::set<LinearTarget>> AliasTargets;
     llvm::DenseMap<const VarDecl *, StackProv> Prov;
     llvm::DenseMap<const VarDecl *, StackProv> PointeeProv;
+    llvm::DenseMap<const VarDecl *, BlocklistDerivedState> BlocklistDerived;
+    std::map<const VarDecl *, std::vector<const VarDecl *>> BlocklistMarkStack;
+    llvm::DenseMap<const VarDecl *, bool> BlocklistMarkAmbiguous;
+    llvm::DenseMap<const VarDecl *, const VarDecl *> BlocklistMarkOwner;
 };
 
 bool joinCFGState(CFGDataflowState &Dst, const CFGDataflowState &Src) {
@@ -178,6 +193,42 @@ bool joinCFGState(CFGDataflowState &Dst, const CFGDataflowState &Src) {
         auto It = Dst.PointeeProv.find(VD);
         if (It == Dst.PointeeProv.end() || SrcPP.Depth > It->second.Depth) {
             Dst.PointeeProv[VD] = SrcPP;
+            Changed = true;
+        }
+    }
+    for (const auto &[VD, SrcBD] : Src.BlocklistDerived) {
+        auto It = Dst.BlocklistDerived.find(VD);
+        if (It == Dst.BlocklistDerived.end()) {
+            Dst.BlocklistDerived[VD] = SrcBD;
+            Changed = true;
+        } else {
+            BlocklistDerivedState Joined = joinBlocklistDerived(It->second, SrcBD);
+            if (Joined.OwnerBL != It->second.OwnerBL || Joined.Dangling != It->second.Dangling) {
+                It->second = Joined;
+                Changed = true;
+            }
+        }
+    }
+    for (const auto &[BL, SrcAmb] : Src.BlocklistMarkAmbiguous) {
+        if (SrcAmb && !Dst.BlocklistMarkAmbiguous.lookup(BL)) {
+            Dst.BlocklistMarkAmbiguous[BL] = true;
+            Changed = true;
+        }
+    }
+    for (const auto &[MVD, OwnerBL] : Src.BlocklistMarkOwner) {
+        auto It = Dst.BlocklistMarkOwner.find(MVD);
+        if (It == Dst.BlocklistMarkOwner.end()) {
+            Dst.BlocklistMarkOwner[MVD] = OwnerBL;
+            Changed = true;
+        }
+    }
+    for (const auto &[BL, SrcStk] : Src.BlocklistMarkStack) {
+        auto It = Dst.BlocklistMarkStack.find(BL);
+        if (It == Dst.BlocklistMarkStack.end()) {
+            Dst.BlocklistMarkStack[BL] = SrcStk;
+            Changed = true;
+        } else if (It->second != SrcStk && !Dst.BlocklistMarkAmbiguous.lookup(BL)) {
+            Dst.BlocklistMarkAmbiguous[BL] = true;
             Changed = true;
         }
     }
@@ -575,6 +626,94 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
 
     std::set<std::pair<unsigned, std::string>> EmittedMoveDiags;
     std::set<unsigned> EmittedEscapeDiags;
+    std::set<std::pair<unsigned, std::string>> EmittedBlocklistDiags;
+
+    auto emitBlocklistDanglingOnce = [&](SourceLocation Loc, llvm::StringRef VarName, llvm::StringRef BlName) {
+        unsigned RawLoc = Loc.getRawEncoding();
+        if (EmittedBlocklistDiags.emplace(RawLoc, VarName.str()).second) {
+            unsigned Line = Context->getSourceManager().getSpellingLineNumber(Loc);
+            reportError(
+                Loc,
+                "VeriObjC Violation: Dangling vblocklist pointer used after vblocklist_rewind: '%0' (derived from '%1') in function '%2' at line %3."
+            ) << VarName << BlName << FnName << Line;
+        }
+    };
+
+    auto emitBlocklistLifoOnce = [&](SourceLocation Loc, llvm::StringRef BlName, llvm::StringRef MarkName) {
+        unsigned RawLoc = Loc.getRawEncoding();
+        std::string Key = "lifo:" + BlName.str() + ":" + MarkName.str();
+        if (EmittedBlocklistDiags.emplace(RawLoc, Key).second) {
+            unsigned Line = Context->getSourceManager().getSpellingLineNumber(Loc);
+            reportError(
+                Loc,
+                "VeriObjC Violation: vblocklist rewind violates LIFO mark order on '%0' using mark '%1' in function '%2' at line %3."
+            ) << BlName << MarkName << FnName << Line;
+        }
+    };
+
+    auto evalBlocklistOrigin = [&](auto &self, const Expr *E, const CFGDataflowState &St) -> BlocklistDerivedState {
+        if (!E) return {};
+        const Expr *Stripped = E->IgnoreParenCasts();
+        if (!canTypeCarryStackReference(Stripped->getType()) && !canTypeCarryStackReference(E->getType())) {
+            return {};
+        }
+        if (const auto *DRE = dyn_cast<DeclRefExpr>(Stripped)) {
+            if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl())) {
+                return St.BlocklistDerived.lookup(VD);
+            }
+            return {};
+        }
+        if (const auto *UO = dyn_cast<UnaryOperator>(Stripped)) {
+            if (UO->getOpcode() == UO_AddrOf || UO->getOpcode() == UO_Deref) {
+                return self(self, UO->getSubExpr(), St);
+            }
+        }
+        if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(Stripped)) {
+            return self(self, ASE->getBase(), St);
+        }
+        if (const auto *ME = dyn_cast<MemberExpr>(Stripped)) {
+            return self(self, ME->getBase(), St);
+        }
+        if (const auto *BO = dyn_cast<BinaryOperator>(Stripped)) {
+            if (BO->getOpcode() == BO_Add || BO->getOpcode() == BO_Sub) {
+                return joinBlocklistDerived(self(self, BO->getLHS(), St), self(self, BO->getRHS(), St));
+            }
+            if (BO->getOpcode() == BO_Comma) {
+                return self(self, BO->getRHS(), St);
+            }
+        }
+        if (const auto *CO = dyn_cast<ConditionalOperator>(Stripped)) {
+            return joinBlocklistDerived(self(self, CO->getTrueExpr(), St), self(self, CO->getFalseExpr(), St));
+        }
+        if (const auto *CE = dyn_cast<CallExpr>(Stripped)) {
+            if (const FunctionDecl *Callee = CE->getDirectCallee()) {
+                llvm::StringRef CName = Callee->getName();
+                if ((CName == "__vblocklist_push_slot_raw" ||
+                     CName == "__vblocklist_at_raw" ||
+                     CName == "__vblocklist_block_data_raw") && CE->getNumArgs() >= 1) {
+                    if (const VarDecl *BlVD = extractVarDecl(CE->getArg(0))) {
+                        return { BlVD, /*Dangling=*/false };
+                    }
+                } else if (CName == "__vspan_at_raw" && CE->getNumArgs() >= 1) {
+                    return self(self, CE->getArg(0), St);
+                } else if (CName == "__vspan_subspan_data" && CE->getNumArgs() >= 1) {
+                    return self(self, CE->getArg(0), St);
+                }
+            }
+        }
+        return {};
+    };
+
+    auto extractBlocklistMarkOwnerCall = [&](const Expr *E) -> const VarDecl * {
+        if (!E) return nullptr;
+        if (const auto *CE = dyn_cast<CallExpr>(E->IgnoreParenCasts())) {
+            if (const FunctionDecl *Callee = CE->getDirectCallee();
+                Callee && Callee->getName() == "__vblocklist_mark_raw" && CE->getNumArgs() >= 1) {
+                return extractVarDecl(CE->getArg(0));
+            }
+        }
+        return nullptr;
+    };
 
     auto emitConsumedOnce = [&](SourceLocation Loc, llvm::StringRef UsedName, llvm::StringRef RootName, LinearValState StVal) {
         unsigned RawLoc = Loc.getRawEncoding();
@@ -901,8 +1040,26 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
             } else {
                 St.Prov.erase(DstVD);
             }
+
+            BlocklistDerivedState BlOrig = evalBlocklistOrigin(evalBlocklistOrigin, InitExpr, St);
+            if (BlOrig.OwnerBL) {
+                St.BlocklistDerived[DstVD] = BlOrig;
+            } else {
+                St.BlocklistDerived.erase(DstVD);
+            }
+
+            if (const VarDecl *MarkOwnerBL = extractBlocklistMarkOwnerCall(InitExpr)) {
+                St.BlocklistMarkOwner[DstVD] = MarkOwnerBL;
+                auto &Stk = St.BlocklistMarkStack[MarkOwnerBL];
+                Stk.erase(std::remove(Stk.begin(), Stk.end(), DstVD), Stk.end());
+                Stk.push_back(DstVD);
+            } else {
+                St.BlocklistMarkOwner.erase(DstVD);
+            }
         } else {
             St.Prov.erase(DstVD);
+            St.BlocklistDerived.erase(DstVD);
+            St.BlocklistMarkOwner.erase(DstVD);
         }
     };
 
@@ -1021,14 +1178,70 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
                 }
 
                 if (FnCallee == "__vspan_init_raw" && CE->getNumArgs() >= 3) {
-                    for (unsigned i = 0; i < CE->getNumArgs(); ++i) {
+                    // Evaluate source args first so re-initializing an existing vspan does not false-positive
+                    for (unsigned i = 2; i < CE->getNumArgs(); ++i) {
                         self(self, CE->getArg(i), CurDepth, St, Evaluated);
                     }
                     StackProv SrcP = evalProvenance(evalProvenance, CE->getArg(2), "", CurDepth, St);
+                    BlocklistDerivedState BlOrig = evalBlocklistOrigin(evalBlocklistOrigin, CE->getArg(2), St);
                     const Expr *OutPtrArg = CE->getArg(0)->IgnoreParenCasts();
                     if (const auto *AddrUO = dyn_cast<UnaryOperator>(OutPtrArg);
                         AddrUO && AddrUO->getOpcode() == UO_AddrOf) {
                         checkAndRecordLhsSink(AddrUO->getSubExpr(), SrcP, CE->getExprLoc(), St);
+                        SinkBaseInfo SpanSink = inspectAssignmentLHS(AddrUO->getSubExpr());
+                        if (SpanSink.BaseVD) {
+                            if (BlOrig.OwnerBL) {
+                                St.BlocklistDerived[SpanSink.BaseVD] = BlOrig;
+                            } else {
+                                St.BlocklistDerived.erase(SpanSink.BaseVD);
+                            }
+                        }
+                    }
+                    return;
+                }
+
+                if (FnCallee == "__vblocklist_init_raw" && CE->getNumArgs() >= 1) {
+                    for (unsigned i = 0; i < CE->getNumArgs(); ++i) {
+                        self(self, CE->getArg(i), CurDepth, St, Evaluated);
+                    }
+                    if (const VarDecl *BlVD = extractVarDecl(CE->getArg(0))) {
+                        St.BlocklistMarkStack[BlVD].clear();
+                        St.BlocklistMarkAmbiguous.erase(BlVD);
+                        for (auto &[Var, DSt] : St.BlocklistDerived) {
+                            if (DSt.OwnerBL == BlVD) DSt.Dangling = true;
+                        }
+                    }
+                    return;
+                }
+
+                if (FnCallee == "__vblocklist_rewind_raw" && CE->getNumArgs() >= 2) {
+                    self(self, CE->getArg(0), CurDepth, St, Evaluated);
+                    self(self, CE->getArg(1), CurDepth, St, Evaluated);
+                    const VarDecl *BlVD = extractVarDecl(CE->getArg(0));
+                    const VarDecl *MarkVD = extractVarDecl(CE->getArg(1));
+                    llvm::StringRef BlName = BlVD ? BlVD->getName() : llvm::StringRef("vblocklist");
+                    llvm::StringRef MarkName = MarkVD ? MarkVD->getName() : llvm::StringRef("<mark>");
+
+                    bool LifoOk = false;
+                    if (BlVD && MarkVD &&
+                        !St.BlocklistMarkAmbiguous.lookup(BlVD) &&
+                        St.BlocklistMarkOwner.lookup(MarkVD) == BlVD) {
+                        auto &Stk = St.BlocklistMarkStack[BlVD];
+                        if (!Stk.empty() && Stk.back() == MarkVD) {
+                            Stk.pop_back();
+                            LifoOk = true;
+                        }
+                    }
+                    if (!LifoOk) {
+                        emitBlocklistLifoOnce(CE->getExprLoc(), BlName, MarkName);
+                    }
+
+                    if (BlVD) {
+                        for (auto &[Var, DSt] : St.BlocklistDerived) {
+                            if (DSt.OwnerBL == BlVD) {
+                                DSt.Dangling = true;
+                            }
+                        }
                     }
                     return;
                 }
@@ -1148,6 +1361,10 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
                 if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl())) {
                     bool WholeStruct = !MemberBaseRefs.contains(DRE);
                     checkVarNotConsumed(VD, DRE->getLocation(), /*CheckFreedToo=*/false, WholeStruct, St);
+                    auto BlIt = St.BlocklistDerived.find(VD);
+                    if (BlIt != St.BlocklistDerived.end() && BlIt->second.OwnerBL && BlIt->second.Dangling) {
+                        emitBlocklistDanglingOnce(DRE->getLocation(), VD->getName(), BlIt->second.OwnerBL->getName());
+                    }
                 }
             }
             return;

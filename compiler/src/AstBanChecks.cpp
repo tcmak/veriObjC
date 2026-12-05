@@ -55,7 +55,8 @@ bool isKnownVeriObjCAnnotation(llvm::StringRef Ann) {
         "objc_token_shift:",
         "objc_kv_arena:",
         "objc_spsc_channel:",
-        "objc_vdma_ring:"
+        "objc_vdma_ring:",
+        "objc_vblocklist:"
     };
     for (llvm::StringRef Prefix : kPrefixAllowed) {
         if (Ann.starts_with(Prefix) && Ann.size() > Prefix.size()) {

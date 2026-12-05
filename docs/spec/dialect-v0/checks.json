@@ -677,6 +677,51 @@
       "replacement": "Convert explicitly via sys0_ticks_to_ns / sys0_ns_to_ticks using a calibrated sys0_clock_cal"
     },
     {
+      "id": "VOBJC-MEM-027",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/ContainerChecks.cpp",
+      "summary": "Reject unrolled vblocklist_push / vblocklist_push_slot sequences exceeding BlockCap * MaxBlocks.",
+      "diagnostic_substring": "VeriObjC Violation: vblocklist push exceeds static capacity",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_blocklist_capacity_overflow.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_blocklist_capacity_overflow.m"
+      ],
+      "replacement": "Size vblocklist_def(Name, T, BlockCap, MaxBlocks) for the worst-case bound or rewind scratch marks"
+    },
+    {
+      "id": "VOBJC-MEM-028",
+      "category": "memory_ownership",
+      "stage": "CFG",
+      "source_file": "compiler/src/CfgDataflowChecks.cpp",
+      "summary": "Reject using element pointers or vspan views derived from a vblocklist across vblocklist_rewind.",
+      "diagnostic_substring": "VeriObjC Violation: Dangling vblocklist pointer used after vblocklist_rewind",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_blocklist_ptr_across_rewind.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_blocklist_ptr_across_rewind.m"
+      ],
+      "replacement": "Consume element pointers and vspan views before vblocklist_rewind or re-acquire after rewind"
+    },
+    {
+      "id": "VOBJC-MEM-029",
+      "category": "memory_ownership",
+      "stage": "CFG",
+      "source_file": "compiler/src/CfgDataflowChecks.cpp",
+      "summary": "Reject vblocklist_rewind calls that skip a newer active mark or violate nested LIFO mark order.",
+      "diagnostic_substring": "VeriObjC Violation: vblocklist rewind violates LIFO mark order",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_blocklist_rewind_past_newer_mark.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_blocklist_rewind_past_newer_mark.m"
+      ],
+      "replacement": "Rewind vblocklist_mark_t handles in strict nested LIFO order (inner marks before outer marks)"
+    },
+    {
       "id": "VOBJC-META-001",
       "category": "metaprogramming_contracts",
       "stage": "AST",

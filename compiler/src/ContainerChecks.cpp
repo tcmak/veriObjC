@@ -24,6 +24,24 @@ bool VeriObjCVisitor::extractVVectorCapacityFromRecord(const RecordDecl *RD, uin
     return false;
 }
 
+bool VeriObjCVisitor::extractVBlocklistBounds(const RecordDecl *RD, uint32_t &OutBlockCap, uint32_t &OutMaxBlocks) {
+    if (!RD) return false;
+    for (const auto *A : RD->specific_attrs<AnnotateAttr>()) {
+        llvm::StringRef Ann = A->getAnnotation();
+        if (!Ann.starts_with("objc_vblocklist:")) continue;
+        llvm::StringRef Payload = Ann.drop_front(std::strlen("objc_vblocklist:"));
+        auto [BlkStr, MaxStr] = Payload.split(':');
+        unsigned Blk = 0, MaxB = 0;
+        if (!BlkStr.empty() && !MaxStr.empty() &&
+            !BlkStr.getAsInteger(10, Blk) && !MaxStr.getAsInteger(10, MaxB)) {
+            OutBlockCap = Blk;
+            OutMaxBlocks = MaxB;
+            return true;
+        }
+    }
+    return false;
+}
+
 const FieldDecl *VeriObjCVisitor::findNonFlatField(QualType T) const {
     if (T.isNull()) return nullptr;
     while (const auto *AT = Context->getAsArrayType(T)) T = AT->getElementType();
@@ -116,7 +134,8 @@ void VeriObjCVisitor::analyzeVResultAndStackArrays(
     llvm::DenseMap<const VarDecl *, const VarDecl *> &ActiveStackArray,
     llvm::DenseMap<const VarDecl *, uint32_t> &VVectorPushCounts,
     llvm::DenseMap<const VarDecl *, uint32_t> &VHashInsertCounts,
-    llvm::DenseMap<const VarDecl *, uint32_t> &VDmaRingCounts
+    llvm::DenseMap<const VarDecl *, uint32_t> &VDmaRingCounts,
+    llvm::DenseMap<const VarDecl *, uint32_t> &VBlocklistPushCounts
 ) {
     if (!S) return;
 
@@ -140,7 +159,7 @@ void VeriObjCVisitor::analyzeVResultAndStackArrays(
         for (const Stmt *Child : CS->body()) {
             analyzeVResultAndStackArrays(
                 Child, EnclosingFnName, IsNoLatencyFn, ProvenOkVars, ActiveStackArray,
-                VVectorPushCounts, VHashInsertCounts, VDmaRingCounts);
+                VVectorPushCounts, VHashInsertCounts, VDmaRingCounts, VBlocklistPushCounts);
             if (const auto *IS = dyn_cast<IfStmt>(Child); IS && !IS->getElse() && stmtAlwaysReturns(IS->getThen())) {
                 if (const VarDecl *NegVD = extractNegatedIsOkVar(IS->getCond())) {
                     if (ProvenOkVars.insert(NegVD).second) {
@@ -169,18 +188,18 @@ void VeriObjCVisitor::analyzeVResultAndStackArrays(
     if (const auto *CO = dyn_cast<ConditionalOperator>(S)) {
         analyzeVResultAndStackArrays(
             CO->getCond(), EnclosingFnName, IsNoLatencyFn, ProvenOkVars, ActiveStackArray,
-            VVectorPushCounts, VHashInsertCounts, VDmaRingCounts);
+            VVectorPushCounts, VHashInsertCounts, VDmaRingCounts, VBlocklistPushCounts);
         const VarDecl *ProvenVD = extractVResultIsOkVar(CO->getCond());
         const VarDecl *NegVD = extractNegatedIsOkVar(CO->getCond());
         bool InsertedThen = ProvenVD && ProvenOkVars.insert(ProvenVD).second;
         analyzeVResultAndStackArrays(
             CO->getTrueExpr(), EnclosingFnName, IsNoLatencyFn, ProvenOkVars, ActiveStackArray,
-            VVectorPushCounts, VHashInsertCounts, VDmaRingCounts);
+            VVectorPushCounts, VHashInsertCounts, VDmaRingCounts, VBlocklistPushCounts);
         if (InsertedThen) ProvenOkVars.erase(ProvenVD);
         bool InsertedElse = NegVD && ProvenOkVars.insert(NegVD).second;
         analyzeVResultAndStackArrays(
             CO->getFalseExpr(), EnclosingFnName, IsNoLatencyFn, ProvenOkVars, ActiveStackArray,
-            VVectorPushCounts, VHashInsertCounts, VDmaRingCounts);
+            VVectorPushCounts, VHashInsertCounts, VDmaRingCounts, VBlocklistPushCounts);
         if (InsertedElse) ProvenOkVars.erase(NegVD);
         return;
     }
@@ -188,19 +207,19 @@ void VeriObjCVisitor::analyzeVResultAndStackArrays(
     if (const auto *IS = dyn_cast<IfStmt>(S)) {
         analyzeVResultAndStackArrays(
             IS->getCond(), EnclosingFnName, IsNoLatencyFn, ProvenOkVars, ActiveStackArray,
-            VVectorPushCounts, VHashInsertCounts, VDmaRingCounts);
+            VVectorPushCounts, VHashInsertCounts, VDmaRingCounts, VBlocklistPushCounts);
         const VarDecl *ProvenVD = extractVResultIsOkVar(IS->getCond());
         const VarDecl *NegVD = extractNegatedIsOkVar(IS->getCond());
         bool InsertedThen = ProvenVD && ProvenOkVars.insert(ProvenVD).second;
         analyzeVResultAndStackArrays(
             IS->getThen(), EnclosingFnName, IsNoLatencyFn, ProvenOkVars, ActiveStackArray,
-            VVectorPushCounts, VHashInsertCounts, VDmaRingCounts);
+            VVectorPushCounts, VHashInsertCounts, VDmaRingCounts, VBlocklistPushCounts);
         if (InsertedThen) ProvenOkVars.erase(ProvenVD);
         if (IS->getElse()) {
             bool InsertedElse = NegVD && ProvenOkVars.insert(NegVD).second;
             analyzeVResultAndStackArrays(
                 IS->getElse(), EnclosingFnName, IsNoLatencyFn, ProvenOkVars, ActiveStackArray,
-                VVectorPushCounts, VHashInsertCounts, VDmaRingCounts);
+                VVectorPushCounts, VHashInsertCounts, VDmaRingCounts, VBlocklistPushCounts);
             if (InsertedElse) ProvenOkVars.erase(NegVD);
         }
         return;
@@ -328,6 +347,27 @@ void VeriObjCVisitor::analyzeVResultAndStackArrays(
                         VDmaRingCounts[RingVD]--;
                     }
                 }
+            } else if ((CalleeName == "__vblocklist_init_raw" || CalleeName == "__vblocklist_rewind_raw") && CE->getNumArgs() >= 1) {
+                if (const VarDecl *BlVD = extractVarDecl(CE->getArg(0))) {
+                    VBlocklistPushCounts[BlVD] = 0u;
+                }
+            } else if ((CalleeName == "__vblocklist_push_slot_raw" || CalleeName == "__vblocklist_push_copy_raw") && CE->getNumArgs() >= 1) {
+                if (const VarDecl *BlVD = extractVarDecl(CE->getArg(0))) {
+                    const auto *RT = BlVD->getType()->getAs<RecordType>();
+                    const RecordDecl *RD = RT ? RT->getDecl()->getDefinition() : nullptr;
+                    uint32_t BlockCap = 0u, MaxBlocks = 0u;
+                    if (extractVBlocklistBounds(RD, BlockCap, MaxBlocks)) {
+                        uint32_t TotalCap = BlockCap * MaxBlocks;
+                        uint32_t Count = ++VBlocklistPushCounts[BlVD];
+                        if (Count > TotalCap) {
+                            reportError(
+                                CE->getExprLoc(),
+                                "VeriObjC Violation: vblocklist push exceeds static capacity %0 (BlockCap %1 * MaxBlocks %2) on '%3' in function '%4'."
+                            ) << TotalCap << BlockCap << MaxBlocks << BlVD->getName()
+                              << (EnclosingFnName.empty() ? "<anonymous>" : EnclosingFnName);
+                        }
+                    }
+                }
             }
         }
     }
@@ -335,7 +375,7 @@ void VeriObjCVisitor::analyzeVResultAndStackArrays(
     for (const Stmt *Child : S->children()) {
         analyzeVResultAndStackArrays(
             Child, EnclosingFnName, IsNoLatencyFn, ProvenOkVars, ActiveStackArray,
-            VVectorPushCounts, VHashInsertCounts, VDmaRingCounts);
+            VVectorPushCounts, VHashInsertCounts, VDmaRingCounts, VBlocklistPushCounts);
     }
 }
 

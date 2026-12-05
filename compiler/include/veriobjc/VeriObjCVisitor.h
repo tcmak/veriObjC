@@ -337,6 +337,7 @@ private:
     // ContainerChecks.cpp
     // -----------------------------------------------------------------------
     bool extractVVectorCapacityFromRecord(const clang::RecordDecl *RD, uint32_t &OutCap) const;
+    static bool extractVBlocklistBounds(const clang::RecordDecl *RD, uint32_t &OutBlockCap, uint32_t &OutMaxBlocks);
 
     // -----------------------------------------------------------------------
     // SmtContractVerifier.cpp
@@ -357,7 +358,8 @@ private:
         llvm::DenseMap<const clang::VarDecl *, const clang::VarDecl *> &ActiveStackArray,
         llvm::DenseMap<const clang::VarDecl *, uint32_t> &VVectorPushCounts,
         llvm::DenseMap<const clang::VarDecl *, uint32_t> &VHashInsertCounts,
-        llvm::DenseMap<const clang::VarDecl *, uint32_t> &VDmaRingCounts
+        llvm::DenseMap<const clang::VarDecl *, uint32_t> &VDmaRingCounts,
+        llvm::DenseMap<const clang::VarDecl *, uint32_t> &VBlocklistPushCounts
     );
     void checkInterfaceByValueRecord(const clang::RecordDecl *D, clang::SourceLocation Loc);
 
