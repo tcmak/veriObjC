@@ -384,3 +384,8 @@ add_test(NAME rt_symbols_tests
 add_test(NAME diag_registry_tests
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_diag_registry.sh ${CMAKE_BINARY_DIR}/libVeriObjCPlugin.so ${CMAKE_CURRENT_SOURCE_DIR}
 )
+
+# Test target for Stability Matrix & Per-Symbol Tier Inversion Gate (Tasks 7d.2 & 7d.6)
+add_test(NAME stability_tiers_tests
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_stability_tiers.sh ${CMAKE_CURRENT_SOURCE_DIR}
+)
