@@ -177,6 +177,15 @@ for corpus_file in "$REPO_ROOT"/examples/banned/valid_objc_*.m; do
         valid_objc_raw_simd_intrinsic.m)
             EXPECTED_DIAG="Raw SIMD intrinsic in @nolatency code is banned"
             ;;
+        valid_objc_blocklist_capacity_overflow.m)
+            EXPECTED_DIAG="vblocklist push exceeds static capacity"
+            ;;
+        valid_objc_blocklist_ptr_across_rewind.m)
+            EXPECTED_DIAG="Dangling vblocklist pointer used after vblocklist_rewind"
+            ;;
+        valid_objc_blocklist_rewind_past_newer_mark.m)
+            EXPECTED_DIAG="vblocklist rewind violates LIFO mark order"
+            ;;
         *)
             echo "[FAIL] Unmapped corpus file $base_name in Ban Registry!"
             exit 1

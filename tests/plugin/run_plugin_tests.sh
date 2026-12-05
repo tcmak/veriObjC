@@ -355,6 +355,12 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="@alloc not permitted in @nolatency context"
     elif [[ "$base_name" == test_banned_journal_host_load_in_nolatency* ]]; then
         EXPECTED_MSG="@cold function 'veriobjc_host_load_file_staged' cannot be called from non-@cold function"
+    elif [[ "$base_name" == test_banned_blocklist_capacity_overflow* ]]; then
+        EXPECTED_MSG="vblocklist push exceeds static capacity"
+    elif [[ "$base_name" == test_banned_blocklist_ptr_across_rewind* ]]; then
+        EXPECTED_MSG="Dangling vblocklist pointer used after vblocklist_rewind"
+    elif [[ "$base_name" == test_banned_blocklist_rewind_past_newer_mark* ]]; then
+        EXPECTED_MSG="vblocklist rewind violates LIFO mark order"
     fi
 
     EXTRA_PLUGIN_ARGS=()
@@ -452,6 +458,15 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
             for req_tok in "ForgedSealedNode" "ForgedFinalLeaf" "veriobjc_alloc_sealed"; do
                 if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
                     echo "[FAIL] Missing expected raw-cast-to-sealed rejection token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_blocklist_ptr_across_rewind* ]]; then
+            for req_tok in "illegal_use_elem_ptr_after_rewind" "held_ptr" "illegal_use_vspan_view_after_rewind" "held_span"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing expected blocklist pointer/view rewind invalidation token '$req_tok' in $base_name!"
                     echo "$OUTPUT"
                     exit 1
                 fi
