@@ -365,6 +365,10 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="Cross-thread @partitioned struct"
     elif [[ "$base_name" == test_banned_checkpoint_replay_in_nolatency* ]]; then
         EXPECTED_MSG="@cold function 'rt_journal_replay_from_checkpoint_vobj' cannot be called from non-@cold function"
+    elif [[ "$base_name" == test_banned_batch_wait_in_steady* ]]; then
+        EXPECTED_MSG="@cold function 'vbatch_cold_drain_batch_raw_' cannot be called from non-@cold function"
+    elif [[ "$base_name" == test_banned_batch_submit_blocking* ]]; then
+        EXPECTED_MSG="Banned blocking I/O in @nolatency context"
     fi
 
     EXTRA_PLUGIN_ARGS=()

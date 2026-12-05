@@ -192,6 +192,9 @@ for corpus_file in "$REPO_ROOT"/examples/banned/valid_objc_*.m; do
         valid_objc_checkpoint_replay_in_nolatency.m)
             EXPECTED_DIAG="@cold function 'rt_journal_replay_from_checkpoint_vobj' cannot be called from non-@cold function"
             ;;
+        valid_objc_batch_wait_in_steady.m)
+            EXPECTED_DIAG="@cold function 'vbatch_cold_drain_batch_raw_' cannot be called from non-@cold function"
+            ;;
         *)
             echo "[FAIL] Unmapped corpus file $base_name in Ban Registry!"
             exit 1
