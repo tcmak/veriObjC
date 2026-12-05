@@ -389,3 +389,8 @@ add_test(NAME diag_registry_tests
 add_test(NAME stability_tiers_tests
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_stability_tiers.sh ${CMAKE_CURRENT_SOURCE_DIR}
 )
+
+# Test target for Bare-Metal Chapter & Strict Freestanding CI Gate (Task 7d.5)
+add_test(NAME bare_metal_freestanding_tests
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_bare_metal_freestanding.sh ${CMAKE_BINARY_DIR}/libVeriObjCPlugin.so ${CMAKE_CURRENT_SOURCE_DIR}
+)
