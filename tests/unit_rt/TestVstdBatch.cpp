@@ -180,11 +180,17 @@ TEST(VstdBatchTests, GuardBranchesQueueFullHandlerFailureAndWaitModes) {
     CHECK_EQUAL(0u, drained);
 
     // Empty queue with hosted yield (sleep_ns == 0) and nanosleep (sleep_ns > 0) + NULL wait_ctx
-    rt_batch_os_wait_config yield_cfg = { .sleep_ns = 0u, .wait_calls = 0ULL };
+    rt_batch_os_wait_config yield_cfg = { .sleep_ns = 0u, .reserved_pad = 0u, .wait_calls = 0ULL };
     CHECK_EQUAL(VBATCH_OK,
                 vbatch_cold_drain_batch(&ex, 4u, persist_handler_ok, nullptr,
                                         rt_batch_os_yield_or_sleep_cold, &yield_cfg, &drained));
     CHECK_EQUAL(1ULL, yield_cfg.wait_calls);
+
+    rt_batch_os_wait_config sleep_cfg = { .sleep_ns = 1000u, .reserved_pad = 0u, .wait_calls = 0ULL };
+    CHECK_EQUAL(VBATCH_OK,
+                vbatch_cold_drain_batch(&ex, 4u, persist_handler_ok, nullptr,
+                                        rt_batch_os_yield_or_sleep_cold, &sleep_cfg, &drained));
+    CHECK_EQUAL(1ULL, sleep_cfg.wait_calls);
 
     rt_batch_os_yield_or_sleep_cold(nullptr);
 }

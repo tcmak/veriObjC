@@ -367,12 +367,14 @@
       "summary": "Reject calling an explicit @cold bootstrap/staging function from a non-@cold caller.",
       "diagnostic_substring": "cannot be called from non-@cold function",
       "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_batch_wait_in_steady.m",
         "tests/plugin/negative/test_banned_capability_forged_init.m",
         "tests/plugin/negative/test_banned_checkpoint_replay_in_nolatency.m",
         "tests/plugin/negative/test_banned_host_io_in_default_fn.m",
         "tests/plugin/negative/test_banned_journal_host_load_in_nolatency.m"
       ],
       "ban_corpus_tests": [
+        "examples/banned/valid_objc_batch_wait_in_steady.m",
         "examples/banned/valid_objc_capability_forged_init.m",
         "examples/banned/valid_objc_checkpoint_replay_in_nolatency.m",
         "examples/banned/valid_objc_clock_cal_in_nolatency.m",
@@ -434,6 +436,7 @@
       "summary": "Reject blocking OS I/O or sleep calls (read, write, recv, send, sleep, usleep, @blocking) in @nolatency contexts.",
       "diagnostic_substring": "VeriObjC Violation: Banned blocking I/O in @nolatency context",
       "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_batch_submit_blocking.m",
         "tests/plugin/negative/test_banned_blocking_io.m",
         "tests/plugin/negative/test_banned_runloop_blocking_in_step.m",
         "tests/plugin/negative/test_banned_timer_blocking_in_nolatency.m"

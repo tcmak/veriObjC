@@ -78,6 +78,12 @@
       "symbol_tiers": {}
     },
     {
+      "path": "vstd/include/vstd/batch.h",
+      "layer": "vstd",
+      "default_tier": "Experimental",
+      "symbol_tiers": {}
+    },
+    {
       "path": "vstd/include/vstd/blocklist.h",
       "layer": "vstd",
       "default_tier": "Experimental",
@@ -255,6 +261,12 @@
       "path": "hw/include/hw/loopback.h",
       "layer": "hw",
       "default_tier": "Stable",
+      "symbol_tiers": {}
+    },
+    {
+      "path": "host/include/host/batch_worker.h",
+      "layer": "host",
+      "default_tier": "Experimental",
       "symbol_tiers": {}
     },
     {
