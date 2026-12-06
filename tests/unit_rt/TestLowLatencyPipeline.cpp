@@ -209,14 +209,14 @@ TEST(LowLatencyPipelineTests, GoldenPipelineFixturesAndSurvivorGateVerifyBitExac
                 &rep_bad) != RT_JOURNAL_REPLAY_OK);
     }
 
-    // 4. Survivor diff audit (`hft_pipeline_hot_step` steady baseline: 0 effects, 0 allocs)
+    // 4. Survivor diff audit (`hft_pipeline_hot_step` steady baseline: 0 effects, 0 allocs, 1 unproven branch)
     struct rt_survivor_snapshot base_snap = {
         .function_or_kernel  = "hft_pipeline_hot_step",
         .effect_survivors    = 0u,
         .alloc_survivors     = 0u,
         .proven_branches     = 0u,
         .hinted_branches     = 0u,
-        .unproven_branches   = 6u,
+        .unproven_branches   = 1u,
         .mono_instantiations = 0u,
         .mono_code_bytes     = 0u,
         .hw_luts             = 0u,

@@ -1,0 +1,10 @@
+{
+  "fixture": "accept/hft_pipeline_v1_state.bin",
+  "expected": "accept",
+  "role": "expected_final_vobj_v1_state",
+  "type_tag_hex": "0x4842",
+  "elem_size": 168,
+  "elem_count": 1,
+  "byte_length": 192,
+  "checksum_hex": "0x79cb0012"
+}

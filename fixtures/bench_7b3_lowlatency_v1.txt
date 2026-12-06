@@ -1,0 +1,9 @@
+# Task 7b.3 Raw Host Benchmark & Latency Gate Artifact (v1 Pre-Refinement Baseline)
+# Rule 6 (Zero Certification Theater): raw cycle observations recorded via
+# <host/bench_harness.h> and <host/latency_gate.h>; no performance claims made.
+# Compiler: clang-23 -std=gnu23 -O2
+bench_id=lowlatency_7b_hft_pipeline_8step_v1 shape=8x3x32 baseline=v1_library_kit_baseline dollar_cents=100 kernel_tier=core dsp_mode=zero-dsp p50=3198 p99=4802 p999=4802 teardown=18
+bench_id=lowlatency_7b_false_sharing_unpadded_v1 shape=4x1x8192 baseline=unpadded_4lane_u64 dollar_cents=100 kernel_tier=core dsp_mode=zero-dsp p50=38766 p99=38896 p999=38896 teardown=1
+bench_id=lowlatency_7b_false_sharing_padded_64b_v1 shape=4x1x8192 baseline=unpadded_4lane_u64 dollar_cents=100 kernel_tier=core dsp_mode=zero-dsp p50=38756 p99=61592 p999=61592 teardown=1
+bench_id=lowlatency_7b_partitioned_4lane_512p_v1 shape=4x1x512 baseline=serial_splitmix64_512p dollar_cents=100 kernel_tier=core dsp_mode=zero-dsp p50=4616 p99=4804 p999=4804 teardown=1
+gate_report: bench=lowlatency_7b_hft_pipeline_8step_v1 commit=7b.3-v1 metric=all status=PASS

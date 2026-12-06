@@ -1,0 +1,12 @@
+{
+  "fixture": "accept/hft_pipeline_v1.bin",
+  "expected": "accept",
+  "error_code": "RT_JOURNAL_REPLAY_OK",
+  "type_tag_hex": "0x4a4e",
+  "elem_size": 64,
+  "elem_count": 13,
+  "checkpoint_seq": 6,
+  "byte_length": 856,
+  "tape_checksum_hex": "0x85dd4089",
+  "final_chain_hash_hex": "0xc0683666"
+}
