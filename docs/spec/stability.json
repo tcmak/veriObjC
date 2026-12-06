@@ -55,14 +55,7 @@
         "__veriobjc_verify_reduce_latency": "Experimental",
         "vstream_zip": "Experimental",
         "vstream_check_context": "Experimental",
-        "vstream_latency_contract": "Experimental",
-        "VERIOBJC_JOURNAL_V1_TAG": "Experimental",
-        "VERIOBJC_JOURNAL_GENESIS_HASH": "Experimental",
-        "VERIOBJC_JOURNAL_PAYLOAD_CAP": "Experimental",
-        "VERIOBJC_JOURNAL_SRC_CHECKPOINT": "Experimental",
-        "veriobjc_journal_checkpoint_v1": "Experimental",
-        "veriobjc_journal_record_v1": "Experimental",
-        "veriobjc_journal_record_hash": "Experimental"
+        "vstream_latency_contract": "Experimental"
       }
     },
     {
@@ -80,13 +73,13 @@
     {
       "path": "vstd/include/vstd/batch.h",
       "layer": "vstd",
-      "default_tier": "Experimental",
+      "default_tier": "Stable",
       "symbol_tiers": {}
     },
     {
       "path": "vstd/include/vstd/blocklist.h",
       "layer": "vstd",
-      "default_tier": "Experimental",
+      "default_tier": "Stable",
       "symbol_tiers": {}
     },
     {
@@ -122,7 +115,7 @@
     {
       "path": "vstd/include/vstd/journal.h",
       "layer": "vstd",
-      "default_tier": "Experimental",
+      "default_tier": "Stable",
       "symbol_tiers": {}
     },
     {
@@ -134,13 +127,13 @@
     {
       "path": "vstd/include/vstd/pad.h",
       "layer": "vstd",
-      "default_tier": "Experimental",
+      "default_tier": "Stable",
       "symbol_tiers": {}
     },
     {
       "path": "vstd/include/vstd/partition.h",
       "layer": "vstd",
-      "default_tier": "Experimental",
+      "default_tier": "Stable",
       "symbol_tiers": {}
     },
     {
@@ -152,7 +145,7 @@
     {
       "path": "vstd/include/vstd/runloop.h",
       "layer": "vstd",
-      "default_tier": "Experimental",
+      "default_tier": "Stable",
       "symbol_tiers": {}
     },
     {
@@ -200,7 +193,7 @@
     {
       "path": "vstd/include/vstd/timer.h",
       "layer": "vstd",
-      "default_tier": "Experimental",
+      "default_tier": "Stable",
       "symbol_tiers": {}
     },
     {
@@ -224,7 +217,7 @@
     {
       "path": "sys0/include/sys0/mem.h",
       "layer": "sys0",
-      "default_tier": "Experimental",
+      "default_tier": "Stable",
       "symbol_tiers": {
         "sys0_memset": "Stable",
         "sys0_memcpy": "Stable",
@@ -236,28 +229,12 @@
       "path": "sys0/include/sys0/mmu.h",
       "layer": "sys0",
       "default_tier": "Stable",
-      "symbol_tiers": {
-        "SYS0_MAP_FLAG_READ": "Experimental",
-        "SYS0_MAP_FLAG_WRITE": "Experimental",
-        "SYS0_MAP_FLAG_PINNED": "Experimental",
-        "SYS0_MAP_FLAG_HUGEPAGE_2MB": "Experimental",
-        "SYS0_MAP_FLAG_FREESTANDING": "Experimental",
-        "__sys0_map_cap_payload": "Experimental",
-        "vmap_cap": "Experimental",
-        "sys0_boot_map_dma": "Experimental",
-        "sys0_boot_map_from_arena": "Experimental",
-        "sys0_map_cap_is_valid": "Experimental",
-        "sys0_map_cap_size": "Experimental",
-        "sys0_map_cap_flags": "Experimental",
-        "sys0_map_cap_as_dma": "Experimental",
-        "sys0_map_cap_as_wb": "Experimental",
-        "sys0_map_cap_bind_stack": "Experimental"
-      }
+      "symbol_tiers": {}
     },
     {
       "path": "sys0/include/sys0/time.h",
       "layer": "sys0",
-      "default_tier": "Experimental",
+      "default_tier": "Stable",
       "symbol_tiers": {
         "sys0_rdtsc": "Stable",
         "sys0_lfence": "Stable"
@@ -272,7 +249,7 @@
     {
       "path": "host/include/host/batch_worker.h",
       "layer": "host",
-      "default_tier": "Experimental",
+      "default_tier": "Stable",
       "symbol_tiers": {}
     },
     {
@@ -284,7 +261,7 @@
     {
       "path": "host/include/host/journal_replay.h",
       "layer": "host",
-      "default_tier": "Experimental",
+      "default_tier": "Stable",
       "symbol_tiers": {}
     },
     {
@@ -356,11 +333,11 @@
     "VOBJC-MEM-023": "Stable",
     "VOBJC-MEM-024": "Stable",
     "VOBJC-MEM-025": "Stable",
-    "VOBJC-MEM-026": "Experimental",
-    "VOBJC-MEM-027": "Experimental",
-    "VOBJC-MEM-028": "Experimental",
-    "VOBJC-MEM-029": "Experimental",
-    "VOBJC-MEM-030": "Experimental",
+    "VOBJC-MEM-026": "Stable",
+    "VOBJC-MEM-027": "Stable",
+    "VOBJC-MEM-028": "Stable",
+    "VOBJC-MEM-029": "Stable",
+    "VOBJC-MEM-030": "Stable",
     "VOBJC-META-001": "Stable",
     "VOBJC-META-002": "Stable",
     "VOBJC-META-003": "Stable",
@@ -402,20 +379,15 @@
       "name": "Journal v1",
       "magic": "0x4A4E",
       "version": 1,
-      "tier": "Experimental",
+      "tier": "Stable",
       "fixture_corpus": "fixtures/journal_v1"
     }
   ],
   "provisional_roadmap": [
     {
-      "id": "Block 7e",
-      "tier": "Provisional",
-      "summary": "Growable blocklist (<vstd/blocklist.h>), false-sharing pad (<vstd/pad.h>), checkpointed replay, cold batch drain (<vstd/batch.h>), partitioned determinism (<vstd/partition.h>)."
-    },
-    {
       "id": "Block 7c",
       "tier": "Provisional",
-      "summary": "Effect-carrying function types, @steady module gate, promoted lmax/@spin checks, compiler-attested determinism (gated on 7b.4 memo + >= Stable substrate)."
+      "summary": "Effect-carrying function types (7c.1) and @steady module gate (7c.2) promoted by 7b.4 memo; lmax/@spin (7c.3) and compiler-attested determinism (7c.4) deferred."
     },
     {
       "id": "Phase 8",

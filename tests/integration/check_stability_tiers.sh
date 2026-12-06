@@ -94,7 +94,7 @@ echo "[PASS] Self-test B: ungraded dialect check ID rejected."
 # Negative Self-Test C: Header-level upward #include inversion (Stable -> Experimental header)
 SHADOW_C="$TMP_WS/shadow_hdr_inversion"
 make_shadow_repo "$SHADOW_C"
-printf '\n#include <vstd/timer.h>\n' >> "$SHADOW_C/vstd/include/vstd/span.h"
+printf '\n#include <vstd/stream.h>\n' >> "$SHADOW_C/vstd/include/vstd/span.h"
 if OUT_C=$(python3 "$VERIFIER" --repo-root "$SHADOW_C" 2>&1); then
     echo "[FAIL] Negative self-test C passed unexpectedly on Stable -> Experimental #include!" >&2
     exit 1
@@ -106,14 +106,13 @@ fi
 echo "[PASS] Self-test C: Stable -> Experimental #include inversion rejected."
 
 # Negative Self-Test D: Per-symbol upward inversion across mixed-tier header
-# (<hw/loopback.h> is Stable and may #include <sys0/mem.h> for Stable sys0_memcpy,
-#  but calling Experimental sys0_boot_reserve_arena must fail closed!)
+# (<vstd/span.h> is Stable and #includes mixed-tier veriobjc_runtime.h for Stable types,
+#  but calling Experimental veriobjc_clog2 must fail closed!)
 SHADOW_D="$TMP_WS/shadow_sym_inversion"
 make_shadow_repo "$SHADOW_D"
-cat >> "$SHADOW_D/hw/include/hw/loopback.h" <<'EOF'
-static inline bool hw_illegal_experimental_probe(void *buf) {
-    varena_cap c = sys0_boot_reserve_arena(buf, 64u, 0u);
-    return sys0_arena_cap_is_valid(c);
+cat >> "$SHADOW_D/vstd/include/vstd/span.h" <<'EOF'
+static inline uint32_t vspan_illegal_experimental_probe(uint32_t w) {
+    return veriobjc_clog2(w);
 }
 EOF
 if OUT_D=$(python3 "$VERIFIER" --repo-root "$SHADOW_D" 2>&1); then
