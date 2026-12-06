@@ -138,6 +138,12 @@
       "symbol_tiers": {}
     },
     {
+      "path": "vstd/include/vstd/partition.h",
+      "layer": "vstd",
+      "default_tier": "Experimental",
+      "symbol_tiers": {}
+    },
+    {
       "path": "vstd/include/vstd/result.h",
       "layer": "vstd",
       "default_tier": "Stable",

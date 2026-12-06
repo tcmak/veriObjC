@@ -190,10 +190,12 @@
       "summary": "Reject dynamic thread/queue spawning (dispatch_async, pthread_create, NSThread) on constrained paths.",
       "diagnostic_substring": "VeriObjC Violation: Banned runtime scheduling on constrained paths",
       "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_partition_dynamic_spawn.m",
         "tests/plugin/negative/test_banned_runtime_spawn.m"
       ],
       "ban_corpus_tests": [
-        "examples/banned/valid_objc_gcd_pipeline.m"
+        "examples/banned/valid_objc_gcd_pipeline.m",
+        "examples/banned/valid_objc_partition_dynamic_spawn.m"
       ],
       "replacement": "Boot-pinned core topology, vrunloop, or static vasync DAGs"
     },

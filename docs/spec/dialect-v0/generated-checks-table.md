@@ -9,8 +9,8 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 ## Summary Metrics
 
 - **Registered Check Descriptors:** `64`
-- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `98`
-- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `55`
+- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `99`
+- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `56`
 - **Checks by Enforcement Stage:** `SEMA`: 1, `AST`: 53, `CFG`: 9, `SMT`: 1
 
 ---
@@ -31,7 +31,7 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 | `VOBJC-DYN-010` | `AST` | `AstBanChecks.cpp` | Reject @dynamic runtime-synthesized properties. | `"VeriObjC Violation: Banned dynamic property synthesis"` | `test_banned_dynamic_prop.m` | `valid_objc_dynamic_property.m` | Statically laid-out ivars |
 | `VOBJC-DYN-011` | `AST` | `AstBanChecks.cpp` | Reject deferred selector invocation via performSelector:. | `"VeriObjC Violation: Banned deferred dynamic dispatch"` | `test_banned_perform_selector.m` | `valid_objc_perform_selector.m` | Direct calls, static task DAGs, or vtimer_wheel_schedule |
 | `VOBJC-DYN-012` | `AST` | `StaticDispatchLowering.cpp` | Reject type-erased Objective-C lightweight generics lacking @sealed constraints. | `"VeriObjC Violation: Banned erased generic hints"` | `test_banned_nsarray_generics.m` | `valid_objc_lightweight_generics.m` | Constrained monomorphized vgeneric interfaces |
-| `VOBJC-DYN-013` | `AST` | `AstBanChecks.cpp` | Reject dynamic thread/queue spawning (dispatch_async, pthread_create, NSThread) on constrained paths. | `"VeriObjC Violation: Banned runtime scheduling on constrained paths"` | `test_banned_runtime_spawn.m` | `valid_objc_gcd_pipeline.m` | Boot-pinned core topology, vrunloop, or static vasync DAGs |
+| `VOBJC-DYN-013` | `AST` | `AstBanChecks.cpp` | Reject dynamic thread/queue spawning (dispatch_async, pthread_create, NSThread) on constrained paths. | `"VeriObjC Violation: Banned runtime scheduling on constrained paths"` | `test_banned_partition_dynamic_spawn.m`, `test_banned_runtime_spawn.m` | `valid_objc_gcd_pipeline.m`, `valid_objc_partition_dynamic_spawn.m` | Boot-pinned core topology, vrunloop, or static vasync DAGs |
 | `VOBJC-DYN-014` | `AST` | `AstBanChecks.cpp` | Reject Objective-C @try/@catch/@throw DWARF exception unwinding. | `"VeriObjC Violation: Banned exception unwinding"` | `test_banned_try_catch.m` | `valid_objc_try_catch.m` | vresult error unions or veriobjc_return_err_from |
 | `VOBJC-DYN-015` | `AST` | `StaticDispatchLowering.cpp` | Require polymorphic classes in an inheritance hierarchy to carry __attribute__((objc_sealed)). | `"VeriObjC Violation: Polymorphic class"` | `test_banned_unsealed_inheritance.m` | `valid_objc_unsealed_inheritance.m` | __attribute__((objc_sealed)) on base classes and __attribute__((objc_final)) on leaves |
 | `VOBJC-DYN-016` | `AST` | `StaticDispatchLowering.cpp` | Reject subclassing a class marked __attribute__((objc_final)). | `"VeriObjC Violation: Cannot inherit from final class"` | `test_banned_final_inheritance.m` | — | Compose or inherit from a @sealed non-final base class |
