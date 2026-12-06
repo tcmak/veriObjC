@@ -7,31 +7,6 @@ extern "C" {
 #include "../../examples/lowlatency/feed_book_pipeline.h"
 }
 
-namespace {
-
-struct full_replay_acc {
-    hft_replay_book_state st;
-};
-
-bool apply_hft_journal_record_for_replay(
-    const struct veriobjc_journal_record_v1 *rec,
-    void *ctx
-) {
-    auto *acc = static_cast<full_replay_acc *>(ctx);
-    return hft_replay_apply_journal_record(&acc->st, rec);
-}
-
-size_t serialize_hft_replay_state(
-    const void *ctx,
-    void *out_buf,
-    size_t out_cap
-) {
-    const auto *acc = static_cast<const full_replay_acc *>(ctx);
-    return hft_replay_serialize_vobj(&acc->st, out_buf, out_cap);
-}
-
-} // namespace
-
 TEST_GROUP(LowLatencyPipelineTests) {};
 
 TEST(LowLatencyPipelineTests, BootSteadyOrderBookExpiryColdBatchAndCheckpointReplayMatchBitExact) {
@@ -133,37 +108,31 @@ TEST(LowLatencyPipelineTests, BootSteadyOrderBookExpiryColdBatchAndCheckpointRep
     CHECK_TRUE(journal_len > sizeof(struct veriobjc_tape_header));
 
     // 1. Full-history deterministic replay (Task 7a.5)
-    full_replay_acc full_acc = {};
-    hft_replay_book_init(&full_acc.st, 1000ULL);
-    alignas(8) uint8_t scratch_vobj[256];
+    struct hft_persisted_state_v1 full_st = {};
+    hft_replay_state_init(&full_st, 1000ULL);
     struct rt_journal_replay_report rep_full = {};
     CHECK_EQUAL(
         RT_JOURNAL_REPLAY_OK,
         rt_journal_replay_and_verify_vobj(
             journal_bytes, journal_len,
+            hft_replay_apply_journal_record, &full_st,
+            &full_st, sizeof(full_st), 1u, HFT_BOOK_SNAPSHOT_V1_TAG,
             final_vobj, final_vobj_len,
-            apply_hft_journal_record_for_replay,
-            serialize_hft_replay_state,
-            &full_acc,
-            scratch_vobj, sizeof(scratch_vobj),
             &rep_full));
     CHECK_TRUE(rep_full.records_replayed >= 6u);
 
     // 2. Checkpointed replay from mid-run mark (Task 7e.3: O(events since mark))
-    full_replay_acc chk_acc = {};
-    CHECK_TRUE(hft_replay_book_load_checkpoint_vobj(&chk_acc.st, mid_vobj, mid_vobj_len));
+    struct hft_persisted_state_v1 chk_st = {};
     struct rt_journal_replay_report rep_chk = {};
     CHECK_EQUAL(
         RT_JOURNAL_REPLAY_OK,
         rt_journal_replay_from_checkpoint_vobj(
             journal_bytes, journal_len,
-            checkpoint_seq,
+            static_cast<uint32_t>(checkpoint_seq),
             mid_vobj, mid_vobj_len,
+            hft_replay_apply_journal_record, &chk_st,
+            &chk_st, sizeof(chk_st), 1u, HFT_BOOK_SNAPSHOT_V1_TAG,
             final_vobj, final_vobj_len,
-            apply_hft_journal_record_for_replay,
-            serialize_hft_replay_state,
-            &chk_acc,
-            scratch_vobj, sizeof(scratch_vobj),
             &rep_chk));
     CHECK_TRUE(rep_chk.records_replayed > 0u);
     CHECK_TRUE(rep_chk.records_replayed < rep_full.records_replayed);
