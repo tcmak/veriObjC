@@ -50,27 +50,28 @@ Grading at **per-symbol granularity** allows `<hw/loopback.h>` (`Stable`) to `#i
 
 ## 3. Subsystem Stability Matrix (`0.1.0` Baseline)
 
-### 3.1 Runtime, Standard Library, Hardware & Host Headers (`33` Public Headers)
+### 3.1 Runtime, Standard Library, Hardware & Host Headers (`38` Public Headers)
 
 | Layer | Header(s) | Default Tier | Per-Symbol Overrides | Notes & Corpus |
 | :--- | :--- | :---: | :--- | :--- |
-| `rt` | `rt/include/veriobjc_runtime.h` | `Stable` | `28` `Frozen` (`VOBJ v1`, `RelPtr`, `veriobjc_rt_abi_version`); `18` `Experimental` (`veriStream`/`objc_hw_kernel`, `Journal v1` record) | `vticks` & `vns` strong types + arithmetic helpers are **`Stable`** |
+| `rt` | `rt/include/veriobjc_runtime.h` | `Stable` | `28` `Frozen` (`VOBJ v1`, `RelPtr`, `veriobjc_rt_abi_version`); `21` `Experimental` (`veriStream`/`objc_hw_kernel`, `Journal v1` record & checkpoint wire helpers) | `vticks` & `vns` strong types + arithmetic helpers are **`Stable`** |
 | `rt` | `<rt/dispatch.h>` | `Stable` | — | Closed-world static dispatch & selector hash macros |
 | `vstd` | `<vstd/atomic.h>`, `<vstd/channel.h>`, `<vstd/contracts.h>`, `<vstd/execution.h>`, `<vstd/hash.h>`, `<vstd/io.h>`, `<vstd/map.h>`, `<vstd/result.h>`, `<vstd/simd.h>`, `<vstd/span.h>`, `<vstd/stack.h>`, `<vstd/string.h>`, `<vstd/strong.h>`, `<vstd/variant.h>`, `<vstd/vector.h>` | `Stable` | — | Core Phase 3 verifiable standard library (`15` headers) |
 | `vstd` | `<vstd/stream.h>`, `<vstd/ternary.h>` | `Experimental` | — | Compile-time streaming wires, `ContextCap` KV arena, 2-bit ternary CPU fallback |
-| `vstd` | `<vstd/timer.h>`, `<vstd/runloop.h>`, `<vstd/journal.h>` | `Experimental` | — | Block `7a` low-latency kit (eligible for `Stable` after `7b.3` gate) |
+| `vstd` | `<vstd/timer.h>`, `<vstd/runloop.h>`, `<vstd/journal.h>` | `Experimental` | — | Block `7a` + `7e.3` low-latency kit (eligible for `Stable` after `7b.3` gate) |
+| `vstd` | `<vstd/blocklist.h>`, `<vstd/pad.h>`, `<vstd/batch.h>`, `<vstd/partition.h>` | `Experimental` | — | Block `7e` computational-finance kit (`7e.1`, `7e.2`, `7e.4`, `7e.5`; dogfooded in Block `7b`) |
 | `sys0` | `<sys0/boot.h>` | `Stable` | — | Per-core boot descriptor floor |
 | `sys0` | `<sys0/mem.h>` | `Experimental` | `sys0_memset`, `sys0_memcpy`, `sys0_memcpy_nt`, `sys0_memcmp` = **`Stable`** | `vcore_set` & `varena_cap` (`7a.2`) are `Experimental` |
 | `sys0` | `<sys0/mmu.h>` | `Stable` | `SYS0_MAP_FLAG_*`, `vmap_cap`, `sys0_boot_map_*`, `sys0_map_cap_*` = **`Experimental`** | Page/PTE/WB/WC/DMA regions (`3.10`) are `Stable` |
 | `sys0` | `<sys0/time.h>` | `Experimental` | `sys0_rdtsc`, `sys0_lfence` = **`Stable`** | `@cold` clock calibration & virtual clock (`7a.1`) are `Experimental` |
 | `hw` | `<hw/loopback.h>` | `Stable` | — | Non-blocking driver-as-library UART/NIC loopback |
 | `host` | `<host/bench_harness.h>`, `<host/latency_gate.h>`, `<host/smt_bridge.h>`, `<host/survivor_report.h>`, `<veriobjc_host_io.h>` | `Stable` | — | Hosted benchmark, Z3 `QF_BV` bridge, survivor diff, `@cold` file staging |
-| `host` | `<host/journal_replay.h>` | `Experimental` | — | Hosted `Journal v1` + `VOBJ v1` bit-exact replay verifier (`7a.5`) |
+| `host` | `<host/journal_replay.h>`, `<host/batch_worker.h>` | `Experimental` | — | Hosted `Journal v1` + checkpoint `VOBJ v1` replay verifier (`7a.5`, `7e.3`) and `@cold @io @blocking` batch drain loop (`7e.4`) |
 
 ### 3.2 Dialect Checks (`docs/spec/dialect-v0/checks.json`)
 
 - **`Stable` (`55` descriptors):** `VOBJC-DYN-001`..`018` (closed-world object/dispatch bans), `VOBJC-MEM-001`..`025` (stack/pool/CFG escape/move/effect/capability-field gates), `VOBJC-META-001`..`012` (`vgeneric`, `vconstexpr`, exhaustive `vmatch`, Z3 `QF_BV` contracts, annotation allowlist).
-- **`Experimental` (`5` descriptors):** `VOBJC-MEM-026` (`vticks`/`vns` clock-domain Sema check) and `VOBJC-HW-001`..`004` (`veriStream` width/`ContextCap` & `objc_hw_kernel` zero-DSP call-graph checks).
+- **`Experimental` (`9` descriptors):** `VOBJC-MEM-026` (`vticks`/`vns` clock-domain Sema check), `VOBJC-MEM-027`..`030` (`vblocklist` capacity, across-rewind pointer/`vspan` invalidation, LIFO mark order, and `@partitioned` 64B cache-line padding), and `VOBJC-HW-001`..`004` (`veriStream` width/`ContextCap` & `objc_hw_kernel` zero-DSP call-graph checks).
 
 ### 3.3 Compiler Driver Flags (`veriobjc-cc`)
 
@@ -81,7 +82,7 @@ All `10` shipped driver flags (`--smt-verify`, `--smt-report`, `--smt-timeout-ms
 | Format | Magic / Tag | Tier | Golden Corpus | Guarantee |
 | :--- | :---: | :---: | :--- | :--- |
 | **`VOBJ v1`** (`struct veriobjc_tape_header` + `RelPtr`) | `0x564F424A` (`"VOBJ"`, `v1`) | **`Frozen`** | [`fixtures/vobj_v1/`](../fixtures/vobj_v1/) | 24-byte header + FNV-1a-32 checksum + `veriobjc_rel{8,16,32}` offset rules locked across releases |
-| **`Journal v1`** (`struct veriobjc_journal_record_v1` inside `VOBJ v1`) | `0x4A4E` (`"JN"`, `v1`) | **`Experimental`** | [`fixtures/journal_v1/`](../fixtures/journal_v1/) | 64-byte chained ring record; checkpoint extension scheduled in Task `7e.3` before `Stable` promotion |
+| **`Journal v1`** (`struct veriobjc_journal_record_v1` & `veriobjc_journal_checkpoint_v1` inside `VOBJ v1`) | `0x4A4E` (`"JN"`, `v1`) | **`Experimental`** | [`fixtures/journal_v1/`](../fixtures/journal_v1/) & [`fixtures/journal_v1/checkpoint/`](../fixtures/journal_v1/checkpoint/) | 64-byte chained ring record + 32-byte checkpoint payload (`7a.5`, `7e.3`); eligible for `Stable` after `7b.3` pipeline round-trip |
 
 ---
 
