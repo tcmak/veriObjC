@@ -60,6 +60,70 @@ for m_file in "$REPO_ROOT"/examples/*.m; do
     echo "[PASS] $base_name compiled cleanly (0 warnings, 0 dynamic dispatch calls, 0 heap calls)."
 done
 
+# 1b. Compile, nm-audit, link standalone (without -lobjc), and execute Block 7b examples/lowlatency/*.m
+RT_ARCHIVE="$(dirname "$PLUGIN_PATH")/libveriobjc_rt.a"
+REQUIRED_LOWLATENCY=(
+    "pipeline.m"
+    "blocklist_orderbook.m"
+    "arena_trace_sweep.m"
+    "false_sharing_bench.m"
+    "pipeline_batch_drain.m"
+    "pipeline_checkpoint_replay.m"
+    "parallel_partitioned_determinism.m"
+    "model_product_static_dispatch.m"
+)
+for req_ll in "${REQUIRED_LOWLATENCY[@]}"; do
+    if [ ! -f "$REPO_ROOT/examples/lowlatency/$req_ll" ]; then
+        echo "[FAIL] Missing required Block 7b example: examples/lowlatency/$req_ll"
+        exit 1
+    fi
+done
+
+for ll_file in "$REPO_ROOT"/examples/lowlatency/*.m; do
+    base_name="lowlatency/$(basename "$ll_file")"
+    echo "[RUN] Block 7b Low-Latency Example: $base_name"
+
+    clang-23 -std=gnu23 -O2 -Werror -Wno-objc-root-class -fblocks \
+             -Xclang -load -Xclang "$PLUGIN_PATH" \
+             -Xclang -add-plugin -Xclang veriobjc-check \
+             -fpass-plugin="$PLUGIN_PATH" \
+             -I"$REPO_ROOT/rt/include" \
+             -I"$REPO_ROOT/vstd/include" \
+             -I"$REPO_ROOT/sys0/include" \
+             -I"$REPO_ROOT/hw/include" \
+             -I"$REPO_ROOT/host/include" \
+             -c "$ll_file" \
+             -o "$TMP_OBJ"
+
+    if nm "$TMP_OBJ" | grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|objc_enumerationMutation|_NSConcreteStackBlock|_NSConcreteGlobalBlock|_Block_object_assign|U malloc|U free"; then
+        echo "[FAIL] $base_name emitted forbidden ObjC runtime, block runtime, or heap symbol!"
+        nm "$TMP_OBJ"
+        exit 1
+    fi
+
+    clang-23 -std=gnu23 -O2 -Werror -Wno-objc-root-class -fblocks \
+             -DVERIOBJC_EXAMPLE_MAIN \
+             -Xclang -load -Xclang "$PLUGIN_PATH" \
+             -Xclang -add-plugin -Xclang veriobjc-check \
+             -fpass-plugin="$PLUGIN_PATH" \
+             -I"$REPO_ROOT/rt/include" \
+             -I"$REPO_ROOT/vstd/include" \
+             -I"$REPO_ROOT/sys0/include" \
+             -I"$REPO_ROOT/hw/include" \
+             -I"$REPO_ROOT/host/include" \
+             "$ll_file" "$RT_ARCHIVE" -lpthread \
+             -o "$TMP_SEALED_BIN"
+
+    if nm "$TMP_SEALED_BIN" | grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|[[:space:]]U[[:space:]]+malloc|[[:space:]]U[[:space:]]+free"; then
+        echo "[FAIL] $base_name standalone executable contains forbidden ObjC runtime or heap symbols!"
+        nm "$TMP_SEALED_BIN"
+        exit 1
+    fi
+
+    "$TMP_SEALED_BIN"
+    echo "[PASS] $base_name compiled, nm-audited, linked without -lobjc, and executed cleanly."
+done
+
 # 2. Compile and audit Freestanding C (.c) kernel examples
 for c_file in "$REPO_ROOT"/examples/*.c; do
     base_name=$(basename "$c_file")

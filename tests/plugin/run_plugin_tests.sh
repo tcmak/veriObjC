@@ -371,6 +371,8 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="Banned blocking I/O in @nolatency context"
     elif [[ "$base_name" == test_banned_partition_dynamic_spawn* ]]; then
         EXPECTED_MSG="Banned runtime scheduling on constrained paths"
+    elif [[ "$base_name" == test_banned_pipeline_cold_drain_in_steady* ]]; then
+        EXPECTED_MSG="@cold function 'pipeline_cold_audit_drain' cannot be called from non-@cold function"
     fi
 
     EXTRA_PLUGIN_ARGS=()

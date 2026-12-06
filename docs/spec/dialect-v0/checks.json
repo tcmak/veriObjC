@@ -373,7 +373,8 @@
         "tests/plugin/negative/test_banned_capability_forged_init.m",
         "tests/plugin/negative/test_banned_checkpoint_replay_in_nolatency.m",
         "tests/plugin/negative/test_banned_host_io_in_default_fn.m",
-        "tests/plugin/negative/test_banned_journal_host_load_in_nolatency.m"
+        "tests/plugin/negative/test_banned_journal_host_load_in_nolatency.m",
+        "tests/plugin/negative/test_banned_pipeline_cold_drain_in_steady.m"
       ],
       "ban_corpus_tests": [
         "examples/banned/valid_objc_batch_wait_in_steady.m",
@@ -381,7 +382,8 @@
         "examples/banned/valid_objc_checkpoint_replay_in_nolatency.m",
         "examples/banned/valid_objc_clock_cal_in_nolatency.m",
         "examples/banned/valid_objc_host_io_outside_cold.m",
-        "examples/banned/valid_objc_journal_host_load_in_nolatency.m"
+        "examples/banned/valid_objc_journal_host_load_in_nolatency.m",
+        "examples/banned/valid_objc_pipeline_cold_drain_in_steady.m"
       ],
       "replacement": "Quarantine boot calibration, capability reservation, and host file staging inside veriobjc_cold functions"
     },
