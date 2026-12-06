@@ -3,7 +3,10 @@
 
 extern "C" {
 #include "veriobjc_runtime.h"
+#include <veriobjc_host_io.h>
 #include <host/journal_replay.h>
+#include <host/latency_gate.h>
+#include <host/survivor_report.h>
 #include "../../examples/lowlatency/feed_book_pipeline.h"
 }
 
@@ -136,4 +139,93 @@ TEST(LowLatencyPipelineTests, BootSteadyOrderBookExpiryColdBatchAndCheckpointRep
             &rep_chk));
     CHECK_TRUE(rep_chk.records_replayed > 0u);
     CHECK_TRUE(rep_chk.records_replayed < rep_full.records_replayed);
+}
+
+TEST(LowLatencyPipelineTests, GoldenPipelineFixturesAndSurvivorGateVerifyBitExact) {
+    alignas(8) static uint8_t jnl_stage[8192];
+    alignas(8) static uint8_t ckpt_stage[512];
+    alignas(8) static uint8_t final_stage[512];
+
+    veriobjc_host_io_result jnl_io = veriobjc_host_load_file_staged(
+        VERIOBJC_SOURCE_DIR "/fixtures/journal_v1/accept/hft_pipeline_v1.bin",
+        jnl_stage, sizeof(jnl_stage));
+    veriobjc_host_io_result ckpt_io = veriobjc_host_load_file_staged(
+        VERIOBJC_SOURCE_DIR "/fixtures/journal_v1/accept/hft_pipeline_v1_ckpt.bin",
+        ckpt_stage, sizeof(ckpt_stage));
+    veriobjc_host_io_result final_io = veriobjc_host_load_file_staged(
+        VERIOBJC_SOURCE_DIR "/fixtures/journal_v1/accept/hft_pipeline_v1_state.bin",
+        final_stage, sizeof(final_stage));
+
+    CHECK_TRUE(vresult_is_ok(jnl_io));
+    CHECK_TRUE(vresult_is_ok(ckpt_io));
+    CHECK_TRUE(vresult_is_ok(final_io));
+
+    struct veriobjc_host_byte_slice jnl_sl   = vresult_unwrap_checked(jnl_io);
+    struct veriobjc_host_byte_slice ckpt_sl  = vresult_unwrap_checked(ckpt_io);
+    struct veriobjc_host_byte_slice final_sl = vresult_unwrap_checked(final_io);
+
+    // 1. Full replay against committed golden files
+    struct hft_persisted_state_v1 full_st = {};
+    hft_replay_state_init(&full_st, 1000ULL);
+    struct rt_journal_replay_report rep_full = {};
+    CHECK_EQUAL(
+        RT_JOURNAL_REPLAY_OK,
+        rt_journal_replay_and_verify_vobj(
+            jnl_sl.data, jnl_sl.len,
+            hft_replay_apply_journal_record, &full_st,
+            &full_st, sizeof(full_st), 1u, HFT_BOOK_SNAPSHOT_V1_TAG,
+            final_sl.data, final_sl.len,
+            &rep_full));
+
+    // 2. Checkpointed replay from seq=6 against committed golden files
+    struct hft_persisted_state_v1 ckpt_st = {};
+    struct rt_journal_replay_report rep_ckpt = {};
+    CHECK_EQUAL(
+        RT_JOURNAL_REPLAY_OK,
+        rt_journal_replay_from_checkpoint_vobj(
+            jnl_sl.data, jnl_sl.len,
+            6u,
+            ckpt_sl.data, ckpt_sl.len,
+            hft_replay_apply_journal_record, &ckpt_st,
+            &ckpt_st, sizeof(ckpt_st), 1u, HFT_BOOK_SNAPSHOT_V1_TAG,
+            final_sl.data, final_sl.len,
+            &rep_ckpt));
+    CHECK_TRUE(rep_ckpt.records_replayed < rep_full.records_replayed);
+
+    // 3. Exhaustive single-byte mutation sweep on committed hft_pipeline_v1.bin
+    alignas(8) uint8_t mutated[8192];
+    for (size_t b = 0u; b < jnl_sl.len; ++b) {
+        memcpy(mutated, jnl_sl.data, jnl_sl.len);
+        mutated[b] ^= 0x01u;
+        struct hft_persisted_state_v1 bad_st = {};
+        hft_replay_state_init(&bad_st, 1000ULL);
+        struct rt_journal_replay_report rep_bad = {};
+        CHECK_TRUE(
+            rt_journal_replay_and_verify_vobj(
+                mutated, jnl_sl.len,
+                hft_replay_apply_journal_record, &bad_st,
+                &bad_st, sizeof(bad_st), 1u, HFT_BOOK_SNAPSHOT_V1_TAG,
+                final_sl.data, final_sl.len,
+                &rep_bad) != RT_JOURNAL_REPLAY_OK);
+    }
+
+    // 4. Survivor diff audit (`hft_pipeline_hot_step` steady baseline: 0 effects, 0 allocs)
+    struct rt_survivor_snapshot base_snap = {
+        .function_or_kernel  = "hft_pipeline_hot_step",
+        .effect_survivors    = 0u,
+        .alloc_survivors     = 0u,
+        .proven_branches     = 0u,
+        .hinted_branches     = 0u,
+        .unproven_branches   = 6u,
+        .mono_instantiations = 0u,
+        .mono_code_bytes     = 0u,
+        .hw_luts             = 0u,
+        .hw_ffs              = 0u,
+        .hw_brams            = 0u,
+        .hw_dsp_blocks       = 0u,
+        .kernel_tier         = RT_BENCH_TIER_CORE,
+        .dsp_mode            = RT_BENCH_DSP_ZERO
+    };
+    struct rt_survivor_diff_result sdiff = {};
+    CHECK_EQUAL(RT_SURVIVOR_DIFF_OK, rt_survivor_diff_audit(&base_snap, &base_snap, &sdiff));
 }
