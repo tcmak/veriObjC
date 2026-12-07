@@ -118,6 +118,25 @@ The same annotation is written three ways today, and a fourth is under considera
 - [x] Check typo detection: Clang drops unknown attributes before the AST, so `[[veriobjc::nolatancy]]` needs `-Werror=unknown-attributes` or equivalent. This is the sharpest trap in the spike.
 - [x] Compare the combined form, `[[veriobjc::cold, veriobjc::effect_io]]`, against the macro form for length and readability on real examples. Caveat: tokens macro-expand, strings do not; commas split arguments, so conjuncts become multiple attributes.
 
+### Candidate spellings reviewed 7 Dec (A+ / D / E)
+
+Spike evidence constrains the space: plugin attributes cannot reach C23 type position (7c.1 needs a macro wrapping `[[clang::annotate_type(...)]]` regardless), `@implementation` prefix placement silently drops plugin attributes, only the `annotate(...)` expansion survives stock Clang `-Werror` with zero flags, and macros turn typos into hard parse errors.
+
+- **Option A+ `veriObjC(...)`, recommended.** Same expansion path as the spike's Option A (macros to `annotate(...)`), so it invalidates no spike evidence; 38 chars vs 53 on the hot worker. Unifies the missing `sealed`/`final`/`consumed`/`flat` macros as `veriObjC(sealed)` etc., consolidates the `veriobjc_pre`/`vcontract_pre` duplicate aliases, and is the only candidate that serves 7c.1's type position cleanly. Caveats: mixed-case macro differs from `veriobjc_*` by capitalization only, so the one-family rule must be explicit; trailing placement on ObjC methods.
+- **Option D `$(...)`: rejected, no spike.** Nonstandard lexer feature, target-dependent default (probe `-fdollars-in-identifiers` per target before ever revisiting; Darwin likely kills it), collides with make/shell in docs, buys 6 characters.
+- **Option E lexer rewrite to `@cold`: most readable, structurally rejected, no spike.** Raw `.m` files using `@cold` are syntax errors under stock Clang, breaking ban-corpus Direction 1 and the "stock Objective-C plus a library" claim. The token-rewriting pre-pass, ObjC keyword whitelist, and `#line`-preserving hoisting add a second hand-built silent-drop surface, the exact failure class the spike exists to exclude. The doc-syntax goal is already served by the legend in decision row 2.
+
+Spike verdict: adopt A+ as the canonical code spelling; keep `@cold` in prose via the legend; fold `sealed`/`final`/`consumed`/`flat` into `veriObjC(...)`; keep flat `veriobjc_*` macros as deprecated aliases during the sweep, then retire them.
+
+### A+ confirmation spike (small, before the sweep)
+
+- [x] Variadic expansion of N tokens to N concatenated `annotate(...)` attributes; verify two `AnnotateAttr`s on the AST for `veriObjC(cold, effect_io, effect_blocking)`, with the plugin and under stock Clang `-Werror`.
+- [x] Trailing placement on methods in both `@interface` and `@implementation`; confirm attachment in both and record trailing-only as the method rule.
+- [x] Prefix placement on an `@implementation` method: confirm the GNU-attribute form fails loud rather than silently; make it a checked fact.
+- [ ] String contracts: pick one form (`veriObjC(pre, "…")` with `__VA_OPT__`, `veriObjC_pre("…")`, or nested `veriObjC(pre("…"))`), kill the other alias.
+- [x] 7c.1 proving ground: `veriObjC_fn_effect(...)` wrapping `[[clang::annotate_type(...)]]` on a function-pointer typedef, which no plugin spelling can do.
+- [x] clangd probe on all of the above; ban-corpus Direction 1 unchanged.
+
 ### Decide and apply
 
 - [ ] Choose one spelling for code: keep the macros, switch to `[[ ]]`, or keep macros that expand to `[[ ]]`. Record the decision and the spike results.
@@ -242,3 +261,4 @@ The findings behind 7f.1–7f.8 come from reading 19 files and pages on 6 Decemb
 - **Not looked at:** the internals of the new vstd and sys0 headers, veriobjc-cc, the SMT verifier, the Phase 8 design, the commit history.
 
 The first task in each step is therefore to write the failing test that shows the problem.
+

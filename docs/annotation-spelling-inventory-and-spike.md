@@ -115,12 +115,59 @@ static bool cold_side_drain_with_yield(struct hft_pipeline_ctx *pipe);
 
 ---
 
-## 3. Bundled Maintainer Decision Table (`Task 7f.3` — Stops Here Until Chosen)
+## 2.5 Option `A+` (`veriObjC(...)`) Confirmation Spike & `clangd-23` Probe (7 Dec Update)
 
-To close the entire spelling bundle in one pass before `7f.4` and the `7c.1` execution guide:
+Following the maintainer's `Option A+` addition in [`plan-fixed-before-p8.md`](../plan-fixed-before-p8.md#L121-L139), we prototyped and empirically tested `veriObjC(...)` across all 6 confirmation-spike checks under stock `clang-23 -std=gnu23 -fblocks -Wall -Wextra -Wpedantic -Werror`, `libVeriObjCPlugin.so` (`--smt-verify --smt-report`), and `/usr/bin/clangd-23 --check`.
 
-| Decision Row | Option A *(Recommended by Spike Evidence)* | Option B | Option C |
+### Key Implementation Refinement Discovered in the Spike (Space-Concatenated Per-Token Expansion)
+
+Instead of wrapping an outer `__attribute__(( ... ))` around comma-separated inner tokens (where a typo `veriObjC(nolatancy)` becomes `__attribute__((_VERIOBJC_ATTR_nolatancy))` and degrades to `-Wunknown-attributes` if `-Werror` is off), each `_VERIOBJC_ATTR_<tok>` expands to a **complete** `__attribute__((annotate("objc_...")))` (or `[[clang::annotate_type("objc_...")]]` for `fn_effect(...)`) and `_VERIOBJC_MAP_N` space-concatenates them:
+
+```c
+#define _VERIOBJC_ATTR_cold                 __attribute__((annotate("objc_cold")))
+#define _VERIOBJC_ATTR_nolatency            __attribute__((annotate("objc_nolatency")))
+#define _VERIOBJC_ATTR_pure                 __attribute__((annotate("objc_pure")))
+#define _VERIOBJC_ATTR_effect_io            __attribute__((annotate("objc_effect_io")))
+#define _VERIOBJC_ATTR_effect_blocking      __attribute__((annotate("objc_effect_blocking")))
+#define _VERIOBJC_ATTR_sealed               __attribute__((annotate("objc_sealed")))
+#define _VERIOBJC_ATTR_final                __attribute__((annotate("objc_final")))
+#define _VERIOBJC_ATTR_consumed             __attribute__((annotate("objc_consumed")))
+#define _VERIOBJC_ATTR_flat                 __attribute__((annotate("objc_flat")))
+#define _VERIOBJC_ATTR_partitioned          __attribute__((annotate("objc_partitioned"), aligned(64)))
+#define _VERIOBJC_ATTR_aligned(n)           __attribute__((aligned(n)))
+#define _VERIOBJC_ATTR_pre(cond_str)        __attribute__((annotate("objc_pre:" cond_str)))
+#define _VERIOBJC_ATTR_post(cond_str)       __attribute__((annotate("objc_post:" cond_str)))
+#define _VERIOBJC_ATTR_fn_effect(...)       veriObjC_fn_effect(__VA_ARGS__)
+```
+
+This single structural choice delivers **three properties simultaneously**:
+1. **Unconditional typo hard-failure even with `-w` (warnings disabled) and no plugin:** `veriObjC(nolatancy) void f(void)` leaves bare `_VERIOBJC_ATTR_nolatancy` in the C token stream (`error: unknown type name '_VERIOBJC_ATTR_nolatancy'`), and `veriObjC(fn_effect(nolatancy))` leaves `_VERIOBJC_TY_nolatancy` (`error: expected ';' after top level declarator`).
+2. **Parameterized items (`pre("...")`, `post("...")`, `aligned(64)`, and Phase 8 `where("...")`) compose directly inside `veriObjC(...)`:** In C23 token pasting, `_VERIOBJC_ATTR_ ## pre("x > 0")` pastes `_VERIOBJC_ATTR_` with the leading identifier token `pre` $\rightarrow$ `_VERIOBJC_ATTR_pre("x > 0")` with **zero `-Wpedantic` warnings**, avoiding `veriObjC(pre, "...")`'s comma-hijacking problem and eliminating any need for a separate `veriObjC_pre` macro family.
+3. **`7c.1` C23 type attributes (`[[clang::annotate_type(...)]]`) can live inside `veriObjC(fn_effect(...))` or `veriObjC_fn_effect(...)`** because there is no outer GNU `__attribute__((...))` wrapper prohibiting C23 `[[...]]` expansion.
+
+### 6-Point `A+` Confirmation Spike Matrix
+
+| # | Check (`plan-fixed-before-p8.md` §7f.3) | Tested Code | Stock `clang-23 -Wpedantic -Werror` | `veriobjc-check` (+ Z3) | AST / `clangd-23` Result |
+| :---: | :--- | :--- | :---: | :---: | :--- |
+| **1** | **Variadic $N$-token expansion** | `veriObjC(cold, effect_io, effect_blocking) void cold_worker_drain(void) {}` *(42 chars vs 57)* | **PASS (`rc=0`)** | **PASS (`rc=0`)** | `FunctionDecl` carries 3 `AnnotateAttr`s: `"objc_cold"`, `"objc_effect_io"`, `"objc_effect_blocking"`. Typo `veriObjC(nolatancy)` fails loud (`rc=1`) even under `-w`. |
+| **2** | **Trailing placement on ObjC methods (`@interface` & `@implementation`)** | `- (bool)resetCold:(uint32_t)seed veriObjC(cold, effect_io);` and `{ ... }` on `veriObjC(sealed)` / `veriObjC(sealed, final)` classes | **PASS (`rc=0`)** | **PASS (`rc=0`)** | Both `@interface` and `@implementation` `ObjCMethodDecl` nodes carry `AnnotateAttr "objc_cold"` and `"objc_effect_io"`. **Rule:** trailing-only on ObjC methods. |
+| **3** | **Prefix placement on `@implementation` method fails loud** | `veriObjC(cold) - (int)foo { return 1; }` inside `@implementation` | **FAIL LOUD (`rc=1`)** | **FAIL LOUD (`rc=1`)** | `error: expected identifier or '('` + `[-Werror,-Wincomplete-implementation]` (zero silent-drop risk). |
+| **4** | **String contracts (`pre`/`post`)** | (4a) `veriObjC(pure, pre("val >= 0 && val <= 1000"), post("result >= 10 && result <= 1010"))` vs (4b) `veriObjC_pre(...)` | **PASS (`rc=0`, `0` `-Wpedantic` warnings)** | **PASS (`Z3 UNSAT_PROVEN` on both)** | **(4a) `veriObjC(pre("..."), post("..."))` recommended:** composes in one `veriObjC(...)` list alongside `pure`/`nolatency` (and future Phase 8 `where("...")`), protects inner commas in parens, and kills both `veriobjc_pre` and `vcontract_pre` with zero extra top-level macro names. |
+| **5** | **`7c.1` C23 function-pointer type proving ground** | `typedef uint32_t (*steady_poll_fn)(void *, uint64_t) veriObjC_fn_effect(nolatency);` & `veriObjC(fn_effect(cold, effect_io, effect_blocking))` | **PASS (`rc=0`)** | **PASS (`rc=0`)** | `TypedefDecl` $\rightarrow$ `PointerType` $\rightarrow$ `ParenType` $\rightarrow$ nested `AttributedType [[clang::annotate_type(...)]]` wrapping `FunctionProtoType`. Typo fails even under `-w`. |
+| **6** | **`clangd-23` & Ban-Corpus Direction 1** | `clangd-23 --compile-commands-dir=... --check=all_a_plus_valid.m` | **PASS (`rc=0`)** | — | `clangd-23`: `All checks completed, 0 errors`. Ban-corpus Direction 1 (`-std=gnu23 -fblocks -fobjc-exceptions -Werror`) passes with zero flag changes. |
+
+### Open Micro-Choices Within `Option A+` Before Executing the Repository Sweep
+
+1. **Contract form (Spike Item 4):** Nested `veriObjC(pure, pre("..."), post("..."))` *(recommended: one macro family, ready for Phase 8 `veriObjC(where("..."))`)* vs separate `veriObjC_pre("...")` / `veriObjC_post("...")`.
+2. **`7c.1` function-type form (Spike Item 5):** Nested `veriObjC(fn_effect(nolatency))` *(one macro entry point `veriObjC(...)` everywhere)* vs standalone `veriObjC_fn_effect(nolatency)` (or provide `veriObjC_fn_effect` as the helper macro and allow `fn_effect(...)` inside `veriObjC(...)`).
+3. **`vconstexpr` / `vtrait` storage-class bundling:** Keep `vconstexpr` and `vtrait` as declaration keywords expanding to `veriObjC(vconstexpr) static inline` / `veriObjC(vtrait) static inline`, or require callers to write `veriObjC(vconstexpr) static inline` explicitly.
+
+---
+
+## 3. Bundled Maintainer Decision Table (`Task 7f.3` — Updated with `Option A+`)
+
+| Decision Row | Option A+ *(Recommended in `plan-fixed-before-p8.md` & Confirmed by Spike)* | Option A *(Flat `veriobjc_*` Macros)* | Option B *(Raw `[[veriobjc::...]]`)* |
 | :--- | :--- | :--- | :--- |
-| **1. Canonical Code Spelling** | **Keep `veriobjc_*` macros as the sole user spelling**, and unify their expansion in `rt/` onto `__attribute__((annotate("objc_...")))` (or `[[clang::annotate_type(...)]]` for `7c.1` types) so **one** spelling works identically in user code, `sys0/`/`vstd/`/`host/` headers, and stock-Clang `-Werror` ban-corpus files (`0` silent `@implementation` attribute drops; typos are hard parse errors; consolidate `vcontract_pre`/`post` + `veriobjc_pre`/`post`). | **Switch user code to raw `[[veriobjc::...]]`** (registering parameterized + statement `ParsedAttrInfo` handlers in `PluginMain.cpp`, forcing `-Werror=unknown-attributes` in `veriobjc-cc`, passing `-Wno-unknown-attributes` in stock-Clang ban-corpus Direction 1, and adding a parser/AST guard or trailing-only rule for ObjC `@implementation` methods + macro fallback for `7c.1` type positions). | **Keep `veriobjc_*` macros in user code, expanding to `[[veriobjc::...]]`** when `__has_attribute(objc_cold)` is `1` and `__attribute__((annotate(...)))` on stock Clang (note: inherits the `@implementation` prefix silent-drop hazard if a user places `veriobjc_cold` before `- (void)foo` in `@implementation`, whereas GNU `__attribute__` rejects prefix placement loud-and-early). |
-| **2. `@`-Notation in Docs & Diagnostics (`@cold`, `@nolatency`, `@sealed`)** | **Explicit conceptual-syntax legend in `README.md` & `docs/spec/dialect-v0/README.md`:** code blocks always use the canonical code spelling (`veriobjc_cold`), while prose/tables may use `@cold` as shorthand defined once in the legend; plugin diagnostics name both the concept and exact fix (`"@cold function ... mark caller 'veriobjc_cold'"`). | **Retire `@cold` / `@nolatency` / `@pure` / `@sealed` completely from prose, README, and plugin diagnostic messages**, replacing every prose occurrence with `veriobjc_cold` (or `[[veriobjc::cold]]`) so `@` appears only in native Objective-C keywords (`@interface`, `@implementation`, `@protocol`, `@end`). | — |
-| **3. `objc_sealed` / `objc_final` / `objc_consumed` / `objc_flat` Namespace** | **Bring all four into the `veriobjc_*` namespace** (`veriobjc_sealed`, `veriobjc_final`, `veriobjc_consumed`, `veriobjc_flat` in `rt/include/veriobjc_runtime.h`), retiring raw `__attribute__((objc_sealed))` / `__attribute__((annotate("objc_flat")))` outside runtime macro definitions. | **Keep `objc_sealed` / `objc_final` distinct** from `veriobjc_*` effect/contract macros (either as `__attribute__((objc_sealed))` or `objc_sealed` macros), while adding `veriobjc_consumed` / `veriobjc_flat`. | — |
+| **1. Canonical Code Spelling** | **`veriObjC(...)` variadic token-dispatched macro** (`veriObjC(cold, effect_io, effect_blocking)`, `veriObjC(sealed, final)`, `veriObjC(pure, pre("..."), post("..."))`, `veriObjC(fn_effect(nolatency))`), expanding per-token to space-concatenated `__attribute__((annotate("objc_...")))` / `[[clang::annotate_type(...)]]` (arity up to 16). Retires flat `veriobjc_*`, `vcontract_pre`/`post`, and raw `__attribute__((objc_*))` / `annotate("objc_*")` outside `rt/include/veriobjc_runtime.h`. | Keep flat `veriobjc_*` macros (`veriobjc_cold`, `veriobjc_sealed`, ...) expanding to `__attribute__((annotate("objc_...")))`. | Switch user code to raw `[[veriobjc::...]]` (suffers `@implementation` prefix silent-drop trap, fails stock-Clang `-Werror`, cannot annotate `7c.1` C23 function types). |
+| **2. `@`-Notation in Docs & Diagnostics (`@cold`, `@nolatency`, `@sealed`)** | **Explicit conceptual-syntax legend in `README.md` & `docs/spec/dialect-v0/README.md`:** prose/tables may use `@cold` as conceptual shorthand defined in the legend; all code blocks and diagnostic fix-hints use `veriObjC(cold)` (`"@cold function ... mark caller 'veriObjC(cold)'"`). | Same legend, using `veriobjc_cold` in code/fix-hints. | Retire `@`-notation completely from prose, `README.md`, and diagnostics. |
+| **3. `objc_sealed` / `objc_final` / `objc_consumed` / `objc_flat` Namespace** | **Fold all four into `veriObjC(...)`** (`veriObjC(sealed)`, `veriObjC(final)`, `veriObjC(consumed)`, `veriObjC(flat)`), enforced by a new `checks.json` canonical-spelling check rejecting non-canonical spellings outside runtime headers. | Bring into `veriobjc_sealed` / `veriobjc_final` / `veriobjc_consumed` / `veriobjc_flat`. | Keep `objc_sealed` / `objc_final` separate. |
