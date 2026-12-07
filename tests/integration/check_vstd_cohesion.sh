@@ -133,11 +133,14 @@ done
 TMP_BAD_HDR=$(mktemp /tmp/veriobjc_bad_hdr_XXXXXX.h)
 TMP_BAD_OBJC_HDR=$(mktemp /tmp/veriobjc_bad_objc_hdr_XXXXXX.h)
 TMP_BAD_RT_FLOAT_HDR=$(mktemp /tmp/veriobjc_bad_rt_float_XXXXXX.h)
+TMP_BAD_RT_TOP_FLOAT_HDR=$(mktemp /tmp/veriobjc_bad_rt_top_float_XXXXXX.h)
+TMP_LARGE_INCLUDE_DIR=$(mktemp -d /tmp/veriobjc_large_inc_XXXXXX)
+TMP_BAD_TOP_LAYER_HDR=$(mktemp /tmp/veriobjc_bad_top_layer_XXXXXX.h)
 TMP_SRC=$(mktemp /tmp/veriobjc_leaf_XXXXXX.c)
 TMP_BIN=$(mktemp /tmp/veriobjc_leaf_bin_XXXXXX)
 TMP_HW_BIN=$(mktemp /tmp/veriobjc_hello_world_XXXXXX)
 TMP_UART_BIN=$(mktemp /tmp/veriobjc_hello_uart_XXXXXX)
-trap 'rm -f "$TMP_BAD_HDR" "$TMP_BAD_OBJC_HDR" "$TMP_BAD_RT_FLOAT_HDR" "$TMP_SRC" "$TMP_BIN" "$TMP_HW_BIN" "$TMP_UART_BIN"' EXIT
+trap 'rm -rf "$TMP_LARGE_INCLUDE_DIR" "$TMP_BAD_HDR" "$TMP_BAD_OBJC_HDR" "$TMP_BAD_RT_FLOAT_HDR" "$TMP_BAD_RT_TOP_FLOAT_HDR" "$TMP_BAD_TOP_LAYER_HDR" "$TMP_SRC" "$TMP_BIN" "$TMP_HW_BIN" "$TMP_UART_BIN"' EXIT
 
 cp "$REPO_ROOT/rt/include/rt/dispatch.h" "$TMP_BAD_RT_FLOAT_HDR"
 printf '\nstatic inline float __veriobjc_synthetic_bad_float(float x) { return x; }\n' >> "$TMP_BAD_RT_FLOAT_HDR"
@@ -146,6 +149,43 @@ if check_rt_no_float_double "$TMP_BAD_RT_FLOAT_HDR"; then
     exit 1
 fi
 echo "[PASS] Negative self-test verified: synthetic float in freestanding rt header copy is rejected."
+
+# Task 7f.1 Self-Test A: Inject float at the VERY TOP of a large (>160KB preprocessed) copy of
+# rt/include/veriobjc_runtime.h so any `| grep -q` SIGPIPE + pipefail bug (exit 141) is exposed.
+{
+    printf '#pragma once\nstatic inline float __veriobjc_top_bad_float(float x) { return x; }\n'
+    cat "$REPO_ROOT/rt/include/veriobjc_runtime.h"
+    python3 -c '
+for i in range(2500):
+    print(f"typedef struct __veriobjc_pad_type_{i} {{ unsigned long a_{i}; unsigned long b_{i}; }} __veriobjc_pad_type_{i}_t;")
+'
+} > "$TMP_BAD_RT_TOP_FLOAT_HDR"
+if check_rt_no_float_double "$TMP_BAD_RT_TOP_FLOAT_HDR"; then
+    echo "[FAIL] Negative self-test failed: top-of-large-header float escaped check_rt_no_float_double (SIGPIPE/pipefail race)!"
+    exit 1
+fi
+echo "[PASS] Negative self-test verified: synthetic float at TOP of large freestanding rt header is rejected."
+
+# Task 7f.1 Self-Test B: Layer violation at the VERY TOP of a large (>100KB) clang -H trace
+# (exposes `echo "$trace_out" | grep -E "^\.+ " | grep -qE "$forbidden_regex"` SIGPIPE exit 141!).
+python3 - "$TMP_LARGE_INCLUDE_DIR" "$TMP_BAD_TOP_LAYER_HDR" <<'PY'
+import os, sys
+inc_dir, top_hdr = sys.argv[1], sys.argv[2]
+lines = ['#pragma once', '#include "sys0/mem.h"']
+for i in range(1800):
+    leaf = os.path.join(inc_dir, f"veriobjc_dummy_trace_padding_header_number_{i:04d}.h")
+    with open(leaf, "w") as f:
+        f.write(f"/* dummy {i} */\n")
+    lines.append(f'#include "veriobjc_dummy_trace_padding_header_number_{i:04d}.h"')
+with open(top_hdr, "w") as f:
+    f.write("\n".join(lines) + "\n")
+PY
+if verify_header_passes "$TMP_BAD_TOP_LAYER_HDR" "vstd" "(sys0/|hw/)" \
+    -I"$REPO_ROOT/rt/include" -I"$REPO_ROOT/vstd/include" -I"$REPO_ROOT/sys0/include" -I"$TMP_LARGE_INCLUDE_DIR" >/dev/null 2>&1; then
+    echo "[FAIL] Negative self-test failed: layer violation at TOP of large -H trace escaped verify_header_passes (SIGPIPE/pipefail race)!"
+    exit 1
+fi
+echo "[PASS] Negative self-test verified: layer violation at TOP of large -H trace is rejected."
 
 cat > "$TMP_BAD_HDR" << 'EOF'
 #pragma once

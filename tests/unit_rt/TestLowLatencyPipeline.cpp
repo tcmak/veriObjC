@@ -209,14 +209,71 @@ TEST(LowLatencyPipelineTests, GoldenPipelineFixturesAndSurvivorGateVerifyBitExac
                 &rep_bad) != RT_JOURNAL_REPLAY_OK);
     }
 
-    // 4. Survivor diff audit (`hft_pipeline_hot_step` steady baseline: 0 effects, 0 allocs, 1 unproven branch)
-    struct rt_survivor_snapshot base_snap = {
-        .function_or_kernel  = "hft_pipeline_hot_step",
+    // 4. Live survivor report baseline parsing & injected-regression diff (Task 7f.1)
+    alignas(8) static uint8_t surv_stage[8192];
+    veriobjc_host_io_result surv_io = veriobjc_host_load_file_staged(
+        VERIOBJC_SOURCE_DIR "/fixtures/survivor_7b_pipeline_v1.txt",
+        surv_stage, sizeof(surv_stage) - 1u);
+    CHECK_TRUE(vresult_is_ok(surv_io));
+    struct veriobjc_host_byte_slice surv_sl = vresult_unwrap_checked(surv_io);
+    surv_stage[surv_sl.len] = '\0';
+    const char *report_txt = reinterpret_cast<const char *>(surv_stage);
+
+    // Parse live compiler report lines for `hft_poll_market_data_rx` and `hft_pipeline_hot_step`
+    auto parse_fn_snapshot = [&](const char *fn_name, struct rt_survivor_snapshot *out_snap) -> bool {
+        *out_snap = {};
+        out_snap->function_or_kernel = fn_name;
+        out_snap->kernel_tier = RT_BENCH_TIER_CORE;
+        out_snap->dsp_mode = RT_BENCH_DSP_ZERO;
+        bool saw_effects = false;
+        bool saw_branches = false;
+        char eff_prefix[128];
+        char br_prefix[128];
+        snprintf(eff_prefix, sizeof(eff_prefix), "[VeriObjC --effects-report] Function: %s | ", fn_name);
+        snprintf(br_prefix, sizeof(br_prefix), "[VeriObjC --branch-report] Function: %s | ", fn_name);
+
+        const char *p = report_txt;
+        while (*p != '\0') {
+            const char *eol = strchr(p, '\n');
+            size_t len = eol ? static_cast<size_t>(eol - p) : strlen(p);
+            if (strncmp(p, eff_prefix, strlen(eff_prefix)) == 0) {
+                saw_effects = true;
+                const char *rest = p + strlen(eff_prefix);
+                if (strncmp(rest, "Survivors: 0", 12u) != 0) {
+                    out_snap->effect_survivors++;
+                    if (strstr(rest, "@alloc") && strstr(rest, "@alloc") < p + len) {
+                        out_snap->alloc_survivors++;
+                    }
+                }
+            } else if (strncmp(p, br_prefix, strlen(br_prefix)) == 0) {
+                unsigned prov = 0u, hint = 0u, unprov = 0u;
+                if (sscanf(p + strlen(br_prefix),
+                           "Proven: %u | Hinted: %u | Unproven: %u",
+                           &prov, &hint, &unprov) == 3) {
+                    saw_branches = true;
+                    out_snap->proven_branches = prov;
+                    out_snap->hinted_branches = hint;
+                    out_snap->unproven_branches = unprov;
+                }
+            }
+            if (!eol) break;
+            p = eol + 1;
+        }
+        return saw_effects && saw_branches;
+    };
+
+    struct rt_survivor_snapshot rx_parsed = {};
+    struct rt_survivor_snapshot hot_parsed = {};
+    CHECK_TRUE(parse_fn_snapshot("hft_poll_market_data_rx", &rx_parsed));
+    CHECK_TRUE(parse_fn_snapshot("hft_pipeline_hot_step", &hot_parsed));
+
+    struct rt_survivor_snapshot rx_expected = {
+        .function_or_kernel  = "hft_poll_market_data_rx",
         .effect_survivors    = 0u,
         .alloc_survivors     = 0u,
         .proven_branches     = 0u,
         .hinted_branches     = 0u,
-        .unproven_branches   = 1u,
+        .unproven_branches   = 15u,
         .mono_instantiations = 0u,
         .mono_code_bytes     = 0u,
         .hw_luts             = 0u,
@@ -226,6 +283,22 @@ TEST(LowLatencyPipelineTests, GoldenPipelineFixturesAndSurvivorGateVerifyBitExac
         .kernel_tier         = RT_BENCH_TIER_CORE,
         .dsp_mode            = RT_BENCH_DSP_ZERO
     };
+    struct rt_survivor_snapshot hot_expected = rx_expected;
+    hot_expected.function_or_kernel = "hft_pipeline_hot_step";
+    hot_expected.unproven_branches = 1u;
+
     struct rt_survivor_diff_result sdiff = {};
-    CHECK_EQUAL(RT_SURVIVOR_DIFF_OK, rt_survivor_diff_audit(&base_snap, &base_snap, &sdiff));
+    CHECK_EQUAL(RT_SURVIVOR_DIFF_OK, rt_survivor_diff_audit(&rx_expected, &rx_parsed, &sdiff));
+    CHECK_EQUAL(RT_SURVIVOR_DIFF_OK, rt_survivor_diff_audit(&hot_expected, &hot_parsed, &sdiff));
+
+    // Injected survivor regressions MUST fail closed
+    struct rt_survivor_snapshot regressed_eff = hot_parsed;
+    regressed_eff.effect_survivors = 1u;
+    CHECK_EQUAL(RT_SURVIVOR_DIFF_NEW_EFFECT_SITE,
+                rt_survivor_diff_audit(&hot_expected, &regressed_eff, &sdiff));
+
+    struct rt_survivor_snapshot regressed_br = rx_parsed;
+    regressed_br.unproven_branches = rx_expected.unproven_branches + 1u;
+    CHECK_EQUAL(RT_SURVIVOR_DIFF_NEW_UNPROVEN_BRANCH,
+                rt_survivor_diff_audit(&rx_expected, &regressed_br, &sdiff));
 }
