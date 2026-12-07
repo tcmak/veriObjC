@@ -33,11 +33,13 @@ trap 'rm -rf "$TMP_WS"' EXIT
 
 make_shadow_repo() {
     local dst="$1"
-    mkdir -p "$dst/docs/spec/dialect-v0" "$dst/tools" "$dst/fixtures"
+    mkdir -p "$dst/docs/spec/dialect-v0" "$dst/tools" "$dst/fixtures" "$dst/compiler/src"
     cp "$REPO_ROOT/docs/stability.md" "$dst/docs/stability.md"
     cp "$REPO_ROOT/docs/spec/stability.json" "$dst/docs/spec/stability.json"
     cp "$REPO_ROOT/docs/spec/dialect-v0/checks.json" "$dst/docs/spec/dialect-v0/checks.json"
     cp "$REPO_ROOT/tools/veriobjc-cc.in" "$dst/tools/veriobjc-cc.in"
+    cp "$REPO_ROOT/compiler/src/PluginMain.cpp" "$dst/compiler/src/PluginMain.cpp"
+    cp "$REPO_ROOT/compiler/src/AstBanChecks.cpp" "$dst/compiler/src/AstBanChecks.cpp"
     ln -s "$REPO_ROOT/fixtures/vobj_v1" "$dst/fixtures/vobj_v1"
     ln -s "$REPO_ROOT/fixtures/journal_v1" "$dst/fixtures/journal_v1"
     cp -r "$REPO_ROOT/rt" "$REPO_ROOT/vstd" "$REPO_ROOT/sys0" "$REPO_ROOT/hw" "$REPO_ROOT/host" "$dst/"
@@ -179,5 +181,27 @@ if ! grep -q "Tier regression" <<< "$OUT_F"; then
     exit 1
 fi
 echo "[PASS] Self-test F: silent Stable -> Experimental tier demotion rejected by --diff."
+
+# Negative Self-Test G: Ungraded dialect_surface annotation tag must fail closed (Task 7f.3)
+SHADOW_G="$TMP_WS/shadow_ungraded_surface"
+make_shadow_repo "$SHADOW_G"
+python3 - "$SHADOW_G/docs/spec/stability.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+d = json.load(open(p))
+d["dialect_surface"]["annotations"] = [
+    a for a in d["dialect_surface"]["annotations"] if a.get("plugin_tag") != "objc_cold"
+]
+json.dump(d, open(p, "w"), indent=2)
+PY
+if OUT_G=$(python3 "$VERIFIER" --repo-root "$SHADOW_G" 2>&1); then
+    echo "[FAIL] Negative self-test G passed unexpectedly when 'objc_cold' was removed from dialect_surface!" >&2
+    exit 1
+fi
+if ! grep -q "missing from dialect_surface" <<< "$OUT_G"; then
+    echo "[FAIL] Negative self-test G failed with unexpected message: $OUT_G" >&2
+    exit 1
+fi
+echo "[PASS] Self-test G: ungraded dialect_surface annotation tag rejected."
 
 echo "=== All Stability Matrix & Tier Guard Checks Passed! ==="

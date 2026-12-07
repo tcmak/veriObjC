@@ -466,6 +466,15 @@ def collect_flat_grades(manifest: dict) -> Dict[str, Tuple[str, int]]:
     for wf in manifest.get("wire_formats", []):
         wt = wf["tier"]
         grades[f"wire_format:{wf['name']}"] = (wt, TIER_RANK[wt])
+    ds = manifest.get("dialect_surface", {})
+    for ann in ds.get("annotations", []):
+        aid = ann.get("id", "<unnamed>")
+        at = ann["tier"]
+        grades[f"dialect_surface:{aid}"] = (at, TIER_RANK[at])
+    for ctag in ds.get("internal_container_tags", []):
+        tid = ctag.get("plugin_tag", "<unnamed>")
+        tt = ctag["tier"]
+        grades[f"dialect_container_tag:{tid}"] = (tt, TIER_RANK[tt])
     return grades
 
 
@@ -641,6 +650,84 @@ def verify_repo(repo_root: Path, manifest_path: Path, prose_path: Path) -> int:
             errors.append(
                 f"Wire format '{wname}' fixture corpus '{corpus_rel}' is missing or empty"
             )
+
+    # 4b. Cross-check dialect_surface annotation spellings against PluginMain.cpp & AstBanChecks.cpp (Task 7f.3)
+    ds = manifest.get("dialect_surface")
+    if not isinstance(ds, dict) or not ds.get("annotations"):
+        errors.append(
+            f"Missing or empty 'dialect_surface.annotations' section in {manifest_path.name}"
+        )
+    else:
+        spec_check_ids: Set[str] = set()
+        if checks_json_path.is_file():
+            spec_check_ids = {c["id"] for c in load_json(checks_json_path).get("checks", [])}
+
+        seen_surface_tags: Set[str] = set()
+        seen_surface_ids: Set[str] = set()
+        for ann in ds.get("annotations", []):
+            aid = ann.get("id", "")
+            atier = ann.get("tier", "")
+            ptag = ann.get("plugin_tag", "")
+            if not aid or aid in seen_surface_ids:
+                errors.append(f"Duplicate or empty dialect_surface annotation id '{aid}'")
+            seen_surface_ids.add(aid)
+            if atier not in TIER_RANK:
+                errors.append(
+                    f"dialect_surface annotation '{aid}' has invalid tier '{atier}'"
+                )
+            if not ptag:
+                errors.append(f"dialect_surface annotation '{aid}' is missing 'plugin_tag'")
+            else:
+                seen_surface_tags.add(ptag)
+            for cref in ann.get("checks_json_refs", []):
+                if spec_check_ids and cref not in spec_check_ids:
+                    errors.append(
+                        f"dialect_surface annotation '{aid}' references unknown check '{cref}'"
+                    )
+
+        for ctag in ds.get("internal_container_tags", []):
+            ptag = ctag.get("plugin_tag", "")
+            ctier = ctag.get("tier", "")
+            if not ptag or ptag in seen_surface_tags:
+                errors.append(
+                    f"Duplicate or empty dialect_surface internal_container_tag '{ptag}'"
+                )
+            seen_surface_tags.add(ptag)
+            if ctier not in TIER_RANK:
+                errors.append(
+                    f"dialect_surface internal_container_tag '{ptag}' has invalid tier '{ctier}'"
+                )
+
+        plugin_main = repo_root / "compiler/src/PluginMain.cpp"
+        if plugin_main.is_file():
+            pm_txt = plugin_main.read_text(encoding="utf-8")
+            registered_attrs = set(
+                re.findall(r'inline\s+constexpr\s+char\s+kAttr\w+\[\]\s*=\s*"([^"]+)"', pm_txt)
+            )
+            for missing_attr in sorted(registered_attrs - seen_surface_tags):
+                errors.append(
+                    f"PluginMain.cpp registered attribute '{missing_attr}' is missing from "
+                    f"dialect_surface in {manifest_path.name}"
+                )
+
+        ast_bans = repo_root / "compiler/src/AstBanChecks.cpp"
+        if ast_bans.is_file():
+            ab_txt = ast_bans.read_text(encoding="utf-8")
+            m_fn = re.search(
+                r"bool\s+isKnownVeriObjCAnnotation\(.*?\n\}\n", ab_txt, re.DOTALL
+            )
+            if m_fn:
+                known_tags = set(re.findall(r'"((?:objc|veriobjc)_[A-Za-z0-9_:]+)"', m_fn.group(0)))
+                for ungraded_tag in sorted(known_tags - seen_surface_tags):
+                    errors.append(
+                        f"AstBanChecks.cpp allowlisted annotation '{ungraded_tag}' is missing from "
+                        f"dialect_surface in {manifest_path.name}"
+                    )
+                for ghost_tag in sorted(seen_surface_tags - known_tags):
+                    errors.append(
+                        f"dialect_surface plugin_tag '{ghost_tag}' in {manifest_path.name} is not in "
+                        f"AstBanChecks.cpp isKnownVeriObjCAnnotation()"
+                    )
 
     if errors:
         for err in errors:
