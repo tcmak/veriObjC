@@ -404,7 +404,40 @@ Each example validates one belief veriObjC makes about the world, carries a one-
 - [x] **Task 7e.6 (optional, friction-log-gated — Skipped: no friction evidence, `LG-008`): Zero-Temporary Combinators over Spans (`<vstd/expr.h>`)**
   - Evaluated across `examples/lowlatency/` in Task `7b.2` (`LG-008` in [`docs/veriobjc-lowlatency-frictions.md`](./docs/veriobjc-lowlatency-frictions.md)): plain C23 `for` loops over `vspan` and `vblocklist` lower under `clang-23 -O2` to single-pass register loops with `0` intermediate allocations or temporaries (`docs/phase-7b-gate-evidence.md`). Skipped per the `plan.md` no-decorative-code rule.
 
-*(Ordering: Block 7a is independent of Block 6.0 except 7a.6 riding Task 6.1; 7a.1 → 7a.3; 7a.5 feeds 7b.3 — 7e.1 and 7e.3 extend it; Block 7b gates Block 7c per the 7b.4 memo, with 7e.4 supplying the 7b pipeline topology and 7e.5 supplying 7c.4 design evidence; Block 7d is order-independent; the examples' v2 re-baseline (7b.5) follows Phase 8 Blocks 8.1–8.3. Wave-boundary review artifacts apply per the standing process rule.)*
+*(Ordering: Block 7a is independent of Block 6.0 except 7a.6 riding Task 6.1; 7a.1 → 7a.3; 7a.5 feeds 7b.3 — 7e.1 and 7e.3 extend it; Block 7b gates Block 7c per the 7b.4 memo, with 7e.4 supplying the 7b pipeline topology and 7e.5 supplying 7c.4 design evidence; Block 7d is order-independent; Block 7f post-review hardening (`plan-fixed-before-p8.md`) closes soundness, spelling, object-style, freestanding-link, and benchmark-gate gaps before Phase 8 starts at `8.0.1`; the examples' v2 re-baseline (7b.5) follows Phase 8 Blocks 8.1–8.3. Wave-boundary review artifacts apply per the standing process rule.)*
+
+### Block 7f — Post-Review Hardening (`plan-fixed-before-p8.md` & `object-style-examples-plan.md`; gates Phase 8)
+
+*(Mirrored from [`plan-fixed-before-p8.md`](./plan-fixed-before-p8.md) and [`object-style-examples-plan.md`](./object-style-examples-plan.md) following the 6–7 December review. Completed task records above remain immutable; corrections to earlier audit/dashboard claims land as explicit numbered `7f.*` items below. Phase 8 starts at `8.0.1` only after `7f.5` and `7f.6` are closed and `LG-002`/`LG-003` have their closing tests.)*
+
+- [ ] **Task 7f.1: Quick Mechanical Fixes & Review Cosmetics**
+  - Replace the five `| grep -q` pipelines under `set -euo pipefail` in `tests/integration/check_vstd_cohesion.sh` (preventing `SIGPIPE` exit `141` from masking early matches), and add a top-of-header `float` injection self-test on `rt/include/veriobjc_runtime.h`.
+  - Replace the `&base_snap` vs `&base_snap` self-diff in `TestLowLatencyPipeline.cpp` with a live `--effects-report` survivor comparison against a committed baseline + an injected-regression failure test.
+  - Deduplicate the double bare-metal gate execution in `.github/workflows/ci.yml`, sync the `plan.md` Progress Dashboard (including unticking skipped `7e.6` `[ ]` and closing `Task 5.4`'s bold `**`), confirm `"extra_plugin_args": ["--smt-verify"]` in `checks.json`, and pin `SEMA | AST | CFG | SMT` stage vocabulary across spec/guide docs.
+- [ ] **Task 7f.2: Freestanding `memcpy` / `memset` / `memmove` / `memcmp` in `libveriobjc_rt.a` & ABI `v2` Bump**
+  - Implement `memcpy`, `memset`, `memmove` (`memcpy` undefined on overlap, `memmove` overlap-safe), and `memcmp` in a dedicated `-fno-builtin` `rt/src/veriobjc_mem.c` translation unit inside `libveriobjc_rt.a` (leaving builtins enabled elsewhere).
+  - Exercise Task `7d.4`'s symbol-freeze protocol live: update `rt/abi/libveriobjc_rt_v1.symbols`, bump `veriobjc_rt_abi_version` (`1` → `2`), tighten `check_bare_metal_freestanding.sh` undefined-symbol rules, and append a numbered correction addendum to [`docs/phase-7a-review-audit.md`](./docs/phase-7a-review-audit.md).
+  - Refactor `pipeline_batch_drain.m` and `pipeline_checkpoint_replay.m` onto the *"one program, two shim sets"* boundary (steady path never imports `host/`; explicit build macro at the single shim boundary; both hosted and freestanding branches compiled in CI with negative self-test on unguarded hosted `#include`; identical journal bytes asserted mechanically; link-level bare-metal ELF evidence stated honestly).
+- [ ] **Task 7f.3: Single Canonical Annotation Spelling (Gates the `7c.1` Execution Guide)**
+  - Inventory all annotations and spellings; grade annotation surface spellings `Experimental` in a dedicated dialect-surface section of `docs/spec/stability.json`.
+  - Run the Clang 23 `[[veriobjc::cold]]` C23 attribute spike across all 6 AST targets (function, method, `@interface`, ivar, function-pointer typedef, statement), stock-Clang `-Werror` ban-corpus compatibility, typo detection (`[[veriobjc::nolatancy]]`), and multi-attribute ergonomics.
+  - Record the maintainer decision (including `@`-notation doc policy and `objc_sealed`/`objc_final` namespace), sweep code/docs/diagnostics/frictions (`LG-009`), and add a `checks.json` compliance gate rejecting non-canonical spellings outside runtime headers.
+- [ ] **Task 7f.4: Object-Style Slice of the Flagship ([`object-style-examples-plan.md`](./object-style-examples-plan.md))**
+  - Step 0: Verify and enforce effect checks + override restatement across `@sealed` Objective-C message sends (`ObjCMessageExpr` / `ObjCMethodDecl`).
+  - Steps 1–2: Implement `@sealed` `Pollable` hierarchy and `@final` `OrderBook` (owning the single capacity rule, returning `vresult` on `add`, checking journal append status, and passing the 9-concurrent-order live-vs-replay test) in `feed_book_pipeline_oo.h`.
+  - Steps 3–4: Compare object vs. callback pipelines (`--effects-report`, `llvm-objdump -d`, `nm`, bare-metal link, line/`void *` counts) and record the house idiom decision & `docs/stability.md` entry criterion.
+- [ ] **Task 7f.5: Close the Indirect-Call Soundness Hole (Fail-Closed Effects & Escape + `Stable` Tier Reconciliation)**
+  - Reject calls through unannotated function pointers inside `@nolatency`/`@pure` and reject passing scope-rooted references into indirect calls (with positive/negative test pairs); annotate `hft_vclock_read_cb_`; reconcile `Stable` tier eligibility for callback-bearing headers until `LG-002`/`LG-003` close.
+- [ ] **Brought-Forward Phase 9 Gates: Tasks `9.1.1` (Valid-Mutant Gate) & `9.1.2` (Metamorphic Reordering Gate)**
+  - Run in CI ahead of `7f.6` to prove order-invariance mechanically.
+- [ ] **Task 7f.6: Unrun Probe Shapes & `--opaque-report` Debt Gate**
+  - Add negative + valid-twin tests and fix plugin defects for: (1) mutually recursive helper summary SCC caching order-dependence, (2) array-element (`arr[i]`) move aliasing, (3) `veriobjc_sealed_alloc` literal/wrong-class `sizeof` and tag checks, (4) indirect-call escape, (5) `LG-005` CFG guard-clause dominance on `vresult`, and (6) `--opaque-report` zero-unanalyzed-construct gate on steady paths.
+- [ ] **Task 7f.7: Benchmark Harness Hardening (No Re-Record Here)**
+  - Multi-threaded contended `false_sharing_bench`, ≥1,000 / ≥10,000 sample requirements for p99/p99.9, measurement-derived budgets, deterministic `llvm-objdump -d` hot-loop instruction-count CI gate, hardware provenance headers, committed `lowlatency_7b_hft_pipeline_8step_v1` reproducer, and injected-regression self-tests.
+- [ ] **Task 7f.8: Thicker Byte-Parsing Reference Application**
+  - Byte-buffer wire framing (length, type, endianness, bounds + truncated/oversized/unknown negatives), ≥1,000-message seeded deterministic feed (unknown cancels, duplicate IDs, full-book bursts, 9+ live orders), regenerated bit-exact goldens, and `Stable` promotion re-audit.
+- [ ] **Task 7f.9: Final `v1` Re-Baseline & Remaining Pre-Phase-8 Gates (`9.1.3` Totality Fuzzing, `9.3.3` TSAN)**
+  - Single authoritative `v1` re-record under `7f.7` rules on `7f.8` app feeding `Task 7b.5` (`v2`), plus `9.1.3` plugin totality fuzzing and `9.3.3` ThreadSanitizer CI runs before Phase 8 (`8.0.1`).
 
 ---
 
@@ -417,7 +450,7 @@ Each example validates one belief veriObjC makes about the world, carries a one-
 
 ### Block 8.0 — Reconciliation of Existing Bounds Machinery (amendment; runs first)
 
-*Entry gate (Part B #3 & #4):* Requires **Task 7d.1** (`docs/spec/dialect-v0/` descriptor registry) + **Task 7d.3** (`check_diag_registry.sh`) to be live first so every Phase 8 diagnostic is born registered; the Phase 8 execution guide is written from the `7d.1` registry + `8.0.1` reconciliation inventory.
+*Entry gate (Part B #3 & #4 + Block 7f):* Requires **Task 7d.1** (`docs/spec/dialect-v0/` descriptor registry) + **Task 7d.3** (`check_diag_registry.sh`) live, **and** Block 7f soundness tasks **`7f.5` & `7f.6`** closed (with closing tests for `LG-002`/`LG-003`) before Phase 8 starts at `8.0.1`; the Phase 8 execution guide is written from the `7d.1` registry + `8.0.1` reconciliation inventory.
 
 - [ ] **Task 8.0.1: Demote or Deduplicate Existing Bounds/Index Checks onto Refinements**
   - Inventory each special-purpose mechanism as either a refinement-obligation instance or a knowingly kept separate check (rationale filed in the 7d.1 descriptor registry): 7c.3 `// lmax: N` loop bounds (special case: constant range refinements), 7a.4 runloop step-bounds contracts, 7e.1 blocklist index obligations (`i < MaxBlocks * BlockSize`), Task 2.6.1 context caps.
