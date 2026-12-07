@@ -325,6 +325,8 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="Z3_SAT_COUNTEREXAMPLE"
     elif [[ "$base_name" == test_banned_unknown_veriobjc_annotate* ]]; then
         EXPECTED_MSG="VeriObjC Violation: Unknown VeriObjC annotation"
+    elif [[ "$base_name" == test_banned_noncanonical_annotation_spelling* ]]; then
+        EXPECTED_MSG="VeriObjC Violation: Non-canonical VeriObjC annotation spelling"
     elif [[ "$base_name" == test_banned_host_io_in_default_fn* ]]; then
         EXPECTED_MSG="@cold function 'veriobjc_host_load_file_staged' cannot be called from non-@cold function"
     elif [[ "$base_name" == test_banned_escape_via_pointee_field* ]]; then
@@ -404,9 +406,18 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
             done
         fi
         if [[ "$base_name" == test_banned_unknown_veriobjc_annotate* ]]; then
-            for req_tok in "veriobjc_cold" "legacy_init_loader" "objc_purr" "veriobjc_pure"; do
+            for req_tok in "veriObjC(cold)" "legacy_init_loader" "objc_purr" "veriObjC(pure)"; do
                 if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
                     echo "[FAIL] Missing canonical suggestion/identifier token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_noncanonical_annotation_spelling* ]]; then
+            for req_tok in "RawSealedClass" "veriObjC(sealed)" "raw_annotate_hot_fn" "veriObjC(nolatency)" "direct_private_plumbing_fn" "_VERIOBJC_ATTR_pure" "veriObjC(pure)" "local_alias_cold_fn" "veriObjC(cold)" "raw_type_attr_cb_t" "priv_type_attr_cb_t" "veriObjC(fn_effect("; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing non-canonical spelling rejection token '$req_tok' in $base_name!"
                     echo "$OUTPUT"
                     exit 1
                 fi

@@ -114,6 +114,9 @@ for corpus_file in "$REPO_ROOT"/examples/banned/valid_objc_*.m; do
         valid_objc_unknown_veriobjc_annotate.m)
             EXPECTED_DIAG="Unknown VeriObjC annotation"
             ;;
+        valid_objc_noncanonical_annotation_spelling.m)
+            EXPECTED_DIAG="Non-canonical VeriObjC annotation spelling"
+            ;;
         valid_objc_host_io_outside_cold.m)
             EXPECTED_DIAG="@cold function 'veriobjc_host_load_file_staged' cannot be called from non-@cold function"
             ;;
