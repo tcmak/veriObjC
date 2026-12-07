@@ -5,7 +5,7 @@
 #include "veriobjc_runtime.h"
 #include <synth_c99_frame.h>
 
-__attribute__((annotate("objc_nolatency")))
+veriObjC(nolatency)
 uint32_t valid_objc_call_isystem_extern_in_nolatency(const uint8_t *buf, size_t len) {
     return synth_c99_external_audit_crc(buf, len);
 }

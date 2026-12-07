@@ -10,7 +10,7 @@
 
 extern long read(int fd, void *buf, size_t count);
 
-__attribute__((annotate("objc_nolatency")))
+veriObjC(nolatency)
 uint32_t valid_objc_runloop_bad_blocking_pollable(void *ctx, vticks now, uint32_t budget) {
     (void)ctx;
     (void)now;

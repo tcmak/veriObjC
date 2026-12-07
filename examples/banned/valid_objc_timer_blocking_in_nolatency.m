@@ -12,7 +12,7 @@
 
 extern int usleep(unsigned int usec);
 
-__attribute__((annotate("objc_nolatency")))
+veriObjC(nolatency)
 void valid_objc_timer_bad_blocking_wait(vdeadline dl) {
     (void)dl;
     usleep(1000u);

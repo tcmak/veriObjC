@@ -355,11 +355,108 @@ static inline int32_t __veriobjc_return_err_from(int32_t err_code, const char *t
     return __veriobjc_return_err_from((err_code), #target_frame)
 
 // ---------------------------------------------------------------------------
-// Fueled Compile-Time Evaluation (vconstexpr)
+// Canonical Unified VeriObjC Annotation Surface (`veriObjC(...)` — Task 7f.3)
+//
+// Rules:
+//   1. All user-facing annotations use `veriObjC(...)`, e.g.:
+//        veriObjC(cold, effect_io, effect_blocking)
+//        veriObjC(sealed, final)
+//        veriObjC(export, pure, pre("x >= 0"), post("result >= 0"))
+//        typedef void (*cb_t)(void) veriObjC(fn_effect(nolatency));
+//   2. On Objective-C methods (`@interface` and `@implementation`), place
+//      `veriObjC(...)` in TRAILING position (`- (int)foo veriObjC(nolatency);`);
+//      prefix placement before `-`/`+` fails loud at compile time.
+//   3. All `_VERIOBJC_*` macros below are strictly private runtime plumbing;
+//      referencing `_VERIOBJC_*` or raw `__attribute__((objc_*))` /
+//      `annotate("objc_*")` outside this header is rejected (`VOBJC-META-013`).
+// ---------------------------------------------------------------------------
+
+#define _VERIOBJC_ATTR_cold                 __attribute__((annotate("objc_cold")))
+#define _VERIOBJC_ATTR_nolatency            __attribute__((annotate("objc_nolatency")))
+#define _VERIOBJC_ATTR_pure                 __attribute__((annotate("objc_pure")))
+#define _VERIOBJC_ATTR_export               __attribute__((annotate("objc_export")))
+#define _VERIOBJC_ATTR_effect_alloc         __attribute__((annotate("objc_effect_alloc")))
+#define _VERIOBJC_ATTR_effect_io            __attribute__((annotate("objc_effect_io")))
+#define _VERIOBJC_ATTR_effect_blocking      __attribute__((annotate("objc_effect_blocking")))
+#define _VERIOBJC_ATTR_effect_fence         __attribute__((annotate("objc_effect_fence")))
+#define _VERIOBJC_ATTR_effect_shared_retain __attribute__((annotate("objc_effect_shared_retain")))
+#define _VERIOBJC_ATTR_sealed               __attribute__((annotate("objc_sealed")))
+#define _VERIOBJC_ATTR_final                __attribute__((annotate("objc_final")))
+#define _VERIOBJC_ATTR_consumed             __attribute__((annotate("objc_consumed")))
+#define _VERIOBJC_ATTR_flat                 __attribute__((annotate("objc_flat")))
+#define _VERIOBJC_ATTR_partitioned          __attribute__((annotate("objc_partitioned"), aligned(64)))
+#define _VERIOBJC_ATTR_soa                  __attribute__((annotate("objc_soa"), annotate("objc_flat"), aligned(64)))
+#define _VERIOBJC_ATTR_vvariant             __attribute__((annotate("objc_vvariant"), annotate("objc_flat")))
+#define _VERIOBJC_ATTR_inplace_only         __attribute__((annotate("objc_inplace_only"), annotate("objc_flat")))
+#define _VERIOBJC_ATTR_specialize           __attribute__((annotate("objc_specialize")))
+#define _VERIOBJC_ATTR_hw_kernel            __attribute__((annotate("objc_hw_kernel")))
+#define _VERIOBJC_ATTR_vconstexpr           __attribute__((annotate("objc_vconstexpr")))
+#define _VERIOBJC_ATTR_vtrait               __attribute__((annotate("objc_vconstexpr"), annotate("objc_vtrait")))
+#define _VERIOBJC_ATTR_packed               __attribute__((packed))
+#define _VERIOBJC_ATTR_aligned(n)           __attribute__((aligned(n)))
+#define _VERIOBJC_ATTR_pre(cond_str)        __attribute__((annotate("objc_pre:" cond_str)))
+#define _VERIOBJC_ATTR_post(cond_str)       __attribute__((annotate("objc_post:" cond_str)))
+
+#define _VERIOBJC_TY_cold                   [[clang::annotate_type("objc_cold")]]
+#define _VERIOBJC_TY_nolatency              [[clang::annotate_type("objc_nolatency")]]
+#define _VERIOBJC_TY_pure                   [[clang::annotate_type("objc_pure")]]
+#define _VERIOBJC_TY_effect_alloc           [[clang::annotate_type("objc_effect_alloc")]]
+#define _VERIOBJC_TY_effect_io              [[clang::annotate_type("objc_effect_io")]]
+#define _VERIOBJC_TY_effect_blocking        [[clang::annotate_type("objc_effect_blocking")]]
+#define _VERIOBJC_TY_effect_fence           [[clang::annotate_type("objc_effect_fence")]]
+#define _VERIOBJC_TY_effect_shared_retain   [[clang::annotate_type("objc_effect_shared_retain")]]
+
+#define _VERIOBJC_TY_ONE(tok) _VERIOBJC_TY_ONE_I(tok)
+#define _VERIOBJC_TY_ONE_I(tok) _VERIOBJC_TY_ ## tok
+#define _VERIOBJC_TY_MAP_1(a)                      _VERIOBJC_TY_ONE(a)
+#define _VERIOBJC_TY_MAP_2(a, b)                   _VERIOBJC_TY_ONE(a) _VERIOBJC_TY_ONE(b)
+#define _VERIOBJC_TY_MAP_3(a, b, c)                _VERIOBJC_TY_ONE(a) _VERIOBJC_TY_ONE(b) _VERIOBJC_TY_ONE(c)
+#define _VERIOBJC_TY_MAP_4(a, b, c, d)             _VERIOBJC_TY_ONE(a) _VERIOBJC_TY_ONE(b) _VERIOBJC_TY_ONE(c) _VERIOBJC_TY_ONE(d)
+#define _VERIOBJC_TY_MAP_5(a, b, c, d, e)          _VERIOBJC_TY_ONE(a) _VERIOBJC_TY_ONE(b) _VERIOBJC_TY_ONE(c) _VERIOBJC_TY_ONE(d) _VERIOBJC_TY_ONE(e)
+#define _VERIOBJC_TY_MAP_6(a, b, c, d, e, f)       _VERIOBJC_TY_ONE(a) _VERIOBJC_TY_ONE(b) _VERIOBJC_TY_ONE(c) _VERIOBJC_TY_ONE(d) _VERIOBJC_TY_ONE(e) _VERIOBJC_TY_ONE(f)
+#define _VERIOBJC_TY_MAP_7(a, b, c, d, e, f, g)    _VERIOBJC_TY_ONE(a) _VERIOBJC_TY_ONE(b) _VERIOBJC_TY_ONE(c) _VERIOBJC_TY_ONE(d) _VERIOBJC_TY_ONE(e) _VERIOBJC_TY_ONE(f) _VERIOBJC_TY_ONE(g)
+#define _VERIOBJC_TY_MAP_8(a, b, c, d, e, f, g, h) _VERIOBJC_TY_ONE(a) _VERIOBJC_TY_ONE(b) _VERIOBJC_TY_ONE(c) _VERIOBJC_TY_ONE(d) _VERIOBJC_TY_ONE(e) _VERIOBJC_TY_ONE(f) _VERIOBJC_TY_ONE(g) _VERIOBJC_TY_ONE(h)
+#define _VERIOBJC_TY_GET_N(_1, _2, _3, _4, _5, _6, _7, _8, NAME, ...) NAME
+
+#define _VERIOBJC_ATTR_fn_effect(...) \
+    _VERIOBJC_TY_GET_N(__VA_ARGS__, \
+        _VERIOBJC_TY_MAP_8, _VERIOBJC_TY_MAP_7, _VERIOBJC_TY_MAP_6, _VERIOBJC_TY_MAP_5, \
+        _VERIOBJC_TY_MAP_4, _VERIOBJC_TY_MAP_3, _VERIOBJC_TY_MAP_2, _VERIOBJC_TY_MAP_1)(__VA_ARGS__)
+
+#define _VERIOBJC_ONE(tok) _VERIOBJC_ONE_I(tok)
+#define _VERIOBJC_ONE_I(tok) _VERIOBJC_ATTR_ ## tok
+
+#define _VERIOBJC_MAP_1(a)                                              _VERIOBJC_ONE(a)
+#define _VERIOBJC_MAP_2(a, b)                                           _VERIOBJC_ONE(a) _VERIOBJC_ONE(b)
+#define _VERIOBJC_MAP_3(a, b, c)                                        _VERIOBJC_ONE(a) _VERIOBJC_ONE(b) _VERIOBJC_ONE(c)
+#define _VERIOBJC_MAP_4(a, b, c, d)                                     _VERIOBJC_ONE(a) _VERIOBJC_ONE(b) _VERIOBJC_ONE(c) _VERIOBJC_ONE(d)
+#define _VERIOBJC_MAP_5(a, b, c, d, e)                                  _VERIOBJC_ONE(a) _VERIOBJC_ONE(b) _VERIOBJC_ONE(c) _VERIOBJC_ONE(d) _VERIOBJC_ONE(e)
+#define _VERIOBJC_MAP_6(a, b, c, d, e, f)                               _VERIOBJC_ONE(a) _VERIOBJC_ONE(b) _VERIOBJC_ONE(c) _VERIOBJC_ONE(d) _VERIOBJC_ONE(e) _VERIOBJC_ONE(f)
+#define _VERIOBJC_MAP_7(a, b, c, d, e, f, g)                            _VERIOBJC_ONE(a) _VERIOBJC_ONE(b) _VERIOBJC_ONE(c) _VERIOBJC_ONE(d) _VERIOBJC_ONE(e) _VERIOBJC_ONE(f) _VERIOBJC_ONE(g)
+#define _VERIOBJC_MAP_8(a, b, c, d, e, f, g, h)                         _VERIOBJC_ONE(a) _VERIOBJC_ONE(b) _VERIOBJC_ONE(c) _VERIOBJC_ONE(d) _VERIOBJC_ONE(e) _VERIOBJC_ONE(f) _VERIOBJC_ONE(g) _VERIOBJC_ONE(h)
+#define _VERIOBJC_MAP_9(a, b, c, d, e, f, g, h, i)                      _VERIOBJC_MAP_8(a, b, c, d, e, f, g, h) _VERIOBJC_ONE(i)
+#define _VERIOBJC_MAP_10(a, b, c, d, e, f, g, h, i, j)                  _VERIOBJC_MAP_9(a, b, c, d, e, f, g, h, i) _VERIOBJC_ONE(j)
+#define _VERIOBJC_MAP_11(a, b, c, d, e, f, g, h, i, j, k)               _VERIOBJC_MAP_10(a, b, c, d, e, f, g, h, i, j) _VERIOBJC_ONE(k)
+#define _VERIOBJC_MAP_12(a, b, c, d, e, f, g, h, i, j, k, l)            _VERIOBJC_MAP_11(a, b, c, d, e, f, g, h, i, j, k) _VERIOBJC_ONE(l)
+#define _VERIOBJC_MAP_13(a, b, c, d, e, f, g, h, i, j, k, l, m)         _VERIOBJC_MAP_12(a, b, c, d, e, f, g, h, i, j, k, l) _VERIOBJC_ONE(m)
+#define _VERIOBJC_MAP_14(a, b, c, d, e, f, g, h, i, j, k, l, m, n)      _VERIOBJC_MAP_13(a, b, c, d, e, f, g, h, i, j, k, l, m) _VERIOBJC_ONE(n)
+#define _VERIOBJC_MAP_15(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o)   _VERIOBJC_MAP_14(a, b, c, d, e, f, g, h, i, j, k, l, m, n) _VERIOBJC_ONE(o)
+#define _VERIOBJC_MAP_16(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p) _VERIOBJC_MAP_15(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o) _VERIOBJC_ONE(p)
+
+#define _VERIOBJC_GET_N(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, NAME, ...) NAME
+#define veriObjC(...) \
+    _VERIOBJC_GET_N(__VA_ARGS__, \
+        _VERIOBJC_MAP_16, _VERIOBJC_MAP_15, _VERIOBJC_MAP_14, _VERIOBJC_MAP_13, \
+        _VERIOBJC_MAP_12, _VERIOBJC_MAP_11, _VERIOBJC_MAP_10, _VERIOBJC_MAP_9, \
+        _VERIOBJC_MAP_8,  _VERIOBJC_MAP_7,  _VERIOBJC_MAP_6,  _VERIOBJC_MAP_5, \
+        _VERIOBJC_MAP_4,  _VERIOBJC_MAP_3,  _VERIOBJC_MAP_2,  _VERIOBJC_MAP_1)(__VA_ARGS__)
+
+// ---------------------------------------------------------------------------
+// Fueled Compile-Time Evaluation (vconstexpr — declaration keyword)
 // ---------------------------------------------------------------------------
 
 #ifndef vconstexpr
-#define vconstexpr __attribute__((objc_vconstexpr)) static inline
+#define vconstexpr veriObjC(vconstexpr) static inline
 #endif
 
 // ---------------------------------------------------------------------------
@@ -403,21 +500,7 @@ typedef struct __veriobjc_inferred_auto {
     int64_t __opaque;
 } vauto;
 
-#define veriobjc_export               __attribute__((objc_export))
-#define veriobjc_nolatency            __attribute__((objc_nolatency))
-#define veriobjc_pure                 __attribute__((objc_pure))
-#define veriobjc_cold                 __attribute__((objc_cold))
-#define veriobjc_effect_alloc         __attribute__((objc_effect_alloc))
-#define veriobjc_effect_io            __attribute__((objc_effect_io))
-#define veriobjc_effect_blocking      __attribute__((objc_effect_blocking))
-#define veriobjc_effect_fence         __attribute__((objc_effect_fence))
-#define veriobjc_effect_shared_retain __attribute__((objc_effect_shared_retain))
-#define veriobjc_pre(cond_str)        __attribute__((annotate("objc_pre:" cond_str)))
-#define veriobjc_post(cond_str)       __attribute__((annotate("objc_post:" cond_str)))
-#define veriobjc_packed               __attribute__((packed))
-#define veriobjc_aligned(n)           __attribute__((aligned(n)))
 #define vstatic_assert(cond, msg)     _Static_assert(cond, msg)
-#define veriobjc_specialize           __attribute__((objc_specialize))
 #define vauto_borrow(var, expr) auto var = &(expr)
 #define vstrong_def(Name, UnderlyingType) \
     typedef struct { UnderlyingType raw; } Name
@@ -494,11 +577,11 @@ static inline bool vns_ge(vns a, vns b) {
 // Fixed Task DAGs (vasync), and Built-in-Place Construction (Section 2.8)
 // ---------------------------------------------------------------------------
 
-#define veriobjc_soa          __attribute__((objc_soa, objc_flat, aligned(64)))
-#define veriobjc_vvariant     __attribute__((objc_vvariant, objc_flat))
-#define veriobjc_inplace_only __attribute__((objc_inplace_only, objc_flat))
+#define veriobjc_soa          veriObjC(soa)
+#define veriobjc_vvariant     veriObjC(vvariant)
+#define veriobjc_inplace_only veriObjC(inplace_only)
 #define vmatch(variant_expr)  switch ((variant_expr).tag)
-#define vtrait                __attribute__((objc_vconstexpr, objc_vtrait)) static inline
+#define vtrait                veriObjC(vtrait) static inline
 
 #define vsoa_def3(SoAName, Capacity, T1, F1, T2, F2, T3, F3) \
     struct veriobjc_soa SoAName { \
@@ -598,13 +681,11 @@ static inline bool veriobjc_vasync_is_ready(const struct veriobjc_vasync_frame *
 // Hardware Stream Elaboration Substrate (veriStream: Bits<W>, Stream<T, N>)
 // ---------------------------------------------------------------------------
 
-#define veriobjc_hw_kernel __attribute__((objc_hw_kernel))
-
 #define vstream_def(Name, ElemType, WidthN) \
-    __attribute__((annotate("objc_flat"))) \
+    veriObjC(flat) \
     typedef struct { ElemType lanes[WidthN]; } Name
 
-__attribute__((annotate("objc_vconstexpr"))) static inline uint32_t veriobjc_clog2(uint32_t n) {
+vconstexpr uint32_t veriobjc_clog2(uint32_t n) {
     uint32_t stages = 0u;
     uint32_t p = 1u;
     while (p < n) {

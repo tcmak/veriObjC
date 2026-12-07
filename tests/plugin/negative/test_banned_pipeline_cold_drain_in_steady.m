@@ -5,13 +5,13 @@
 #include "veriobjc_runtime.h"
 #include <vstd/batch.h>
 
-struct __attribute__((annotate("objc_flat"))) pipe_audit_req {
+struct veriObjC(flat) pipe_audit_req {
     uint64_t order_id;
     uint32_t lots;
     uint32_t pad;
 };
 
-struct __attribute__((annotate("objc_flat"))) pipe_audit_ack {
+struct veriObjC(flat) pipe_audit_ack {
     uint64_t order_id;
     uint32_t status;
     uint32_t pad;
@@ -26,12 +26,12 @@ static bool noop_audit_handler(const void *req, void *resp, void *ctx) {
     return true;
 }
 
-veriobjc_cold veriobjc_effect_io veriobjc_effect_blocking
+veriObjC(cold, effect_io, effect_blocking)
 static vbatch_status_t pipeline_cold_audit_drain(PipeAuditBatch4 *ex, uint32_t *out_n) {
     return vbatch_cold_drain_batch(ex, 4u, noop_audit_handler, NULL, NULL, NULL, out_n);
 }
 
-veriobjc_nolatency
+veriObjC(nolatency)
 vbatch_status_t illegal_pipeline_step_drains_cold_batch(PipeAuditBatch4 *ex, uint32_t *out_n) {
     return pipeline_cold_audit_drain(ex, out_n);
 }

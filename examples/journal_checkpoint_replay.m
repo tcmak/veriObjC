@@ -6,12 +6,12 @@
 #include <vstd/channel.h>
 #include <vstd/journal.h>
 
-struct __attribute__((annotate("objc_flat"))) ckpt_order_evt {
+struct veriObjC(flat) ckpt_order_evt {
     uint32_t instrument;
     int32_t  delta_lots;
 };
 
-struct __attribute__((annotate("objc_flat"))) ckpt_book_snap {
+struct veriObjC(flat) ckpt_book_snap {
     uint64_t tick_raw;
     int64_t  position_lots;
 };
@@ -19,7 +19,7 @@ struct __attribute__((annotate("objc_flat"))) ckpt_book_snap {
 vspsc_channel_def(CkptEvtChan, struct ckpt_order_evt, 8);
 vjournal_def(CkptDemoJournal, 8);
 
-veriobjc_nolatency
+veriObjC(nolatency)
 vjournal_status_t run_journal_checkpoint_demo(void) {
     CkptEvtChan chan;
     CkptDemoJournal jnl;

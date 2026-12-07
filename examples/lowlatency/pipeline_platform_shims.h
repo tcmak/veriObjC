@@ -58,7 +58,7 @@ struct hft_shim_wait_ctx {
     uint64_t wait_calls;
 };
 
-__attribute__((annotate("objc_cold"), annotate("objc_effect_io"), annotate("objc_effect_blocking")))
+veriObjC(cold, effect_io, effect_blocking)
 static inline void hft_shim_cold_yield_or_wait(void *raw_ctx) {
     if (!raw_ctx) {
         return;
@@ -99,7 +99,7 @@ static inline enum hft_shim_replay_status hft_shim_verify_state_bytes_bm_(
     return HFT_SHIM_REPLAY_OK;
 }
 
-__attribute__((annotate("objc_cold"), annotate("objc_effect_io")))
+veriObjC(cold, effect_io)
 static inline enum hft_shim_replay_status hft_shim_verify_full_replay(
     const void *journal_buf,
     size_t journal_len,
@@ -143,7 +143,7 @@ static inline enum hft_shim_replay_status hft_shim_verify_full_replay(
     return sum->status;
 }
 
-__attribute__((annotate("objc_cold"), annotate("objc_effect_io")))
+veriObjC(cold, effect_io)
 static inline enum hft_shim_replay_status hft_shim_verify_checkpoint_replay(
     const void *journal_buf,
     size_t journal_len,
@@ -242,12 +242,12 @@ static inline enum hft_shim_replay_status hft_shim_verify_checkpoint_replay(
 typedef struct rt_batch_os_wait_config hft_shim_wait_ctx;
 #define hft_shim_wait_ctx rt_batch_os_wait_config
 
-__attribute__((annotate("objc_cold"), annotate("objc_effect_io"), annotate("objc_effect_blocking")))
+veriObjC(cold, effect_io, effect_blocking)
 static inline void hft_shim_cold_yield_or_wait(void *raw_ctx) {
     rt_batch_os_yield_or_sleep_cold(raw_ctx);
 }
 
-__attribute__((annotate("objc_cold"), annotate("objc_effect_io")))
+veriObjC(cold, effect_io)
 static inline enum hft_shim_replay_status hft_shim_verify_full_replay(
     const void *journal_buf,
     size_t journal_len,
@@ -274,7 +274,7 @@ static inline enum hft_shim_replay_status hft_shim_verify_full_replay(
     return (enum hft_shim_replay_status)rc;
 }
 
-__attribute__((annotate("objc_cold"), annotate("objc_effect_io")))
+veriObjC(cold, effect_io)
 static inline enum hft_shim_replay_status hft_shim_verify_checkpoint_replay(
     const void *journal_buf,
     size_t journal_len,

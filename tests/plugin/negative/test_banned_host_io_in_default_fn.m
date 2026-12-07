@@ -14,7 +14,7 @@ int32_t illegal_call_host_loader_in_default_fn(const char *path) {
 }
 
 // 2. Explicit @nolatency function attempting to call @cold veriobjc_host_load_file_staged
-veriobjc_nolatency
+veriObjC(nolatency)
 int32_t illegal_call_host_loader_in_nolatency_fn(const char *path) {
     struct veriobjc_host_io_result r =
         veriobjc_host_load_file_staged(path, g_staging, sizeof(g_staging));
@@ -22,7 +22,7 @@ int32_t illegal_call_host_loader_in_nolatency_fn(const char *path) {
 }
 
 // 3. Passing veriobjc_stack_alloc pointer across opaque libc fread FFI boundary
-veriobjc_cold
+veriObjC(cold)
 size_t illegal_fread_into_stack_alloc(struct veriobjc_stack *s, FILE *fp) {
     uint8_t *scratch = (uint8_t *)veriobjc_stack_alloc(s, 32u);
     return fread(scratch, 1u, 32u, fp);

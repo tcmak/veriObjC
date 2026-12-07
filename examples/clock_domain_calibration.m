@@ -37,7 +37,7 @@ static vticks example_tick_reader(void *ctx) {
 
 static struct sys0_clock_cal g_cal;
 
-veriobjc_cold
+veriObjC(cold)
 static void boot_calibrate(void) {
     // Pin the calibration at "boot time" with a known 3 GHz frequency
     vticks epoch = { .raw = g_virtual_tick };
@@ -46,7 +46,7 @@ static void boot_calibrate(void) {
 
 // --- Steady-state measurement (uses calibrated record, never touches the OS) ---
 
-__attribute__((objc_root_class, objc_sealed))
+__attribute__((objc_root_class)) veriObjC(sealed)
 @interface LatencyProbe
 - (vns)measureDelta:(vticks)start end:(vticks)end;
 - (vticks)nsToTicks:(vns)ns_val;

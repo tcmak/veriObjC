@@ -24,7 +24,7 @@ static vticks example_poll_tick(void *ctx) {
 }
 
 // @nolatency: timer wheel advance + schedule are pure integer bit-shift/mask ops
-veriobjc_nolatency
+veriObjC(nolatency)
 static vtimer_status_t steady_timer_step(AppWheel *wheel, vticks now, uint32_t *out_fired) {
     uint32_t expired[8];
     uint32_t count = 0u;
@@ -40,7 +40,7 @@ static vtimer_status_t steady_timer_step(AppWheel *wheel, vticks now, uint32_t *
 }
 
 // @nolatency: bounded spin wait (zero OS calls, deterministic poll budget)
-veriobjc_nolatency
+veriObjC(nolatency)
 static vtimer_status_t steady_bounded_wait(vdeadline dl) {
     uint64_t counter = 1000ULL;
     return vtimer_spin_until(dl, 100u, example_poll_tick, &counter);

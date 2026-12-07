@@ -9,8 +9,7 @@ __attribute__((objc_root_class))
 @end
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface UnconstrainedVault<__covariant T : UnsealedQuote *> {
 @public
     int32_t count;

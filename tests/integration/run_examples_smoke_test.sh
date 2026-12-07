@@ -188,6 +188,22 @@ for proven_fn in "clamp_limit_price" "round_up_dma_frame_64"; do
 done
 echo "[PASS] vcontracts_bounds_proof.m verified UNSAT_PROVEN by real Z3."
 
+echo "[RUN] Z3 SMT Contract Proof Example: canonical_veriobjc_annotations.m"
+Z3_CANON_OUT=$(clang-23 -std=gnu23 -O2 -Werror -fblocks \
+                        -Xclang -load -Xclang "$PLUGIN_PATH" \
+                        -Xclang -add-plugin -Xclang veriobjc-check \
+                        -Xclang -plugin-arg-veriobjc-check -Xclang --smt-verify \
+                        -Xclang -plugin-arg-veriobjc-check -Xclang --smt-report \
+                        -I"$REPO_ROOT/rt/include" \
+                        -I"$REPO_ROOT/vstd/include" \
+                        -fsyntax-only "$REPO_ROOT/examples/canonical_veriobjc_annotations.m" 2>&1)
+if ! echo "$Z3_CANON_OUT" | grep -q "Function: canonical_apply_venue_spread | .*Solver: Z3 version .* | Status: UNSAT_PROVEN"; then
+    echo "[FAIL] Expected Z3 to prove canonical_apply_venue_spread UNSAT_PROVEN in canonical_veriobjc_annotations.m!"
+    echo "$Z3_CANON_OUT"
+    exit 1
+fi
+echo "[PASS] canonical_veriobjc_annotations.m verified UNSAT_PROVEN by real Z3."
+
 # 5. Task 7f.1 Live Survivor Baseline Diff & Injected-Survivor Self-Test on examples/lowlatency/pipeline.m
 echo "[RUN] Live Survivor Baseline Diff: examples/lowlatency/pipeline.m"
 SURV_BASELINE="$REPO_ROOT/fixtures/survivor_7b_pipeline_v1.txt"
@@ -219,7 +235,7 @@ fi
 # Negative self-test: inject an extra @io call site into a copy of pipeline.m and verify diff fails
 {
     cat "$REPO_ROOT/examples/lowlatency/pipeline.m"
-    printf '\nveriobjc_effect_io static void __injected_io_probe(void) {}\nveriobjc_cold veriobjc_effect_io void __injected_caller(void) { __injected_io_probe(); }\n'
+    printf '\nveriObjC(effect_io) static void __injected_io_probe(void) {}\nveriObjC(cold, effect_io) void __injected_caller(void) { __injected_io_probe(); }\n'
 } > "$TMP_SURV_BAD_SRC"
 clang-23 -std=gnu23 -O2 -Werror -Wno-objc-root-class -fblocks \
          -Xclang -load -Xclang "$PLUGIN_PATH" \

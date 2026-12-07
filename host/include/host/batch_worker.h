@@ -30,7 +30,7 @@ struct rt_batch_os_wait_config {
     uint64_t wait_calls;
 };
 
-__attribute__((annotate("objc_cold"), annotate("objc_effect_io"), annotate("objc_effect_blocking")))
+veriObjC(cold, effect_io, effect_blocking)
 static inline void rt_batch_os_yield_or_sleep_cold(void *wait_ctx) {
     if (!wait_ctx) {
         return;

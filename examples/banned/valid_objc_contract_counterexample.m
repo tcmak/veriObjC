@@ -4,10 +4,9 @@
 #include "veriobjc_runtime.h"
 #include "vstd/contracts.h"
 
-vcontract_pre("slot_idx >= 0 && slot_idx <= 64")
-vcontract_post("result >= 0 && result < 64")
-__attribute__((annotate("objc_export")))
-__attribute__((annotate("objc_pure")))
+veriObjC(pre("slot_idx >= 0 && slot_idx <= 64"))
+veriObjC(post("result >= 0 && result < 64"))
+veriObjC(export, pure)
 int32_t buggy_ring_slot_clamp(int32_t slot_idx) {
     if (slot_idx < 0) {
         return 0;

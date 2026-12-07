@@ -6,7 +6,7 @@
 #include "feed_book_pipeline.h"
 #include "pipeline_platform_shims.h"
 
-veriobjc_cold veriobjc_effect_io veriobjc_effect_blocking
+veriObjC(cold, effect_io, effect_blocking)
 int run_pipeline_checkpoint_replay_to_journal(uint8_t *out_jnl, size_t jnl_cap, size_t *out_jnl_len) {
     static uint8_t arena_mem[16384] __attribute__((aligned(64)));
     static struct hft_pipeline_ctx pipe;
@@ -134,13 +134,13 @@ int run_pipeline_checkpoint_replay_to_journal(uint8_t *out_jnl, size_t jnl_cap, 
     return 0;
 }
 
-veriobjc_cold veriobjc_effect_io veriobjc_effect_blocking
+veriObjC(cold, effect_io, effect_blocking)
 int run_pipeline_checkpoint_replay_belief(void) {
     return run_pipeline_checkpoint_replay_to_journal(NULL, 0u, NULL);
 }
 
 #ifdef VERIOBJC_EXAMPLE_MAIN
-veriobjc_cold veriobjc_effect_io veriobjc_effect_blocking
+veriObjC(cold, effect_io, effect_blocking)
 int main(void) {
     return run_pipeline_checkpoint_replay_belief();
 }

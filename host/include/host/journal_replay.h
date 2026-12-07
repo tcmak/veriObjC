@@ -236,7 +236,7 @@ static inline enum rt_journal_replay_status rt_journal_replay_and_verify_vobj(
 
 // Task 7e.3: O(events since mark) replay from a validated VOBJ v1 checkpoint snapshot.
 // Quarantined @cold @io so steady @nolatency hot loops never invoke host replay.
-__attribute__((annotate("objc_cold"), annotate("objc_effect_io")))
+veriObjC(cold, effect_io)
 static inline enum rt_journal_replay_status rt_journal_replay_from_checkpoint_vobj(
     const void *journal_buf,
     size_t journal_len,

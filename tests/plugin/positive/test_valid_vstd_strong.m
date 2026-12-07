@@ -4,7 +4,7 @@
 vstrong_def(VenuePrice, int64_t);
 vstrong_def(VenueQty, int32_t);
 
-veriobjc_pure
+veriObjC(pure)
 int64_t compute_notional_ticks(void) {
     auto px = vstrong_make(VenuePrice, 5000);
     auto qty = vstrong_make(VenueQty, 10);

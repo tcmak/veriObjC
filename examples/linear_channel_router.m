@@ -1,6 +1,6 @@
 #include "veriobjc_runtime.h"
 
-__attribute__((objc_flat))
+veriObjC(flat)
 typedef struct {
     uint64_t sequence_num;
     int64_t  limit_price;
@@ -10,8 +10,7 @@ typedef struct {
 } ExecutionReport;
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface ExecutionRouter {
 @public
     uint32_t router_node_id;

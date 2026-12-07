@@ -1,7 +1,7 @@
 // Positive test: valid linear move semantics, non-escaping scoped data-stack refs, and flat channel payloads
 #include "veriobjc_runtime.h"
 
-__attribute__((objc_flat))
+veriObjC(flat)
 typedef struct {
     uint64_t order_id;
     int64_t  price_ticks;
@@ -10,8 +10,7 @@ typedef struct {
 } FlatOrderMsg;
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface OrderGateway {
 @public
     uint32_t gateway_id;

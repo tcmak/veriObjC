@@ -4,15 +4,15 @@
 //   - Foreign printf declared @io @cold and called from @cold main
 #include "veriobjc_runtime.h"
 
-veriobjc_effect_io veriobjc_cold extern int printf(const char *fmt, ...);
+veriObjC(effect_io, cold) extern int printf(const char *fmt, ...);
 
-veriobjc_cold int hello_world_entry(void) {
+veriObjC(cold) int hello_world_entry(void) {
     printf("VeriObjC minimal hosted hello_world\n");
     return 0;
 }
 
 #ifdef VERIOBJC_EXAMPLE_MAIN
-veriobjc_cold int main(void) {
+veriObjC(cold) int main(void) {
     return hello_world_entry();
 }
 #endif

@@ -21,7 +21,7 @@
 
 static uint8_t g_boot_arena_storage[1024];
 
-veriobjc_cold veriobjc_effect_io
+veriObjC(cold, effect_io)
 static void boot_reserve_system_caps(
     vcore_set  *out_cores,
     varena_cap *out_arena,
@@ -39,7 +39,7 @@ static void boot_reserve_system_caps(
     );
 }
 
-veriobjc_nolatency
+veriObjC(nolatency)
 static uint32_t steady_consume_batch(vcore_set cores, varena_cap arena, vmap_cap mapCap) {
     if (!sys0_core_set_is_valid(cores) ||
         !sys0_arena_cap_is_valid(arena) ||
@@ -59,7 +59,7 @@ static uint32_t steady_consume_batch(vcore_set cores, varena_cap arena, vmap_cap
     return *slot;
 }
 
-__attribute__((objc_root_class, objc_sealed, objc_final))
+__attribute__((objc_root_class)) veriObjC(sealed, final)
 @interface SteadyCapConsumer
 - (uint32_t)runBatchWithCores:(vcore_set)cores arena:(varena_cap)arena map:(vmap_cap)mapCap;
 @end
@@ -73,7 +73,7 @@ __attribute__((objc_root_class, objc_sealed, objc_final))
 #ifdef VERIOBJC_EXAMPLE_MAIN
 #include <stdio.h>
 
-veriobjc_cold int main(void) {
+veriObjC(cold) int main(void) {
     vcore_set  cores;
     varena_cap arena;
     vmap_cap   map_cap;

@@ -7,7 +7,7 @@
 
 vresult_def(HeaderParseResult, uint32_t, int32_t);
 
-veriobjc_pure
+veriObjC(pure)
 HeaderParseResult parse_payload_length(uint32_t magic, uint32_t raw_len) {
     if (magic != 0x564F424Au) {
         return vresult_err(HeaderParseResult, -10);
@@ -18,7 +18,7 @@ HeaderParseResult parse_payload_length(uint32_t magic, uint32_t raw_len) {
     return vresult_ok(HeaderParseResult, raw_len);
 }
 
-veriobjc_pure
+veriObjC(pure)
 uint32_t process_validated_frame(uint32_t magic, uint32_t raw_len) {
     HeaderParseResult res = parse_payload_length(magic, raw_len);
     if (res.is_ok) {

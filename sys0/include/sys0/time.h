@@ -123,7 +123,7 @@ static inline vticks sys0_virtual_clock_read(const struct sys0_virtual_clock *vc
 // epoch_ticks:  the tick reading at calibration time.
 //
 // Returns false if frequency_hz == 0 (degenerate/failed calibration).
-__attribute__((annotate("objc_cold")))
+veriObjC(cold)
 static inline bool sys0_clock_cal_init(
     struct sys0_clock_cal *cal,
     uint64_t frequency_hz,
@@ -171,7 +171,7 @@ static inline bool sys0_clock_cal_init(
 // Reads two tick samples from the virtual clock to derive the frequency.
 // For deterministic tests, the virtual clock source returns scripted values.
 // This is a @cold boot-time operation.
-__attribute__((annotate("objc_cold")))
+veriObjC(cold)
 static inline bool sys0_clock_cal_init_from_virtual(
     struct sys0_clock_cal *cal,
     const struct sys0_virtual_clock *vc,

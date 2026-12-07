@@ -4,7 +4,7 @@
 #include "vstd/span.h"
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @interface SpanEscBase {
 @public
     int32_t kind_code;
@@ -16,8 +16,7 @@ __attribute__((objc_sealed))
 - (int32_t)score { return kind_code; }
 @end
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface SpanEscCompact : SpanEscBase {
 @public
     uint16_t flags;
@@ -29,8 +28,7 @@ __attribute__((objc_final))
 - (int32_t)score { return kind_code + (int32_t)flags; }
 @end
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface SpanEscWide : SpanEscBase {
 @public
     int64_t wide_a;

@@ -13,7 +13,7 @@ struct veriobjc_partitioned ValidExplicitFieldsPartitioned {
     valign_cacheline uint64_t worker1_fills;
 };
 
-veriobjc_nolatency
+veriObjC(nolatency)
 uint64_t valid_partitioned_accumulate(struct ValidArrayPartitionedState *st, uint32_t worker_id) {
     uint32_t lane = worker_id & 3u;
     st->workers[lane].value += 1ULL;

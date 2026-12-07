@@ -1,6 +1,6 @@
 // Negative plugin test (Task 6.0.6):
 //   1. Calling an unannotated extern C99 function from an -isystem header inside
-//      a veriobjc_nolatency function still fails closed (defaults to @cold).
+//      a veriObjC(nolatency) function still fails closed (defaults to @cold).
 //   2. Defining a statement-expression computation macro directly in user .m code
 //      (outside -isystem) remains banned.
 #include "veriobjc_runtime.h"
@@ -12,7 +12,7 @@
         (uint16_t)(((uint16_t)_u_p[0]) | (uint16_t)(((uint16_t)_u_p[1]) << 8u)); \
     })
 
-veriobjc_nolatency
+veriObjC(nolatency)
 uint32_t illegal_c99_extern_call_in_nolatency(const uint8_t *buf, size_t len) {
     return synth_c99_external_audit_crc(buf, len);
 }

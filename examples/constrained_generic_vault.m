@@ -1,7 +1,7 @@
 #include "veriobjc_runtime.h"
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @interface MarketInstrument {
 @public
     uint32_t instrument_id;
@@ -16,8 +16,7 @@ __attribute__((objc_sealed))
 }
 @end
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface FuturesContract : MarketInstrument {
 @public
     uint32_t expiry_yyyymm;
@@ -28,8 +27,7 @@ __attribute__((objc_final))
 @end
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface InstrumentVault<T : MarketInstrument *> {
 @public
     uint32_t vault_slot_id;

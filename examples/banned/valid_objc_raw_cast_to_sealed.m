@@ -5,7 +5,7 @@
 #include "rt/dispatch.h"
 
 __attribute__((objc_root_class))
-__attribute__((annotate("objc_sealed")))
+veriObjC(sealed)
 @interface RawCastSealedStage {
 @public
     int32_t offset;

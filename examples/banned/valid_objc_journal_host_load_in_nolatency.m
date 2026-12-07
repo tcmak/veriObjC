@@ -11,7 +11,7 @@
 
 static uint8_t g_bad_jnl_staging[512];
 
-__attribute__((annotate("objc_nolatency")))
+veriObjC(nolatency)
 vjournal_status_t valid_objc_journal_bad_host_load(const char *path) {
     struct veriobjc_host_io_result res =
         veriobjc_host_load_file_staged(path, g_bad_jnl_staging, sizeof(g_bad_jnl_staging));

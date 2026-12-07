@@ -7,7 +7,7 @@
 #include "pipeline_platform_shims.h"
 
 // Steady `@nolatency` path submits fills and polls acks with zero OS/blocking calls
-veriobjc_nolatency
+veriObjC(nolatency)
 static bool steady_feed_trade_and_poll(
     struct hft_pipeline_ctx *pipe,
     uint64_t order_id,
@@ -22,7 +22,7 @@ static bool steady_feed_trade_and_poll(
 }
 
 // Quarantined `@cold @io @blocking` worker drains the SPSC batch exchange via platform shim
-veriobjc_cold veriobjc_effect_io veriobjc_effect_blocking
+veriObjC(cold, effect_io, effect_blocking)
 static bool cold_side_drain_with_yield(
     struct hft_pipeline_ctx *pipe,
     struct hft_shim_wait_ctx *wait_cfg,
@@ -35,7 +35,7 @@ static bool cold_side_drain_with_yield(
                out_processed) == VBATCH_OK;
 }
 
-veriobjc_cold veriobjc_effect_io veriobjc_effect_blocking
+veriObjC(cold, effect_io, effect_blocking)
 int run_pipeline_batch_drain_to_journal(uint8_t *out_jnl, size_t jnl_cap, size_t *out_jnl_len) {
     static uint8_t arena_mem[16384] __attribute__((aligned(64)));
     static struct hft_pipeline_ctx pipe;
@@ -95,13 +95,13 @@ int run_pipeline_batch_drain_to_journal(uint8_t *out_jnl, size_t jnl_cap, size_t
     return 0;
 }
 
-veriobjc_cold veriobjc_effect_io veriobjc_effect_blocking
+veriObjC(cold, effect_io, effect_blocking)
 int run_pipeline_batch_drain_belief(void) {
     return run_pipeline_batch_drain_to_journal(NULL, 0u, NULL);
 }
 
 #ifdef VERIOBJC_EXAMPLE_MAIN
-veriobjc_cold veriobjc_effect_io veriobjc_effect_blocking
+veriObjC(cold, effect_io, effect_blocking)
 int main(void) {
     return run_pipeline_batch_drain_belief();
 }

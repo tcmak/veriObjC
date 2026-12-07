@@ -2,7 +2,7 @@
 #include "veriobjc_runtime.h"
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @interface InstrumentQuote {
 @public
     int64_t bid_ticks;
@@ -17,8 +17,7 @@ __attribute__((objc_sealed))
 }
 @end
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface EquityQuote : InstrumentQuote {
 @public
     uint32_t venue_code;
@@ -29,8 +28,7 @@ __attribute__((objc_final))
 @end
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface QuoteVault<T : InstrumentQuote *> {
 @public
     int32_t vault_id;

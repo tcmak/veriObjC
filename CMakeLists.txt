@@ -200,11 +200,6 @@ if(BUILD_TESTING)
         tests/unit_rt/TestRtFreestandingMem.cpp
         PROPERTIES COMPILE_OPTIONS "-fno-builtin"
     )
-    set_source_files_properties(
-        tests/unit_rt/HftShimHostedProbe.c
-        tests/unit_rt/HftShimBareMetalProbe.c
-        PROPERTIES COMPILE_OPTIONS "-Wno-unknown-attributes"
-    )
 
     target_compile_definitions(unit_rt_tests PRIVATE
         VERIOBJC_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"

@@ -14,7 +14,7 @@ extern "C" {
 // (Rule 10: zero wall-clock or hardware rdtsc reads)
 // ---------------------------------------------------------------------------
 
-struct __attribute__((annotate("objc_flat"))) rl_cmd_msg {
+struct veriObjC(flat) rl_cmd_msg {
     uint32_t seq;
     uint32_t value;
 };

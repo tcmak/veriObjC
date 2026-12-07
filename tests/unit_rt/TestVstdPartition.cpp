@@ -7,7 +7,7 @@ extern "C" {
 #include <vstd/partition.h>
 }
 
-struct __attribute__((annotate("objc_flat"))) worker_sim_summary {
+struct veriObjC(flat) worker_sim_summary {
     uint64_t payoff_accum;
     uint64_t hash_accum;
     uint32_t paths_evaluated;

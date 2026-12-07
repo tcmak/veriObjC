@@ -6,7 +6,7 @@
 #include "rt/dispatch.h"
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @interface ForgedSealedNode {
 @public
     int32_t weight;
@@ -20,8 +20,7 @@ __attribute__((objc_sealed))
 }
 @end
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface ForgedFinalLeaf : ForgedSealedNode {
 @public
     int32_t bias;

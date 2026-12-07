@@ -6,12 +6,12 @@
 
 extern int usleep(unsigned int usec);
 
-struct __attribute__((annotate("objc_flat"))) s_req { uint32_t v; };
-struct __attribute__((annotate("objc_flat"))) s_ack { uint32_t v; };
+struct veriObjC(flat) s_req { uint32_t v; };
+struct veriObjC(flat) s_ack { uint32_t v; };
 
 vbatch_exchange_def(SubmitBadEx, struct s_req, struct s_ack, 4);
 
-veriobjc_nolatency
+veriObjC(nolatency)
 vbatch_status_t illegal_blocking_retry_on_submit(SubmitBadEx *ex, struct s_req req) {
     vbatch_status_t rc = vbatch_submit_steady(ex, req);
     if (rc == VBATCH_ERR_QUEUE_FULL) {

@@ -8,21 +8,21 @@
 VVector_decl(int32_t, 4);
 vdma_ring_def(CanonicalDmaRing4, 64, 4);
 
-veriobjc_cold veriobjc_effect_io
+veriObjC(cold, effect_io)
 int32_t canonical_cold_entry(int32_t status) {
     return status;
 }
 
-vcontract_pre("x >= 0 && x <= 100")
-vcontract_post("result >= 1 && result <= 101")
-veriobjc_export veriobjc_pure
+veriObjC(pre("x >= 0 && x <= 100"))
+veriObjC(post("result >= 1 && result <= 101"))
+veriObjC(export, pure)
 int32_t canonical_pure_inc(int32_t x) {
     return x + 1;
 }
 
 // Non-VeriObjC third-party annotation prefix must not be rejected
 __attribute__((annotate("third_party_profiler_hook")))
-veriobjc_nolatency
+veriObjC(nolatency)
 int32_t canonical_nolatency_step(void) {
     VVector(int32_t, 4) vec;
     vvector_init(&vec);

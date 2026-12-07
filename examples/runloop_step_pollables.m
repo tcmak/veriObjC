@@ -17,7 +17,7 @@
 #include <vstd/timer.h>
 #include <vstd/runloop.h>
 
-struct __attribute__((annotate("objc_flat"))) feed_tick_msg {
+struct veriObjC(flat) feed_tick_msg {
     uint32_t symbol_id;
     uint32_t price_ticks;
 };
@@ -36,7 +36,7 @@ struct engine_ctx {
     uint32_t       heartbeats_fired;
 };
 
-veriobjc_nolatency
+veriObjC(nolatency)
 static uint32_t poll_feed_cmds(void *ctx, vticks now, uint32_t budget) {
     (void)now;
     struct engine_ctx *st = (struct engine_ctx *)ctx;
@@ -51,7 +51,7 @@ static uint32_t poll_feed_cmds(void *ctx, vticks now, uint32_t budget) {
     return drained;
 }
 
-veriobjc_nolatency
+veriObjC(nolatency)
 static uint32_t poll_wire_rx(void *ctx, vticks now, uint32_t budget) {
     (void)now;
     struct engine_ctx *st = (struct engine_ctx *)ctx;
@@ -65,7 +65,7 @@ static uint32_t poll_wire_rx(void *ctx, vticks now, uint32_t budget) {
     return drained;
 }
 
-veriobjc_nolatency
+veriObjC(nolatency)
 static uint32_t poll_heartbeats(void *ctx, vticks now, uint32_t budget) {
     struct engine_ctx *st = (struct engine_ctx *)ctx;
     uint32_t expired[4];
@@ -77,7 +77,7 @@ static uint32_t poll_heartbeats(void *ctx, vticks now, uint32_t budget) {
     return fired;
 }
 
-veriobjc_nolatency
+veriObjC(nolatency)
 static vrunloop_status_t steady_step_once(SteadyEngine *loop, vticks now, struct vrunloop_step_result *trace) {
     return vrunloop_step(loop, now, trace);
 }

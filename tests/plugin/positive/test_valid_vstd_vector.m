@@ -2,8 +2,7 @@
 #include "vstd/vector.h"
 #include "vstd/stack.h"
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface OrderLotItem : VVectorItem {
 @public
     int32_t lot_qty;

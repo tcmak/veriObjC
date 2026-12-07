@@ -8,7 +8,7 @@
 #include "vstd/span.h"
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @interface PacketStageNode {
 @public
     int32_t stage_code;
@@ -23,8 +23,7 @@ __attribute__((objc_sealed))
 @end
 
 // 8-byte concrete subclass
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface HeaderTrimStage : PacketStageNode {
 @public
     uint16_t strip_bytes;
@@ -41,8 +40,7 @@ __attribute__((objc_final))
 @end
 
 // 16-byte concrete subclass
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface TrailerPadStage : PacketStageNode {
 @public
     int32_t trailer_crc_bytes;
@@ -60,8 +58,7 @@ __attribute__((objc_final))
 @end
 
 // 32-byte concrete subclass
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface WideTunnelEncapStage : PacketStageNode {
 @public
     int64_t tunnel_vni;

@@ -7,13 +7,13 @@
 #include <sys0/time.h>
 
 // Forward-declare a root class for the plugin
-__attribute__((objc_root_class, objc_sealed))
+__attribute__((objc_root_class)) veriObjC(sealed)
 @interface ClockDomainDemo
 - (uint64_t)measureLatency;
 @end
 
 // --- Boot-time calibration (@cold) ---
-veriobjc_cold
+veriObjC(cold)
 static void boot_calibrate(struct sys0_clock_cal *cal) {
     sys0_clock_cal_init(cal, 3000000000ULL, (vticks){ .raw = 0ULL });
 }

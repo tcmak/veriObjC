@@ -6,7 +6,7 @@
 
 static uint8_t g_boot_arena_mem[1024];
 
-veriobjc_nolatency
+veriObjC(nolatency)
 static uint32_t steady_consume_capabilities(vcore_set cores, varena_cap arena, vmap_cap mapCap) {
     if (!sys0_core_set_is_valid(cores) ||
         !sys0_arena_cap_is_valid(arena) ||
@@ -26,7 +26,7 @@ static uint32_t steady_consume_capabilities(vcore_set cores, varena_cap arena, v
     return (uint32_t)scratch[0];
 }
 
-__attribute__((objc_root_class, objc_sealed))
+__attribute__((objc_root_class)) veriObjC(sealed)
 @interface CapabilityRunner
 - (uint32_t)stepWithCores:(vcore_set)cores arena:(varena_cap)arena map:(vmap_cap)mapCap;
 @end
@@ -37,7 +37,7 @@ __attribute__((objc_root_class, objc_sealed))
 }
 @end
 
-veriobjc_cold veriobjc_effect_io
+veriObjC(cold, effect_io)
 static void boot_prepare_capabilities(vcore_set *out_cores, varena_cap *out_arena, vmap_cap *out_map) {
     *out_cores = sys0_boot_reserve_cores(0x03ULL, 0u);
     *out_arena = sys0_boot_reserve_arena(

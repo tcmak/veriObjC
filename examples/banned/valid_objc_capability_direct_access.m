@@ -11,7 +11,7 @@
 #include <sys0/mem.h>
 #include <sys0/mmu.h>
 
-__attribute__((annotate("objc_cold")))
+veriObjC(cold)
 static uint64_t illegal_inspect_cap_field(void) {
     vcore_set cs = sys0_boot_reserve_cores(0x01ULL, 0u);
     static uint8_t buf[64];

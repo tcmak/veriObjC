@@ -3,7 +3,7 @@
 
 vresult_def(FrameDecodeResult, uint32_t, int32_t);
 
-veriobjc_pure
+veriObjC(pure)
 uint32_t decode_checked(uint32_t raw_len) {
     FrameDecodeResult res = (raw_len > 0u)
         ? vresult_ok(FrameDecodeResult, raw_len * 2u)

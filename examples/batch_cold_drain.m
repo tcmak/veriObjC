@@ -5,12 +5,12 @@
 #include "veriobjc_runtime.h"
 #include <vstd/batch.h>
 
-struct __attribute__((annotate("objc_flat"))) log_req_t {
+struct veriObjC(flat) log_req_t {
     uint32_t seq;
     uint32_t notional;
 };
 
-struct __attribute__((annotate("objc_flat"))) log_ack_t {
+struct veriObjC(flat) log_ack_t {
     uint32_t seq;
     uint32_t persisted_notional;
 };
@@ -26,18 +26,18 @@ static bool persist_log_entry(const void *req_raw, void *ack_raw, void *ctx) {
     return true;
 }
 
-veriobjc_nolatency
+veriObjC(nolatency)
 static vbatch_status_t steady_post_log(LogBatchEx4 *ex, uint32_t seq, uint32_t notional) {
     struct log_req_t r = { seq, notional };
     return vbatch_submit_steady(ex, r);
 }
 
-veriobjc_nolatency
+veriObjC(nolatency)
 static vbatch_status_t steady_collect_acks(LogBatchEx4 *ex, struct log_ack_t *out, uint32_t *out_n) {
     return vbatch_poll_completions_steady(ex, out, 4u, out_n);
 }
 
-veriobjc_cold veriobjc_effect_io veriobjc_effect_blocking
+veriObjC(cold, effect_io, effect_blocking)
 vbatch_status_t run_batch_cold_drain_demo(void) {
     LogBatchEx4 ex;
     if (vbatch_exchange_init(&ex) != VBATCH_OK) {

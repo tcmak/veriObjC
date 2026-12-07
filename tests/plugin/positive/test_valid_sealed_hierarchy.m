@@ -1,4 +1,5 @@
 // Positive test: sealed class hierarchy with ivar access and devirtualized method dispatch
+#include "veriobjc_runtime.h"
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -8,7 +9,7 @@ typedef struct {
 } SynthState;
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @interface AudioNode {
 @public
     bool isActive;
@@ -16,7 +17,7 @@ __attribute__((objc_sealed))
 - (float)processNextSample:(SynthState *)state;
 @end
 
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @interface SineOscillator : AudioNode {
 @public
     float amplitude;

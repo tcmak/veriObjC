@@ -7,8 +7,7 @@ vstream_def(ActivationStream512, int8_t, 512);
 vstream_def(PackedTernaryWeights512, uint8_t, 128);
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface TernaryGLUBlock {
 @public
     uint32_t layer_id;
@@ -19,7 +18,7 @@ __attribute__((objc_final))
           gateTape:(const void *)gate_tape_buf
            tapeLen:(size_t)gate_tape_len
             upTape:(const void *)up_tape_buf
-         upTapeLen:(size_t)up_tape_len veriobjc_hw_kernel;
+         upTapeLen:(size_t)up_tape_len veriObjC(hw_kernel);
 @end
 
 @implementation TernaryGLUBlock

@@ -55,7 +55,7 @@ extern "C" {
 
 // --- Padding-Free Wire, Book & Persisted State Structs ---------------------
 
-struct __attribute__((annotate("objc_flat"))) hft_wire_frame {
+struct veriObjC(flat) hft_wire_frame {
     uint64_t order_id;
     uint64_t ttl_ticks;
     uint32_t price_ticks;
@@ -79,20 +79,20 @@ typedef enum
     HFT_EV_TRADE      = 4u
 } hft_event_tag_t;
 
-struct __attribute__((annotate("objc_flat"))) hft_ev_add_payload {
+struct veriObjC(flat) hft_ev_add_payload {
     uint64_t order_id;
     uint64_t ttl_ticks;
     uint32_t price_ticks;
     uint32_t qty_lots;
 };
 
-struct __attribute__((annotate("objc_flat"))) hft_ev_mod_payload {
+struct veriObjC(flat) hft_ev_mod_payload {
     uint64_t order_id;
     uint32_t price_ticks;
     uint32_t qty_lots;
 };
 
-struct __attribute__((annotate("objc_flat"))) hft_ev_cancel_payload {
+struct veriObjC(flat) hft_ev_cancel_payload {
     uint64_t order_id;
 };
 
@@ -104,7 +104,7 @@ vvariant_def(HftDecodedEvent, hft_event_tag_t, {
 
 vresult_def(HftDecodeResult, HftDecodedEvent, uint32_t);
 
-struct __attribute__((annotate("objc_flat"))) hft_book_order {
+struct veriObjC(flat) hft_book_order {
     uint64_t order_id;
     uint32_t price_ticks;
     uint32_t qty_lots;
@@ -116,7 +116,7 @@ struct __attribute__((annotate("objc_flat"))) hft_book_order {
 HFT_STATIC_ASSERT(sizeof(struct hft_book_order) == 32u,
                   "hft_book_order must be 32 bytes with zero implicit padding");
 
-struct __attribute__((annotate("objc_flat"))) hft_tob_tick {
+struct veriObjC(flat) hft_tob_tick {
     uint64_t emit_ticks;
     uint32_t best_bid_ticks;
     uint32_t best_ask_ticks;
@@ -126,7 +126,7 @@ struct __attribute__((annotate("objc_flat"))) hft_tob_tick {
 HFT_STATIC_ASSERT(sizeof(struct hft_tob_tick) == 24u,
                   "hft_tob_tick must be 24 bytes (<= 32B journal payload cap)");
 
-struct __attribute__((annotate("objc_flat"))) hft_audit_req {
+struct veriObjC(flat) hft_audit_req {
     uint64_t order_id;
     uint32_t price_ticks;
     uint32_t fill_lots;
@@ -134,7 +134,7 @@ struct __attribute__((annotate("objc_flat"))) hft_audit_req {
 HFT_STATIC_ASSERT(sizeof(struct hft_audit_req) == 16u,
                   "hft_audit_req must have zero implicit padding");
 
-struct __attribute__((annotate("objc_flat"))) hft_audit_ack {
+struct veriObjC(flat) hft_audit_ack {
     uint64_t order_id;
     uint32_t status_ok;
     uint32_t fill_lots;
@@ -142,20 +142,20 @@ struct __attribute__((annotate("objc_flat"))) hft_audit_ack {
 HFT_STATIC_ASSERT(sizeof(struct hft_audit_ack) == 16u,
                   "hft_audit_ack must have zero implicit padding");
 
-struct __attribute__((annotate("objc_flat"))) hft_timer_expire_jrec {
+struct veriObjC(flat) hft_timer_expire_jrec {
     uint64_t order_id;
 };
 HFT_STATIC_ASSERT(sizeof(struct hft_timer_expire_jrec) == 8u,
                   "hft_timer_expire_jrec must be 8 bytes");
 
-struct __attribute__((annotate("objc_flat"))) hft_batch_ack_jrec {
+struct veriObjC(flat) hft_batch_ack_jrec {
     uint32_t ack_count;
     uint32_t _pad;
 };
 HFT_STATIC_ASSERT(sizeof(struct hft_batch_ack_jrec) == 8u,
                   "hft_batch_ack_jrec must be 8 bytes");
 
-struct __attribute__((annotate("objc_flat"))) hft_book_snapshot_v1 {
+struct veriObjC(flat) hft_book_snapshot_v1 {
     uint64_t last_tick;
     uint64_t traded_notional;
     uint32_t best_bid_ticks;
@@ -169,7 +169,7 @@ struct __attribute__((annotate("objc_flat"))) hft_book_snapshot_v1 {
 HFT_STATIC_ASSERT(sizeof(struct hft_book_snapshot_v1) == 40u,
                   "hft_book_snapshot_v1 must be 40 bytes with zero implicit padding");
 
-struct __attribute__((annotate("objc_flat"))) hft_compact_order_v1 {
+struct veriObjC(flat) hft_compact_order_v1 {
     uint32_t order_id_lo;
     uint32_t price_ticks;
     uint32_t qty_lots;
@@ -179,7 +179,7 @@ struct __attribute__((annotate("objc_flat"))) hft_compact_order_v1 {
 HFT_STATIC_ASSERT(sizeof(struct hft_compact_order_v1) == 16u,
                   "hft_compact_order_v1 must be 16 bytes with zero implicit padding");
 
-struct __attribute__((annotate("objc_flat"))) hft_persisted_state_v1 {
+struct veriObjC(flat) hft_persisted_state_v1 {
     struct hft_book_snapshot_v1 summary;
     struct hft_compact_order_v1 slots[HFT_SNAPSHOT_MAX_ORDERS];
 };
@@ -212,7 +212,7 @@ static inline void sys0_virtual_clock_advance(struct sys0_virtual_clock *vc, uin
 
 // --- Pure Wire Frame Decoder (`vresult` + `vvariant`) ----------------------
 
-__attribute__((annotate("objc_pure"), annotate("objc_nolatency")))
+veriObjC(pure, nolatency)
 static inline HftDecodeResult hft_decode_wire_frame(const struct hft_wire_frame *f) {
     HftDecodedEvent zero_ev;
     __builtin_memset(&zero_ev, 0, sizeof(zero_ev));
@@ -290,7 +290,7 @@ struct hft_pipeline_ctx {
 
 // --- Steady-Path Top-of-Book & Snapshot Computation ------------------------
 
-__attribute__((annotate("objc_nolatency")))
+veriObjC(nolatency)
 static inline void hft_pipeline_compute_snapshot(
     const struct hft_pipeline_ctx *pipe,
     struct hft_book_snapshot_v1 *out_snap
@@ -342,7 +342,7 @@ static inline void hft_pipeline_compute_snapshot(
     out_snap->active_order_count = active_n;
 }
 
-__attribute__((annotate("objc_nolatency")))
+veriObjC(nolatency)
 static inline void hft_pipeline_build_persisted_state_(
     const struct hft_pipeline_ctx *pipe,
     struct hft_persisted_state_v1 *out_state
@@ -365,7 +365,7 @@ static inline void hft_pipeline_build_persisted_state_(
     }
 }
 
-__attribute__((annotate("objc_nolatency")))
+veriObjC(nolatency)
 static inline struct hft_book_order *hft_find_active_order_(
     struct hft_pipeline_ctx *pipe,
     uint64_t order_id
@@ -383,7 +383,7 @@ static inline struct hft_book_order *hft_find_active_order_(
 // --- Three Registered `@nolatency` Runloop Pollables -----------------------
 
 // Pollable 0: Expire due quote TTLs on the hierarchical timing wheel
-__attribute__((annotate("objc_nolatency")))
+veriObjC(nolatency)
 static inline uint32_t hft_poll_quote_timers(void *ctx, vticks now, uint32_t budget) {
     struct hft_pipeline_ctx *pipe = (struct hft_pipeline_ctx *)ctx;
     uint32_t expired_ids[16];
@@ -415,7 +415,7 @@ static inline uint32_t hft_poll_quote_timers(void *ctx, vticks now, uint32_t bud
 
 // Pollable 1: Drain wire DMA ring, decode ITCH events (`vresult` + `vmatch`),
 //             mutate `vblocklist` order book, emit TOB tick, and post cold batch
-__attribute__((annotate("objc_nolatency")))
+veriObjC(nolatency)
 static inline uint32_t hft_poll_market_data_rx(void *ctx, vticks now, uint32_t budget) {
     struct hft_pipeline_ctx *pipe = (struct hft_pipeline_ctx *)ctx;
     struct hft_wire_frame rx_frames[8];
@@ -544,7 +544,7 @@ static inline uint32_t hft_poll_market_data_rx(void *ctx, vticks now, uint32_t b
 }
 
 // Pollable 2: Collect cold-worker completion acknowledgements (non-blocking)
-__attribute__((annotate("objc_nolatency")))
+veriObjC(nolatency)
 static inline uint32_t hft_poll_batch_acks(void *ctx, vticks now, uint32_t budget) {
     struct hft_pipeline_ctx *pipe = (struct hft_pipeline_ctx *)ctx;
     struct hft_audit_ack acks[8];
@@ -566,7 +566,7 @@ static inline uint32_t hft_poll_batch_acks(void *ctx, vticks now, uint32_t budge
 
 // --- Boot, Steady Step, Checkpoint & Cold Drain Entry Points ---------------
 
-__attribute__((annotate("objc_cold"), annotate("objc_effect_io")))
+veriObjC(cold, effect_io)
 static inline bool hft_pipeline_boot_init(
     struct hft_pipeline_ctx *pipe,
     struct sys0_virtual_clock *vclock,
@@ -624,7 +624,7 @@ static inline bool hft_pipeline_boot_init(
     return true;
 }
 
-__attribute__((annotate("objc_nolatency")))
+veriObjC(nolatency)
 static inline bool hft_pipeline_enqueue_wire(
     struct hft_pipeline_ctx *pipe,
     struct hft_wire_frame frame
@@ -635,7 +635,7 @@ static inline bool hft_pipeline_enqueue_wire(
     return vdma_ring_submit(&pipe->rx_ring, &frame, sizeof(frame));
 }
 
-__attribute__((annotate("objc_nolatency")))
+veriObjC(nolatency)
 static inline bool hft_pipeline_step_steady(struct hft_pipeline_ctx *pipe) {
     if (!pipe || !pipe->vclock) {
         return false;
@@ -645,7 +645,7 @@ static inline bool hft_pipeline_step_steady(struct hft_pipeline_ctx *pipe) {
     return vrunloop_step(&pipe->runloop, now, &trace) == VRUNLOOP_OK;
 }
 
-__attribute__((annotate("objc_nolatency")))
+veriObjC(nolatency)
 static inline size_t hft_pipeline_serialize_state_vobj(
     const struct hft_pipeline_ctx *pipe,
     void *out_buf,
@@ -660,7 +660,7 @@ static inline size_t hft_pipeline_serialize_state_vobj(
         &st, (uint32_t)sizeof(st), 1u, HFT_BOOK_SNAPSHOT_V1_TAG, out_buf, out_cap);
 }
 
-__attribute__((annotate("objc_nolatency")))
+veriObjC(nolatency)
 static inline bool hft_pipeline_mark_checkpoint_steady(
     struct hft_pipeline_ctx *pipe,
     void *out_state_vobj,
@@ -688,7 +688,7 @@ static inline bool hft_pipeline_mark_checkpoint_steady(
     return true;
 }
 
-__attribute__((annotate("objc_nolatency")))
+veriObjC(nolatency)
 static inline size_t hft_pipeline_export_journal_vobj(
     const struct hft_pipeline_ctx *pipe,
     void *out_buf,
@@ -717,7 +717,7 @@ static inline bool hft_cold_audit_handler_(const void *req_raw, void *resp_raw, 
     return true;
 }
 
-__attribute__((annotate("objc_cold"), annotate("objc_effect_io"), annotate("objc_effect_blocking")))
+veriObjC(cold, effect_io, effect_blocking)
 static inline bool hft_pipeline_cold_drain_once(
     struct hft_pipeline_ctx *pipe,
     uint32_t *out_drained

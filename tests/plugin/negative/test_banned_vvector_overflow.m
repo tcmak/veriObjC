@@ -2,8 +2,7 @@
 #include "veriobjc_runtime.h"
 #include "vstd/vector.h"
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface LotElem : VVectorItem {
 @public
     int32_t qty;

@@ -219,7 +219,7 @@
       "category": "dynamic_dispatch",
       "stage": "AST",
       "source_file": "compiler/src/StaticDispatchLowering.cpp",
-      "summary": "Require polymorphic classes in an inheritance hierarchy to carry __attribute__((objc_sealed)).",
+      "summary": "Require polymorphic classes in an inheritance hierarchy to carry veriObjC(sealed).",
       "diagnostic_substring": "VeriObjC Violation: Polymorphic class",
       "plugin_negative_tests": [
         "tests/plugin/negative/test_banned_unsealed_inheritance.m"
@@ -227,14 +227,14 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_unsealed_inheritance.m"
       ],
-      "replacement": "__attribute__((objc_sealed)) on base classes and __attribute__((objc_final)) on leaves"
+      "replacement": "veriObjC(sealed) on base classes and veriObjC(sealed, final) on leaves"
     },
     {
       "id": "VOBJC-DYN-016",
       "category": "dynamic_dispatch",
       "stage": "AST",
       "source_file": "compiler/src/StaticDispatchLowering.cpp",
-      "summary": "Reject subclassing a class marked __attribute__((objc_final)).",
+      "summary": "Reject subclassing a class marked veriObjC(final).",
       "diagnostic_substring": "VeriObjC Violation: Cannot inherit from final class",
       "plugin_negative_tests": [
         "tests/plugin/negative/test_banned_final_inheritance.m"
@@ -247,13 +247,13 @@
       "category": "dynamic_dispatch",
       "stage": "AST",
       "source_file": "compiler/src/StaticDispatchLowering.cpp",
-      "summary": "Require conformed Objective-C protocols to carry __attribute__((objc_sealed)).",
+      "summary": "Require conformed Objective-C protocols to carry veriObjC(sealed).",
       "diagnostic_substring": "VeriObjC Violation: Protocol",
       "plugin_negative_tests": [
         "tests/plugin/negative/test_banned_unsealed_protocol.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "__attribute__((objc_sealed)) on protocol declarations"
+      "replacement": "veriObjC(sealed) on protocol declarations"
     },
     {
       "id": "VOBJC-DYN-018",
@@ -778,7 +778,7 @@
       "category": "metaprogramming_contracts",
       "stage": "AST",
       "source_file": "compiler/src/AstBanChecks.cpp",
-      "summary": "Reject ad-hoc template specialization or SFINAE-style probing (veriobjc_specialize).",
+      "summary": "Reject ad-hoc template specialization or SFINAE-style probing (veriObjC(specialize)).",
       "diagnostic_substring": "VeriObjC Violation: Banned specialization/probing",
       "plugin_negative_tests": [
         "tests/plugin/negative/test_banned_specialization.m"
@@ -904,7 +904,7 @@
       "category": "metaprogramming_contracts",
       "stage": "AST",
       "source_file": "compiler/src/AstBanChecks.cpp",
-      "summary": "Reject unrecognized raw annotate(\"veriobjc_*\") or annotate(\"objc_*\") spellings with canonical macro suggestions.",
+      "summary": "Reject unrecognized raw annotate(\"veriobjc_*\") or annotate(\"objc_*\") spellings with canonical veriObjC(...) suggestions.",
       "diagnostic_substring": "VeriObjC Violation: Unknown VeriObjC annotation",
       "plugin_negative_tests": [
         "tests/plugin/negative/test_banned_unknown_veriobjc_annotate.m"
@@ -912,7 +912,22 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_unknown_veriobjc_annotate.m"
       ],
-      "replacement": "Canonical macros (veriobjc_cold, veriobjc_pure, veriobjc_nolatency, veriobjc_export)"
+      "replacement": "Canonical veriObjC(...) annotations (veriObjC(cold), veriObjC(pure), veriObjC(nolatency), veriObjC(export))"
+    },
+    {
+      "id": "VOBJC-META-013",
+      "category": "metaprogramming_contracts",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject non-canonical VeriObjC annotation spellings (raw __attribute__((objc_*)), raw annotate(\"objc_*\"), raw [[clang::annotate_type(\"objc_*\")]], user wrapper macros, or direct private _VERIOBJC_* plumbing) outside rt/include/veriobjc_runtime.h.",
+      "diagnostic_substring": "VeriObjC Violation: Non-canonical VeriObjC annotation spelling",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_noncanonical_annotation_spelling.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_noncanonical_annotation_spelling.m"
+      ],
+      "replacement": "Single canonical veriObjC(...) surface (plus whitelisted vconstexpr/vtrait/container keywords)"
     },
     {
       "id": "VOBJC-HW-001",

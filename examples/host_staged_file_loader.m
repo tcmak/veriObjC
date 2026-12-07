@@ -10,7 +10,7 @@ vspan_def(StagedByteSpan, const uint8_t);
 
 static uint8_t g_config_staging[512];
 
-veriobjc_pure veriobjc_nolatency
+veriObjC(pure, nolatency)
 uint32_t fold_staged_fnv1a(StagedByteSpan bytes) {
     uint32_t h = 0x811c9dc5u;
     for (size_t i = 0u; i < bytes.len; ++i) {
@@ -23,7 +23,7 @@ uint32_t fold_staged_fnv1a(StagedByteSpan bytes) {
     return h;
 }
 
-veriobjc_cold
+veriObjC(cold)
 int32_t bootstrap_staged_config_hash(const char *path, uint32_t *out_hash) {
     struct veriobjc_host_io_result res =
         veriobjc_host_load_file_staged(path, g_config_staging, sizeof(g_config_staging));

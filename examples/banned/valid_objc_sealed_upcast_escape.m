@@ -7,7 +7,7 @@
 #include "vstd/span.h"
 
 __attribute__((objc_root_class))
-__attribute__((annotate("objc_sealed")))
+veriObjC(sealed)
 @interface StageNode {
 @public
     int32_t stage_id;
@@ -19,8 +19,7 @@ __attribute__((annotate("objc_sealed")))
 - (int32_t)runStage { return stage_id; }
 @end
 
-__attribute__((annotate("objc_sealed")))
-__attribute__((annotate("objc_final")))
+veriObjC(sealed, final)
 @interface CompactStage : StageNode {
 @public
     int32_t bias;
@@ -32,8 +31,7 @@ __attribute__((annotate("objc_final")))
 - (int32_t)runStage { return stage_id + bias; }
 @end
 
-__attribute__((annotate("objc_sealed")))
-__attribute__((annotate("objc_final")))
+veriObjC(sealed, final)
 @interface WideStage : StageNode {
 @public
     int64_t lane0;

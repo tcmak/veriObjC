@@ -5,6 +5,6 @@ static inline int32_t _mm_raw_vendor_intrinsic_sim(int32_t a, int32_t b) {
     return a + b;
 }
 
-veriobjc_nolatency int32_t call_raw_intrinsic_in_nolatency(int32_t x) {
+veriObjC(nolatency) int32_t call_raw_intrinsic_in_nolatency(int32_t x) {
     return _mm_raw_vendor_intrinsic_sim(x, 1);
 }

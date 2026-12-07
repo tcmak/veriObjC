@@ -659,20 +659,20 @@ bool VeriObjCVisitor::VisitObjCInterfaceDecl(ObjCInterfaceDecl *D) {
 
     if (const ObjCInterfaceDecl *Super = D->getSuperClass()) {
         if (isFinalClass(Super)) {
-            reportError(D->getLocation(), "VeriObjC Violation: Cannot inherit from final class '%0' marked '__attribute__((objc_final))'.") << Super->getName();
+            reportError(D->getLocation(), "VeriObjC Violation: Cannot inherit from final class '%0' marked 'veriObjC(final)'.") << Super->getName();
             return true;
         }
         if (!isSealedClass(Super)) {
-            reportError(Super->getLocation(), "VeriObjC Violation: Polymorphic class '%0' in an inheritance hierarchy must be marked '__attribute__((objc_sealed))'.") << Super->getName();
+            reportError(Super->getLocation(), "VeriObjC Violation: Polymorphic class '%0' in an inheritance hierarchy must be marked 'veriObjC(sealed)'.") << Super->getName();
         }
         if (!isSealedClass(D) && !isFinalClass(D)) {
-            reportError(D->getLocation(), "VeriObjC Violation: Polymorphic class '%0' in an inheritance hierarchy must be marked '__attribute__((objc_sealed))'.") << D->getName();
+            reportError(D->getLocation(), "VeriObjC Violation: Polymorphic class '%0' in an inheritance hierarchy must be marked 'veriObjC(sealed)'.") << D->getName();
         }
     }
 
     for (const ObjCProtocolDecl *Proto : D->protocols()) {
         if (!hasVeriObjCAnnotation(Proto, "objc_sealed")) {
-            reportError(Proto->getLocation(), "VeriObjC Violation: Protocol '%0' must be marked '__attribute__((objc_sealed))' for closed-world dispatch.") << Proto->getName();
+            reportError(Proto->getLocation(), "VeriObjC Violation: Protocol '%0' must be marked 'veriObjC(sealed)' for closed-world dispatch.") << Proto->getName();
         }
     }
 

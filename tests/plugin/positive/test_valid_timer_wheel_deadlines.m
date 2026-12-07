@@ -16,7 +16,7 @@ static vticks test_poll_tick(void *ctx) {
 }
 
 // @nolatency: timer wheel operations are pure integer math
-veriobjc_nolatency
+veriObjC(nolatency)
 static vtimer_status_t steady_timer_check(AppWheel *wheel) {
     uint32_t expired[8];
     uint32_t count = 0u;
@@ -35,7 +35,7 @@ static vtimer_status_t steady_timer_check(AppWheel *wheel) {
 }
 
 // @nolatency: bounded spin is allowed (no POSIX, no blocking)
-veriobjc_nolatency
+veriObjC(nolatency)
 static vtimer_status_t steady_bounded_wait(vdeadline d) {
     uint64_t counter = 1000ULL;
     return vtimer_spin_until(d, 100u, test_poll_tick, &counter);

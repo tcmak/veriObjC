@@ -3,7 +3,7 @@
 
 extern int unannotated_foreign_io(int fd);
 
-veriobjc_nolatency
+veriObjC(nolatency)
 int hot_audio_tick(int fd) {
     return unannotated_foreign_io(fd);
 }

@@ -88,22 +88,22 @@ veriobjc-cc -O2 -Werror -isystem tests/plugin/isystem_ext \
 
 ## 💡 A Taste of the Language
 
-A market-data parser (conceptual surface syntax; see [`examples/`](examples/) for current macro-annotated runnable sources). Scratch lives on a grow-only data stack — the reference captured by the first `push` stays valid a million pushes later, and the whole buffer is freed with **one store** at scope exit. Errors return across multiple frames with `return err from parse`, statically checked, no unwinder:
+A market-data parser (idealized conceptual sketch showing `@scoped` and `return err from`; see [`examples/`](examples/) for runnable sources). Scratch lives on a grow-only data stack — the reference captured by the first `push` stays valid a million pushes later, and the whole buffer is freed with **one store** at scope exit. Errors return across multiple frames with `return err from parse`, statically checked, no unwinder:
 
 ```objc
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @interface MarketDataParser : VeriObject
 - (uint32_t)parseInto:(vpool<InstrumentRef> *)out
-                 from:(vstring_view)wire;   // zero-copy view of the DMA buffer
+                 from:(vstring_view)wire veriObjC(nolatency);   // zero-copy view of DMA buffer
 @end
 
 @implementation MarketDataParser
-- (uint32_t)parseInto:(vpool<InstrumentRef> *)out from:(vstring_view)wire {
-    @scoped {                                        // scope exit = one store per stack
+- (uint32_t)parseInto:(vpool<InstrumentRef> *)out from:(vstring_view)wire veriObjC(nolatency) {
+    @scoped {                                        // in code: VERIOBJC_SCOPED_STACK(&stack)
         auto fields = vstack_array<Field>::over(DMA_Hardware_Pool);
         for (auto &f : fields) {                     // lowered to a flat pointer loop
             if (!frame_ok(f)) {
-                return err("bad frame") from parse;  // typed, multi-frame, no unwind
+                return err("bad frame") from parse;  // in code: veriobjc_return_err_from(...)
             }
             [out push:f];                           // built-in-place: no temporaries
         }
@@ -113,20 +113,22 @@ __attribute__((objc_sealed))
 @end
 ```
 
-Full runnable examples in [`examples/`](examples/) include `@sealed` mixed-size scope dispatch (`sealed_mixed_scope.m`), Z3 bounds proofs (`vcontracts_bounds_proof.m`), `@cold` static file staging (`host_staged_file_loader.m`), `-isystem` freestanding C99 interop (`isystem_c99_frame_stage.m`), fixed-point audio processing, and matmul-free ternary inference (`objc_hw_kernel` — [`Experimental` tier](docs/stability.md) compile-time AST/call-graph zero-DSP contract check; emits freestanding C/ObjC machine code rather than Verilog/RTL, consuming external MMIO/CSR headers via `veriobjc-cc -isystem`).
+> **Notation Legend (`@cold` in prose vs. `veriObjC(...)` in code):** Prose and tables use `@`-prefixed shorthand (`@cold`, `@nolatency`, `@pure`, `@io`, `@sealed`, `@final`, `@flat`, `@pre`/`@post`) for conceptual properties. In compilable C/Objective-C source, **every** annotation uses **`veriObjC(...)`** (`veriObjC(cold, effect_io)`, `veriObjC(sealed, final)`, `veriObjC(pure, pre("..."), post("..."))`, `veriObjC(fn_effect(nolatency))`), paired with header-safe declaration keywords (`vconstexpr`, `vtrait`, which enforce `static inline`) and `VERIOBJC_SCOPED_STACK` (`VOBJC-META-013`). On Objective-C methods (`@interface` and `@implementation`), always place `veriObjC(...)` in **trailing** position; prefix placement before `-`/`+` fails loud.
+
+Full runnable examples in [`examples/`](examples/) include `@sealed` mixed-size scope dispatch (`sealed_mixed_scope.m`), canonical `veriObjC(...)` annotations (`canonical_veriobjc_annotations.m`), Z3 bounds proofs (`vcontracts_bounds_proof.m`), `@cold` static file staging (`host_staged_file_loader.m`), `-isystem` freestanding C99 interop (`isystem_c99_frame_stage.m`), fixed-point audio processing, and matmul-free ternary inference (`veriObjC(hw_kernel)` — [`Experimental` tier](docs/stability.md) compile-time AST/call-graph zero-DSP contract check; emits freestanding C/ObjC machine code rather than Verilog/RTL, consuming external MMIO/CSR headers via `veriobjc-cc -isystem`).
 
 ---
 
 ## 🚫 What Gets Banned (and How You Know)
 
-VeriObjC's design lives in its *impossible list*: 64 registered checks (`docs/spec/dialect-v0/checks.json`) rejected at compile time, each with a named diagnostic and dedicated negative + stock-ObjC rejection tests — **a ban that isn't tested isn't a ban**.
+VeriObjC's design lives in its *impossible list*: 65 registered checks (`docs/spec/dialect-v0/checks.json`) rejected at compile time, each with a named diagnostic and dedicated negative + stock-ObjC rejection tests — **a ban that isn't tested isn't a ban**.
 
 | Category | Count | Highlights |
 | :--- | :--- | :--- |
 | Dynamic & nominal dispatch | 18 | `id`, `NSObject`, categories, KVC/KVO, swizzling, nil messaging, GCD/`pthread_create` spawns, `@try`/`@catch`, unsealed inheritance, raw casts to `@sealed`/`@final` |
 | Memory & ownership | 30 | Escaping data-stack refs (incl. helper sinks), use-after-move (incl. struct/field aliases), `vblocklist` capacity/rewind-invalidation/LIFO marks, unpadded `@partitioned` cache-line sharing, FFI stack-ref export, non-flat channel payloads, heap/blocking in `@nolatency` |
-| Metaprogramming & attributes | 12 | Unconstrained generics, SFINAE-style probing, un-fueled `vconstexpr`, non-exhaustive `vmatch`, Z3 `QF_BV` contract counterexamples, unrecognized `annotate("veriobjc_*")` spellings |
-| Hardware streams & 0-DSP | 4 | Width-mismatched `zip`, `ContextCap` overflow, direct/transitive runtime multiply/divide or opaque indirect/`extern` calls in `objc_hw_kernel` |
+| Metaprogramming & attributes | 13 | Unconstrained generics, SFINAE-style probing, un-fueled `vconstexpr`, non-exhaustive `vmatch`, Z3 `QF_BV` contract counterexamples, unknown `annotate("veriobjc_*")` spellings, non-canonical raw `objc_*` / private `_VERIOBJC_*` spellings (`VOBJC-META-013`) |
+| Hardware streams & 0-DSP | 4 | Width-mismatched `zip`, `ContextCap` overflow, direct/transitive runtime multiply/divide or opaque indirect/`extern` calls in `veriObjC(hw_kernel)` |
 
 The **Valid-ObjC Rejection Corpus** (`examples/banned/`) is dual-direction gated in CI: every file must compile `-Werror` clean under stock Clang *and* be rejected by the plugin with the exact named diagnostic. A file that isn't valid Objective-C proves nothing.
 
@@ -151,7 +153,7 @@ The **Valid-ObjC Rejection Corpus** (`examples/banned/`) is dual-direction gated
 | **Phase 5** (examples smoke suite, end-to-end freestanding `@sealed` polymorphism & mixed-size `vspan` scope composition without `-lobjc`, `VOBJ` snapshot persistence, pure-CPU ternary fallback, transitive ternary zero-multiplication check) | ✅ Implemented — Tasks 5.1–5.3, Task 5.5 mixed-size `@sealed` upcast dispatch + single-store scope reset + escape policing (`e2e_sealed_polymorphism_tests`, `examples/sealed_mixed_scope.m`), `VOBJ` v1 golden corpus (`fixtures/vobj_v1/`), and pure-CPU round-half-up ternary fallback (`<vstd/ternary.h>`) pass *(Task 5.4 RTL synthesis/co-sim is out of scope for standalone `veriObjC`)* |
 | **Phase 6** (`veriobjc-cc` SDK driver, `vosh` scripting runner & `vpm` package manager) | ✅ / ⏸️ **Block 6.0 complete (`6.0.1`–`6.0.10`)**: `cmake --install` relocatable SDK & `veriobjc-cc` driver (`veriobjc_cc_sdk_tests`), `.objc_*` COMDAT guard, `libveriobjc_rt.a` archive hygiene, unknown `annotate(...)` rejection, `@cold` static staging file loader (`<veriobjc_host_io.h>`), `-isystem` C99 interop, deterministic `check_vstd_cohesion.sh` gate, transitive helper-sink & field-alias CFG checks, fail-closed `objc_hw_kernel` 0-DSP call graph, and `@sealed`/`@final` raw-cast ban (`7/7` CTest suites passing); *`6.0` (`vosh`) and `6.1` (`vpm`) deferred* |
 | **Phase 7a** (Low-Latency Library Kit) | ✅ **Block 7a complete (`7a.1`–`7a.5`, `7a.7`; `7a.6` deferred with `vpm`)**: boot calibration & typed clock domains (`<sys0/time.h>` + literal-100% hardware tick probe), opaque boot capability types (`vcore_set`, `varena_cap`, `vmap_cap` in `<sys0/mem.h>` / `<sys0/mmu.h>` with `SYS0_CAP_BOOT_SEAL`, `@cold @io` reservation, freestanding `veriobjc_stack` fallback, `LG-001`), constant-bounds hierarchical timing wheel & deadlines (`<vstd/timer.h>`, `vticks`/`vns` hoisted to `rt/`, `vtimer_spin_until`), step-based runloop & bounded pollables (`<vstd/runloop.h>`, `LG-002`), and content-addressed ring traffic journal + bit-exact `VOBJ v1` replay (`<vstd/journal.h>`, `<host/journal_replay.h>`, `fixtures/journal_v1/`); literal `100.00%` region/function/branch coverage across all 9 headers audited in [`docs/phase-7a-review-audit.md`](docs/phase-7a-review-audit.md) |
-| **Phase 7d** (Dialect Spec, Stability & Registry/ABI Governance) | ✅ **Block 7d complete (`7d.1`–`7d.6`)**: `VeriObjC Dialect Specification v0` ([`docs/spec/dialect-v0/`](docs/spec/dialect-v0/) with `64` machine-readable descriptors in `checks.json` + generated `generated-checks-table.md`), automated diagnostic/orphan compliance gate (`check_diag_registry.sh` / `diag_registry_tests`), `libveriobjc_rt.a` frozen ABI symbol gate (`check_rt_symbols.sh` / `rt_symbols_tests`), per-symbol stability matrix & tier-inversion guard ([`docs/stability.md`](docs/stability.md), [`docs/spec/stability.json`](docs/spec/stability.json), `stability_tiers_tests`), and bare-metal guide + `-ffreestanding -nostdlibinc -mno-sse -nostdlib` ELF CI gate ([`docs/writing-for-bare-metal.md`](docs/writing-for-bare-metal.md), `bare_metal_freestanding_tests`) |
+| **Phase 7d** (Dialect Spec, Stability & Registry/ABI Governance) | ✅ **Block 7d complete (`7d.1`–`7d.6`) + Block 7f (`7f.1`–`7f.3`)**: `VeriObjC Dialect Specification v0` ([`docs/spec/dialect-v0/`](docs/spec/dialect-v0/) with `65` machine-readable descriptors in `checks.json` + generated `generated-checks-table.md`), unified `veriObjC(...)` canonical annotation surface (`VOBJC-META-013`, `LG-009`), automated diagnostic/orphan compliance gate (`check_diag_registry.sh` / `diag_registry_tests`), `libveriobjc_rt.a` frozen ABI `v2` symbol gate + freestanding `-fno-builtin` `memcpy`/`memset`/`memmove`/`memcmp` (`check_rt_symbols.sh` / `rt_symbols_tests`), per-symbol + `dialect_surface` stability matrix & tier-inversion guard ([`docs/stability.md`](docs/stability.md), [`docs/spec/stability.json`](docs/spec/stability.json), `stability_tiers_tests`), and bare-metal guide + `-ffreestanding -nostdlibinc -mno-sse -nostdlib` ELF CI gate ([`docs/writing-for-bare-metal.md`](docs/writing-for-bare-metal.md), `bare_metal_freestanding_tests`) |
 | **Phase 7e** (Computational-Finance Low-Latency Additions) | ✅ **Block 7e complete (`7e.1`–`7e.5` `Stable`; `7e.6` skipped per `LG-008`)**: pointer-stable growable blocklist (`<vstd/blocklist.h>` + static capacity, across-rewind pointer/`vspan` invalidation, and LIFO mark order checks `VOBJC-MEM-027`..`029`), 64B cache-line false-sharing discipline (`<vstd/pad.h>`, `veriobjc_partitioned` check `VOBJC-MEM-030`, [`fixtures/bench_7e2_false_sharing.txt`](fixtures/bench_7e2_false_sharing.txt)), $O(\text{events since mark})$ checkpointed journal replay (`vjournal_mark_checkpoint`, `rt_journal_replay_from_checkpoint_vobj`, [`fixtures/journal_v1/checkpoint/`](fixtures/journal_v1/checkpoint/)), bidirectional SPSC cold-side batch executor (`<vstd/batch.h>`, `<host/batch_worker.h>`), and lock-free partitioned parallel determinism (`<vstd/partition.h>`) |
 | **Phase 7b** (HFT Feed-Handler Reference Demonstration — `v1` Baseline) | ✅ **Waves B1 & B2 complete (`7b.1`–`7b.4`; `7b.5` `v2` re-baseline scheduled post-Phase-8)**: flagship HFT feed-handler → `vblocklist` order book → `vtimer_wheel` → `vjournal` → `vbatch` pipeline ([`examples/lowlatency/pipeline.m`](examples/lowlatency/pipeline.m)) + 7 standalone belief-test examples (`0` `compiler/` edits), friction log `LG-001`..`LG-008` ([`docs/veriobjc-lowlatency-frictions.md`](docs/veriobjc-lowlatency-frictions.md)), `v1` gate evidence + replay goldens ([`docs/phase-7b-gate-evidence.md`](docs/phase-7b-gate-evidence.md), [`fixtures/bench_7b3_lowlatency_v1.txt`](fixtures/bench_7b3_lowlatency_v1.txt), `1,481/1,481` regions = `100.00%` coverage), `7a`/`7e` `Stable` graduation, and Block `7c` memo ([`docs/phase-7c-justification-memo.md`](docs/phase-7c-justification-memo.md): `7c.1` & `7c.2` promoted; `7c.3` & `7c.4` deferred); Block `7c` (`7c.1`–`7c.2`) and Phase `8` (`8.0.1`) unlocked |
 | **Toolchain** | Clang / LLVM 23.1.5, Z3 ≥ 4.8.12 (compile-time host verifier), CppUTest, CMake |

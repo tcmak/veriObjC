@@ -10,7 +10,7 @@ static bool dummy_step(const struct veriobjc_journal_record_v1 *rec, void *ctx) 
     return true;
 }
 
-veriobjc_nolatency
+veriObjC(nolatency)
 int illegal_replay_in_nolatency(
     const void *jnl_buf, size_t jnl_len,
     const void *ckpt_buf, size_t ckpt_len,

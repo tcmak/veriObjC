@@ -26,7 +26,7 @@ VPAD_STATIC_ASSERT((VERIOBJC_CACHELINE_BYTES >= 16u) &&
                    "VERIOBJC_CACHELINE_BYTES must be a power of two >= 16");
 
 #define valign_cacheline __attribute__((aligned(VERIOBJC_CACHELINE_BYTES)))
-#define veriobjc_partitioned __attribute__((annotate("objc_partitioned"), aligned(VERIOBJC_CACHELINE_BYTES)))
+#define veriobjc_partitioned veriObjC(partitioned)
 
 #define vcacheline_slot_def(Name, InnerType) \
     typedef struct valign_cacheline Name { \

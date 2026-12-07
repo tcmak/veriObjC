@@ -6,7 +6,7 @@
 
 extern void *malloc(size_t size);
 
-veriobjc_nolatency
+veriObjC(nolatency)
 uint32_t bad_runloop_alloc_pollable(void *ctx, vticks now, uint32_t budget) {
     (void)ctx;
     (void)now;

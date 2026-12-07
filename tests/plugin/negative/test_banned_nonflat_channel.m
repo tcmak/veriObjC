@@ -6,7 +6,7 @@ typedef struct {
     uint8_t *raw_buffer_ptr; // Forbidden pointer inside channel payload!
 } NonFlatFrame;
 
-__attribute__((objc_flat))
+veriObjC(flat)
 typedef struct {
     uint32_t header;
     NonFlatFrame nested;

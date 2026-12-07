@@ -11,7 +11,7 @@ vspan_def(C99FramePayloadSpan, const uint8_t);
 
 static uint8_t g_frame_staging[512];
 
-veriobjc_pure veriobjc_nolatency
+veriObjC(pure, nolatency)
 uint32_t hash_validated_c99_frame(uint32_t seq_no, C99FramePayloadSpan payload) {
     uint32_t h = 0x811c9dc5u ^ seq_no;
     for (size_t i = 0u; i < payload.len; ++i) {
@@ -24,7 +24,7 @@ uint32_t hash_validated_c99_frame(uint32_t seq_no, C99FramePayloadSpan payload) 
     return h;
 }
 
-veriobjc_cold
+veriObjC(cold)
 int32_t load_and_hash_c99_frame(
     const char *path,
     struct veriobjc_stack *scratch_stack,

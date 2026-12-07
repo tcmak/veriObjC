@@ -8,10 +8,10 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 
 ## Summary Metrics
 
-- **Registered Check Descriptors:** `64`
-- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `100`
-- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `57`
-- **Checks by Enforcement Stage:** `SEMA`: 1, `AST`: 53, `CFG`: 9, `SMT`: 1
+- **Registered Check Descriptors:** `65`
+- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `101`
+- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `58`
+- **Checks by Enforcement Stage:** `SEMA`: 1, `AST`: 54, `CFG`: 9, `SMT`: 1
 
 ---
 
@@ -33,9 +33,9 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 | `VOBJC-DYN-012` | `AST` | `StaticDispatchLowering.cpp` | Reject type-erased Objective-C lightweight generics lacking @sealed constraints. | `"VeriObjC Violation: Banned erased generic hints"` | `test_banned_nsarray_generics.m` | `valid_objc_lightweight_generics.m` | Constrained monomorphized vgeneric interfaces |
 | `VOBJC-DYN-013` | `AST` | `AstBanChecks.cpp` | Reject dynamic thread/queue spawning (dispatch_async, pthread_create, NSThread) on constrained paths. | `"VeriObjC Violation: Banned runtime scheduling on constrained paths"` | `test_banned_partition_dynamic_spawn.m`, `test_banned_runtime_spawn.m` | `valid_objc_gcd_pipeline.m`, `valid_objc_partition_dynamic_spawn.m` | Boot-pinned core topology, vrunloop, or static vasync DAGs |
 | `VOBJC-DYN-014` | `AST` | `AstBanChecks.cpp` | Reject Objective-C @try/@catch/@throw DWARF exception unwinding. | `"VeriObjC Violation: Banned exception unwinding"` | `test_banned_try_catch.m` | `valid_objc_try_catch.m` | vresult error unions or veriobjc_return_err_from |
-| `VOBJC-DYN-015` | `AST` | `StaticDispatchLowering.cpp` | Require polymorphic classes in an inheritance hierarchy to carry __attribute__((objc_sealed)). | `"VeriObjC Violation: Polymorphic class"` | `test_banned_unsealed_inheritance.m` | `valid_objc_unsealed_inheritance.m` | __attribute__((objc_sealed)) on base classes and __attribute__((objc_final)) on leaves |
-| `VOBJC-DYN-016` | `AST` | `StaticDispatchLowering.cpp` | Reject subclassing a class marked __attribute__((objc_final)). | `"VeriObjC Violation: Cannot inherit from final class"` | `test_banned_final_inheritance.m` | — | Compose or inherit from a @sealed non-final base class |
-| `VOBJC-DYN-017` | `AST` | `StaticDispatchLowering.cpp` | Require conformed Objective-C protocols to carry __attribute__((objc_sealed)). | `"VeriObjC Violation: Protocol"` | `test_banned_unsealed_protocol.m` | — | __attribute__((objc_sealed)) on protocol declarations |
+| `VOBJC-DYN-015` | `AST` | `StaticDispatchLowering.cpp` | Require polymorphic classes in an inheritance hierarchy to carry veriObjC(sealed). | `"VeriObjC Violation: Polymorphic class"` | `test_banned_unsealed_inheritance.m` | `valid_objc_unsealed_inheritance.m` | veriObjC(sealed) on base classes and veriObjC(sealed, final) on leaves |
+| `VOBJC-DYN-016` | `AST` | `StaticDispatchLowering.cpp` | Reject subclassing a class marked veriObjC(final). | `"VeriObjC Violation: Cannot inherit from final class"` | `test_banned_final_inheritance.m` | — | Compose or inherit from a @sealed non-final base class |
+| `VOBJC-DYN-017` | `AST` | `StaticDispatchLowering.cpp` | Require conformed Objective-C protocols to carry veriObjC(sealed). | `"VeriObjC Violation: Protocol"` | `test_banned_unsealed_protocol.m` | — | veriObjC(sealed) on protocol declarations |
 | `VOBJC-DYN-018` | `AST` | `AstBanChecks.cpp` | Reject raw pointer casts or unchecked downcasts forging @sealed/@final object pointers without veriobjc_sealed_header. | `"VeriObjC Violation: Banned raw or unchecked pointer cast to @sealed/@final class"` | `test_banned_raw_cast_to_sealed.m` | `valid_objc_raw_cast_to_sealed.m` | veriobjc_alloc_sealed(Cls, stack) and safe derived-to-base upcasts |
 
 ---
@@ -77,13 +77,13 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 
 ---
 
-## C. Metaprogramming, Inference & SMT Contracts (`VOBJC-META-*`) (12 checks)
+## C. Metaprogramming, Inference & SMT Contracts (`VOBJC-META-*`) (13 checks)
 
 | Check ID | Stage | Source | Normative Rule Summary | Diagnostic Substring | Negative Tests | Corpus Tests | Approved Replacement |
 | :--- | :---: | :--- | :--- | :--- | :--- | :--- | :--- |
 | `VOBJC-META-001` | `AST` | `StaticDispatchLowering.cpp` | Reject unconstrained generic type parameters on @interface declarations. | `"VeriObjC Violation: Unconstrained type parameter"` | `test_banned_unconstrained_generic.m` | — | Declare explicit @sealed upper bounds (<T : SealedBound *>) |
 | `VOBJC-META-002` | `AST` | `ContainerChecks.cpp` | Reject specializing a constrained vgeneric interface with an unsealed class argument. | `"VeriObjC Violation: Invalid vgeneric type argument"` | `test_banned_vvector_unsealed_arg.m` | `valid_objc_vvector_unsealed_arg.m` | Annotate concrete type arguments with __attribute__((objc_sealed)) |
-| `VOBJC-META-003` | `AST` | `AstBanChecks.cpp` | Reject ad-hoc template specialization or SFINAE-style probing (veriobjc_specialize). | `"VeriObjC Violation: Banned specialization/probing"` | `test_banned_specialization.m` | — | Definition-site constrained vgeneric or closed vtrait tables |
+| `VOBJC-META-003` | `AST` | `AstBanChecks.cpp` | Reject ad-hoc template specialization or SFINAE-style probing (veriObjC(specialize)). | `"VeriObjC Violation: Banned specialization/probing"` | `test_banned_specialization.m` | — | Definition-site constrained vgeneric or closed vtrait tables |
 | `VOBJC-META-004` | `AST` | `AstBanChecks.cpp` | Reject GNU statement-expression ({ ... }) computation macros in user code outside system/runtime headers. | `"VeriObjC Violation: Banned computation macro"` | `test_banned_computation_macro.m` | — | Fueled vconstexpr inline functions |
 | `VOBJC-META-005` | `AST` | `AstBanChecks.cpp` | Fail closed when vconstexpr evaluation exceeds the deterministic compile-time step/depth fuel budget. | `"VeriObjC Violation: Fuel exhausted: vconstexpr evaluation"` | `test_banned_vconstexpr_fuel.m` | — | Bounded recursion/loops within MAX_STEPS = 4096, MAX_DEPTH = 64 |
 | `VOBJC-META-006` | `AST` | `AstBanChecks.cpp` | Reject 'auto' / vauto type inference in function/method parameters and @export/protocol return types. | `"VeriObjC Violation: Banned inference in signature position"` | `test_banned_auto_export.m`, `test_banned_auto_param.m` | — | Explicit nominal parameter and return types |
@@ -92,7 +92,8 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 | `VOBJC-META-009` | `AST` | `AstBanChecks.cpp` | Reject non-exhaustive vmatch switch statements missing any enumerator of a vvariant tag enum. | `"VeriObjC Violation: Non-exhaustive vmatch on vvariant"` | `test_banned_nonexhaustive_match.m`, `test_banned_vvariant_added_case.m` | `valid_objc_vvariant_added_case.m` | Handle every vvariant enum tag explicitly in vmatch |
 | `VOBJC-META-010` | `AST` | `AstBanChecks.cpp` | Reject generic instantiations exceeding a package's declared vmono_instantiate count budget. | `"VeriObjC Violation: Monomorphization budget exceeded"` | `test_banned_mono_budget.m` | — | Deduplicate specializations or size package monomorphization budget explicitly |
 | `VOBJC-META-011` | `SMT` | `SmtContractVerifier.cpp` | Reject bounded @pre/@post functions when Z3 QF_BV finds a concrete counterexample witness under --smt-verify. *(flags: `--smt-verify`)* | `"Z3_SAT_COUNTEREXAMPLE"` | `test_banned_smt_z3_counterexample.m` | `valid_objc_contract_counterexample.m` | Strengthen @pre guards or fix arithmetic/bounds logic so Z3 proves UNSAT_PROVEN |
-| `VOBJC-META-012` | `AST` | `AstBanChecks.cpp` | Reject unrecognized raw annotate("veriobjc_*") or annotate("objc_*") spellings with canonical macro suggestions. | `"VeriObjC Violation: Unknown VeriObjC annotation"` | `test_banned_unknown_veriobjc_annotate.m` | `valid_objc_unknown_veriobjc_annotate.m` | Canonical macros (veriobjc_cold, veriobjc_pure, veriobjc_nolatency, veriobjc_export) |
+| `VOBJC-META-012` | `AST` | `AstBanChecks.cpp` | Reject unrecognized raw annotate("veriobjc_*") or annotate("objc_*") spellings with canonical veriObjC(...) suggestions. | `"VeriObjC Violation: Unknown VeriObjC annotation"` | `test_banned_unknown_veriobjc_annotate.m` | `valid_objc_unknown_veriobjc_annotate.m` | Canonical veriObjC(...) annotations (veriObjC(cold), veriObjC(pure), veriObjC(nolatency), veriObjC(export)) |
+| `VOBJC-META-013` | `AST` | `AstBanChecks.cpp` | Reject non-canonical VeriObjC annotation spellings (raw __attribute__((objc_*)), raw annotate("objc_*"), raw [[clang::annotate_type("objc_*")]], user wrapper macros, or direct private _VERIOBJC_* plumbing) outside rt/include/veriobjc_runtime.h. | `"VeriObjC Violation: Non-canonical VeriObjC annotation spelling"` | `test_banned_noncanonical_annotation_spelling.m` | `valid_objc_noncanonical_annotation_spelling.m` | Single canonical veriObjC(...) surface (plus whitelisted vconstexpr/vtrait/container keywords) |
 
 ---
 

@@ -1,8 +1,7 @@
 #include "veriobjc_runtime.h"
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface SignalTap {
 @public
     int32_t coefficient;
@@ -18,8 +17,7 @@ __attribute__((objc_final))
 @end
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface FirFilterBank {
 @public
     SignalTap *taps[16];

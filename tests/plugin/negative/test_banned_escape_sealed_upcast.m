@@ -3,7 +3,7 @@
 #include "rt/dispatch.h"
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @interface EscBaseNode {
 @public
     int32_t tag_val;
@@ -17,8 +17,7 @@ __attribute__((objc_sealed))
 }
 @end
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface EscSubNode : EscBaseNode {
 @public
     int64_t extra_payload;

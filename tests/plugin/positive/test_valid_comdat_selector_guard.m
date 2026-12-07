@@ -4,7 +4,7 @@
 #include "rt/dispatch.h"
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @interface ComdatBaseStage {
 @public
     int32_t seed;
@@ -18,8 +18,7 @@ __attribute__((objc_sealed))
 }
 @end
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface ComdatLeafStage : ComdatBaseStage {
 @public
     int32_t delta;

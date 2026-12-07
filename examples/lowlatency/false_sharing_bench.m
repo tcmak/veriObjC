@@ -23,7 +23,7 @@ typedef struct veriobjc_partitioned PaddedCounterTable {
     PaddedCounterSlot lanes[FS_WORKERS];
 } PaddedCounterTable;
 
-veriobjc_nolatency
+veriObjC(nolatency)
 static uint64_t step_unpadded_lanes(struct unpadded_counter_lanes *tbl, uint32_t iters) {
     for (uint32_t i = 0u; i < iters; ++i) {
         for (uint32_t w = 0u; w < FS_WORKERS; ++w) {
@@ -33,7 +33,7 @@ static uint64_t step_unpadded_lanes(struct unpadded_counter_lanes *tbl, uint32_t
     return tbl->counts[0] + tbl->counts[1] + tbl->counts[2] + tbl->counts[3];
 }
 
-veriobjc_nolatency
+veriObjC(nolatency)
 static uint64_t step_padded_lanes(PaddedCounterTable *tbl, uint32_t iters) {
     for (uint32_t i = 0u; i < iters; ++i) {
         for (uint32_t w = 0u; w < FS_WORKERS; ++w) {
@@ -43,7 +43,7 @@ static uint64_t step_padded_lanes(PaddedCounterTable *tbl, uint32_t iters) {
     return tbl->lanes[0].value + tbl->lanes[1].value + tbl->lanes[2].value + tbl->lanes[3].value;
 }
 
-veriobjc_cold veriobjc_effect_io
+veriObjC(cold, effect_io)
 int run_false_sharing_bench_gate(char *out_unpadded_line, size_t unpadded_cap,
                                  char *out_padded_line, size_t padded_cap) {
     static PaddedCounterTable padded_tbl valign_cacheline;
@@ -128,7 +128,7 @@ int run_false_sharing_bench_gate(char *out_unpadded_line, size_t unpadded_cap,
 }
 
 #ifdef VERIOBJC_EXAMPLE_MAIN
-veriobjc_cold veriobjc_effect_io
+veriObjC(cold, effect_io)
 int main(void) {
     char line_u[256];
     char line_p[256];

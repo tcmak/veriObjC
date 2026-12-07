@@ -1,6 +1,8 @@
 #include "veriobjc/VeriObjCVisitor.h"
 
 #include <clang/AST/RecordLayout.h>
+#include <clang/AST/TypeLoc.h>
+#include <clang/Lex/Lexer.h>
 #include <llvm/Support/raw_ostream.h>
 #include <algorithm>
 #include <array>
@@ -68,26 +70,114 @@ bool isKnownVeriObjCAnnotation(llvm::StringRef Ann) {
     return false;
 }
 
-llvm::StringRef suggestCanonicalVeriObjCMacro(llvm::StringRef Raw) {
-    if (Raw.contains_insensitive("cold")) return "macro 'veriobjc_cold' (or '__attribute__((objc_cold))')";
-    if (Raw.contains_insensitive("pur")) return "macro 'veriobjc_pure' (or '__attribute__((objc_pure))')";
-    if (Raw.contains_insensitive("nolatency")) return "macro 'veriobjc_nolatency' (or '__attribute__((objc_nolatency))')";
-    if (Raw.contains_insensitive("export")) return "macro 'veriobjc_export'";
-    if (Raw.contains_insensitive("effect_io")) return "macro 'veriobjc_effect_io'";
-    if (Raw.contains_insensitive("effect_alloc")) return "macro 'veriobjc_effect_alloc'";
-    if (Raw.contains_insensitive("effect_blocking")) return "macro 'veriobjc_effect_blocking'";
-    if (Raw.contains_insensitive("effect_fence")) return "macro 'veriobjc_effect_fence'";
-    if (Raw.contains_insensitive("shared")) return "macro 'veriobjc_effect_shared_retain'";
-    if (Raw.contains_insensitive("seal")) return "attribute '__attribute__((objc_sealed))'";
-    if (Raw.contains_insensitive("final")) return "attribute '__attribute__((objc_final))'";
-    if (Raw.contains_insensitive("flat")) return "attribute '__attribute__((objc_flat))'";
-    if (Raw.contains_insensitive("consumed")) return "attribute '__attribute__((objc_consumed))'";
-    if (Raw.contains_insensitive("constexpr")) return "macro 'vconstexpr'";
-    if (Raw.contains_insensitive("hw_kernel")) return "attribute '__attribute__((objc_hw_kernel))'";
-    if (Raw.contains_insensitive("pre")) return "macro 'vcontract_pre(\"...\")'";
-    if (Raw.contains_insensitive("post")) return "macro 'vcontract_post(\"...\")'";
-    if (Raw.contains_insensitive("partition")) return "macro 'veriobjc_partitioned'";
-    return "macros ('veriobjc_cold', 'veriobjc_pure', 'veriobjc_nolatency', 'veriobjc_export')";
+bool isInternalContainerAnnotation(llvm::StringRef Ann) {
+    static constexpr llvm::StringRef kExactInternal[] = {
+        "objc_variant",
+        "objc_vresult",
+        "objc_vasync_task",
+        "objc_vatomic",
+        "veriobjc_vvector"
+    };
+    for (llvm::StringRef Tag : kExactInternal) {
+        if (Ann == Tag) return true;
+    }
+
+    static constexpr llvm::StringRef kPrefixInternal[] = {
+        "objc_vflat_map:",
+        "objc_vhash_flat:",
+        "objc_interface_by_value:",
+        "objc_vvector:",
+        "objc_vbits:",
+        "objc_vstream:",
+        "objc_token_shift:",
+        "objc_kv_arena:",
+        "objc_spsc_channel:",
+        "objc_vdma_ring:",
+        "objc_vblocklist:"
+    };
+    for (llvm::StringRef Prefix : kPrefixInternal) {
+        if (Ann.starts_with(Prefix) && Ann.size() > Prefix.size()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool isWhitelistedAnnotationMacro(llvm::StringRef MacroName) {
+    static constexpr llvm::StringRef kAllowedMacros[] = {
+        "veriObjC",
+        // Declaration & layout keywords routing through veriObjC(...)
+        "vconstexpr",
+        "vtrait",
+        "veriobjc_soa",
+        "veriobjc_vvariant",
+        "veriobjc_inplace_only",
+        "veriobjc_partitioned",
+        "veriobjc_vresult",
+        // Official rt/ and vstd/ container-definition macros
+        "vsoa_def3",
+        "vstream_def",
+        "vbits_def",
+        "vstream_token_shift_def",
+        "vstream_kv_arena_def",
+        "vatomic_def",
+        "vbatch_exchange_def",
+        "vblocklist_def",
+        "vspsc_channel_def",
+        "vasync_task_def",
+        "vhash_flat_def",
+        "vdma_ring_def",
+        "vjournal_ring_def",
+        "vflat_map_def",
+        "vpartition_table_def",
+        "vcacheline_slot_def",
+        "vresult_def",
+        "vvariant_def",
+        "VVector_decl",
+        "vinterface_by_value"
+    };
+    for (llvm::StringRef Allowed : kAllowedMacros) {
+        if (MacroName == Allowed) return true;
+    }
+    return false;
+}
+
+llvm::StringRef suggestCanonicalVeriObjCAnnotation(llvm::StringRef Raw, bool IsTypeAttr = false) {
+    if (IsTypeAttr) {
+        if (Raw.contains_insensitive("cold")) return "veriObjC(fn_effect(cold))";
+        if (Raw.contains_insensitive("pur")) return "veriObjC(fn_effect(pure))";
+        if (Raw.contains_insensitive("nolatency")) return "veriObjC(fn_effect(nolatency))";
+        if (Raw.contains_insensitive("effect_io")) return "veriObjC(fn_effect(effect_io))";
+        if (Raw.contains_insensitive("effect_alloc")) return "veriObjC(fn_effect(effect_alloc))";
+        if (Raw.contains_insensitive("effect_blocking")) return "veriObjC(fn_effect(effect_blocking))";
+        if (Raw.contains_insensitive("effect_fence")) return "veriObjC(fn_effect(effect_fence))";
+        if (Raw.contains_insensitive("shared")) return "veriObjC(fn_effect(effect_shared_retain))";
+        return "veriObjC(fn_effect(...))";
+    }
+    if (Raw.contains_insensitive("cold")) return "veriObjC(cold)";
+    if (Raw.contains_insensitive("pur")) return "veriObjC(pure)";
+    if (Raw.contains_insensitive("nolatency")) return "veriObjC(nolatency)";
+    if (Raw.contains_insensitive("export")) return "veriObjC(export)";
+    if (Raw.contains_insensitive("effect_io")) return "veriObjC(effect_io)";
+    if (Raw.contains_insensitive("effect_alloc")) return "veriObjC(effect_alloc)";
+    if (Raw.contains_insensitive("effect_blocking")) return "veriObjC(effect_blocking)";
+    if (Raw.contains_insensitive("effect_fence")) return "veriObjC(effect_fence)";
+    if (Raw.contains_insensitive("shared")) return "veriObjC(effect_shared_retain)";
+    if (Raw.contains_insensitive("seal")) return "veriObjC(sealed)";
+    if (Raw.contains_insensitive("final")) return "veriObjC(final)";
+    if (Raw.contains_insensitive("flat")) return "veriObjC(flat)";
+    if (Raw.contains_insensitive("consumed")) return "veriObjC(consumed)";
+    if (Raw.contains_insensitive("vtrait")) return "vtrait";
+    if (Raw.contains_insensitive("constexpr")) return "vconstexpr";
+    if (Raw.contains_insensitive("hw_kernel")) return "veriObjC(hw_kernel)";
+    if (Raw.contains_insensitive("pre")) return "veriObjC(pre(\"...\"))";
+    if (Raw.contains_insensitive("post")) return "veriObjC(post(\"...\"))";
+    if (Raw.contains_insensitive("partition")) return "veriObjC(partitioned)";
+    if (Raw.contains_insensitive("soa")) return "veriObjC(soa)";
+    if (Raw.contains_insensitive("vvariant")) return "veriObjC(vvariant)";
+    if (Raw.contains_insensitive("inplace")) return "veriObjC(inplace_only)";
+    if (Raw.contains_insensitive("specialize")) return "veriObjC(specialize)";
+    return "veriObjC(...)";
 }
 
 } // namespace
@@ -95,26 +185,102 @@ llvm::StringRef suggestCanonicalVeriObjCMacro(llvm::StringRef Raw) {
 bool VeriObjCVisitor::VisitDecl(Decl *D) {
     if (!D || D->isImplicit()) return true;
     SourceManager &SM = Context->getSourceManager();
-    for (const auto *A : D->specific_attrs<AnnotateAttr>()) {
-        llvm::StringRef Ann = A->getAnnotation();
-        if (!Ann.starts_with("veriobjc_") && !Ann.starts_with("objc_")) {
-            continue;
-        }
-        if (isKnownVeriObjCAnnotation(Ann)) {
-            continue;
-        }
-        std::string DeclName = "<anonymous>";
+
+    auto getDeclName = [&]() -> std::string {
         if (const auto *ND = dyn_cast<NamedDecl>(D); ND && !ND->getNameAsString().empty()) {
-            DeclName = ND->getNameAsString();
+            return ND->getNameAsString();
         }
-        SourceLocation Loc = A->getLocation().isValid() ? A->getLocation() : D->getLocation();
-        unsigned Line = SM.getSpellingLineNumber(Loc);
-        unsigned Col = SM.getSpellingColumnNumber(Loc);
-        reportError(
-            Loc,
-            "VeriObjC Violation: Unknown VeriObjC annotation '%0' on '%1' at %2:%3; use canonical %4 instead of raw annotate(\"...\")."
-        ) << Ann << DeclName << Line << Col << suggestCanonicalVeriObjCMacro(Ann);
+        return "<anonymous>";
+    };
+
+    auto verifyAnnotationSurface = [&](SourceLocation AttrLoc, llvm::StringRef Ann, bool IsTypeAttr) {
+        if (!Ann.starts_with("veriobjc_") && !Ann.starts_with("objc_")) {
+            return;
+        }
+        SourceLocation ExpLoc = AttrLoc.isValid() ? SM.getExpansionLoc(AttrLoc) : D->getLocation();
+        if (ExpLoc.isValid() && SM.isInSystemHeader(ExpLoc)) {
+            return;
+        }
+
+        if (!isKnownVeriObjCAnnotation(Ann)) {
+            unsigned Line = SM.getSpellingLineNumber(ExpLoc);
+            unsigned Col = SM.getSpellingColumnNumber(ExpLoc);
+            reportError(
+                ExpLoc,
+                "VeriObjC Violation: Unknown VeriObjC annotation '%0' on '%1' at %2:%3; use canonical '%4' instead of raw annotate(\"...\")."
+            ) << Ann << getDeclName() << Line << Col << suggestCanonicalVeriObjCAnnotation(Ann, IsTypeAttr);
+            return;
+        }
+
+        // Task 7f.3 (VOBJC-META-013): Two-layer canonical surface spelling gate:
+        //   1. Only `rt/include/veriobjc_runtime.h` may reference private `_VERIOBJC_*`
+        //      or raw `objc_*` attribute definitions directly.
+        //   2. Internal `vstd` container structural tags are allowed only when their
+        //      definition spelling resides inside an official SDK runtime/vstd/host header.
+        //   3. All other annotations must enter user/header source via `veriObjC(...)`
+        //      or an explicitly whitelisted declaration/container keyword.
+        llvm::StringRef ExpFile = SM.getFilename(ExpLoc);
+        if (ExpFile.ends_with("veriobjc_runtime.h")) {
+            return;
+        }
+
+        SourceLocation SpellLoc = SM.getSpellingLoc(AttrLoc);
+        if (isInternalContainerAnnotation(Ann) && isInRuntimeHeader(SpellLoc)) {
+            return;
+        }
+
+        std::string NonCanonicalDesc;
+        if (!AttrLoc.isMacroID()) {
+            NonCanonicalDesc = Ann.str();
+        } else {
+            SourceLocation Cur = AttrLoc;
+            SourceLocation TopMacroLoc = AttrLoc;
+            while (Cur.isMacroID()) {
+                TopMacroLoc = Cur;
+                Cur = SM.getImmediateExpansionRange(Cur).getBegin();
+            }
+            llvm::StringRef TopMacro = Lexer::getImmediateMacroName(TopMacroLoc, SM, Context->getLangOpts());
+            if (TopMacro.starts_with("_VERIOBJC_")) {
+                NonCanonicalDesc = TopMacro.str();
+            } else if (!isWhitelistedAnnotationMacro(TopMacro) || !isInRuntimeHeader(SpellLoc)) {
+                NonCanonicalDesc = TopMacro.empty() ? Ann.str() : TopMacro.str();
+            }
+        }
+
+        if (!NonCanonicalDesc.empty()) {
+            unsigned Line = SM.getSpellingLineNumber(ExpLoc);
+            unsigned Col = SM.getSpellingColumnNumber(ExpLoc);
+            reportError(
+                ExpLoc,
+                "VeriObjC Violation: Non-canonical VeriObjC annotation spelling '%0' on '%1' at %2:%3; use canonical '%4' (and never reference private '_VERIOBJC_*' plumbing directly)."
+            ) << NonCanonicalDesc << getDeclName() << Line << Col
+              << suggestCanonicalVeriObjCAnnotation(Ann, IsTypeAttr);
+        }
+    };
+
+    for (const auto *A : D->specific_attrs<AnnotateAttr>()) {
+        if (A->isInherited()) {
+            continue;
+        }
+        verifyAnnotationSurface(A->getLocation(), A->getAnnotation(), /*IsTypeAttr=*/false);
     }
+
+    TypeSourceInfo *TSI = nullptr;
+    if (const auto *TND = dyn_cast<TypedefNameDecl>(D)) {
+        TSI = TND->getTypeSourceInfo();
+    } else if (const auto *DD = dyn_cast<DeclaratorDecl>(D)) {
+        TSI = DD->getTypeSourceInfo();
+    }
+    if (TSI) {
+        for (TypeLoc CurTL = TSI->getTypeLoc(); !CurTL.isNull(); CurTL = CurTL.getNextTypeLoc()) {
+            if (auto ATL = CurTL.getAs<AttributedTypeLoc>()) {
+                if (const auto *ATA = dyn_cast_or_null<AnnotateTypeAttr>(ATL.getAttr())) {
+                    verifyAnnotationSurface(ATA->getLocation(), ATA->getAnnotation(), /*IsTypeAttr=*/true);
+                }
+            }
+        }
+    }
+
     return true;
 }
 namespace {
@@ -811,7 +977,7 @@ void VeriObjCVisitor::inspectCallSiteEffects(const CallExpr *CE, const FunctionD
     if (hasVeriObjCAnnotation(CalleeFD, "objc_cold") && !IsColdCaller) {
         reportError(
             CE->getExprLoc(),
-            "VeriObjC Violation: @cold function '%0' cannot be called from non-@cold function '%1'; mark the caller 'veriobjc_cold'."
+            "VeriObjC Violation: @cold function '%0' cannot be called from non-@cold function '%1'; mark the caller 'veriObjC(cold)'."
         ) << Name << CallerFD->getName();
         return;
     }

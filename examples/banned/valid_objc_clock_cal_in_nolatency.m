@@ -15,7 +15,7 @@
 #include <sys0/time.h>
 
 // ERROR: Calling @cold sys0_clock_cal_init from a @nolatency context
-__attribute__((annotate("objc_nolatency")))
+veriObjC(nolatency)
 static uint64_t hot_path_illegal_calibrate(void) {
     struct sys0_clock_cal cal;
     sys0_clock_cal_init(&cal, 3000000000ULL, (vticks){ .raw = 0ULL });

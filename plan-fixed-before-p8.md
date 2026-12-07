@@ -133,17 +133,17 @@ Spike verdict: adopt A+ as the canonical code spelling; keep `@cold` in prose vi
 - [x] Variadic expansion of N tokens to N concatenated `annotate(...)` attributes; verify two `AnnotateAttr`s on the AST for `veriObjC(cold, effect_io, effect_blocking)`, with the plugin and under stock Clang `-Werror`.
 - [x] Trailing placement on methods in both `@interface` and `@implementation`; confirm attachment in both and record trailing-only as the method rule.
 - [x] Prefix placement on an `@implementation` method: confirm the GNU-attribute form fails loud rather than silently; make it a checked fact.
-- [ ] String contracts: pick one form (`veriObjC(pre, "…")` with `__VA_OPT__`, `veriObjC_pre("…")`, or nested `veriObjC(pre("…"))`), kill the other alias.
-- [x] 7c.1 proving ground: `veriObjC_fn_effect(...)` wrapping `[[clang::annotate_type(...)]]` on a function-pointer typedef, which no plugin spelling can do.
+- [x] String contracts: pick one form (`veriObjC(pre("…"), post("…"))` nested functional tokens inside `veriObjC(...)`), kill both legacy aliases (`veriobjc_pre`/`post` and `vcontract_pre`/`post`).
+- [x] 7c.1 proving ground: `veriObjC(fn_effect(...))` wrapping `[[clang::annotate_type(...)]]` on a function-pointer typedef (private `_VERIOBJC_*` plumbing only), which no plugin spelling can do.
 - [x] clangd probe on all of the above; ban-corpus Direction 1 unchanged.
 
 ### Decide and apply
 
-- [ ] Choose one spelling for code: keep the macros, switch to `[[ ]]`, or keep macros that expand to `[[ ]]`. Record the decision and the spike results.
-- [ ] Add two rows to the decision table so the whole bundle dies at once: retirement of `@`-notation from docs (or an explicit conceptual legend), and whether `objc_sealed`/`objc_final` join the `veriobjc::` namespace.
-- [ ] Make docs and code agree: either the README uses the chosen spelling, or every `@cold`-style snippet is labelled conceptual.
-- [ ] Sweep examples, tests, diagnostics text and the friction log to the chosen spelling. Log the decision as the LG-009 addendum in `docs/veriobjc-lowlatency-frictions.md`.
-- [ ] Add a gate that fails on any non-canonical spelling outside the runtime headers. A `checks.json` descriptor is the natural home; it dogfoods the dialect.
+- [x] Choose one spelling for code: adopt `Option A+: veriObjC(...)` (with nested `pre("...")`/`post("...")`, unified `veriObjC(fn_effect(...))`, and `vconstexpr`/`vtrait` declaration keywords routing through `veriObjC(...)`). Record the decision and the spike results ([`docs/annotation-spelling-inventory-and-spike.md`](./docs/annotation-spelling-inventory-and-spike.md)).
+- [x] Add two rows to the decision table so the whole bundle dies at once: keep `@`-notation in prose via an explicit conceptual legend, and fold `sealed`/`final`/`consumed`/`flat` into `veriObjC(...)`.
+- [x] Make docs and code agree: added conceptual-syntax + trailing ObjC method-placement legends to `README.md`, `docs/spec/dialect-v0/README.md`, and `examples/README.md`.
+- [x] Sweep examples, tests, diagnostics text and the friction log to the chosen spelling. Log the decision as the `LG-009` addendum in [`docs/veriobjc-lowlatency-frictions.md`](./docs/veriobjc-lowlatency-frictions.md).
+- [x] Add a gate that fails on any non-canonical spelling outside the runtime headers (`VOBJC-META-013` in `docs/spec/dialect-v0/checks.json`, rejecting both non-canonical `objc_*`/`annotate(...)` spellings outside `rt/` and direct `_VERIOBJC_*` private plumbing everywhere).
 
 Done when: one spelling appears in code and docs, and a gate keeps it that way. **This step gates the 7c.1 guide: no guide is written until the decision is recorded.**
 

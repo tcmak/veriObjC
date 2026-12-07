@@ -7,8 +7,7 @@
 #include "rt/dispatch.h"
 #include "vstd/vector.h"
 
-__attribute__((annotate("objc_sealed")))
-__attribute__((annotate("objc_final")))
+veriObjC(sealed, final)
 @interface OrderBatchItem : VVectorItem {
 @public
     int32_t qty;

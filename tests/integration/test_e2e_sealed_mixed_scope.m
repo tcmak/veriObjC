@@ -6,7 +6,7 @@
 #include "vstd/span.h"
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @interface TelemetryFrameNode {
 @public
     int32_t stream_id;
@@ -25,8 +25,7 @@ __attribute__((objc_sealed))
 @end
 
 // Subclass 1 (8-byte payload: 4B base + 2B + 2B)
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface CompactHeartbeatNode : TelemetryFrameNode {
 @public
     uint16_t seq_no;
@@ -46,8 +45,7 @@ __attribute__((objc_final))
 @end
 
 // Subclass 2 (16-byte payload: 4B base + 4B + 4B + 4B)
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface MediumQuoteNode : TelemetryFrameNode {
 @public
     int32_t bid_ticks;
@@ -68,8 +66,7 @@ __attribute__((objc_final))
 @end
 
 // Subclass 3 (32-byte payload: 4B base + 4B pad + 8B + 8B + 4B + 4B)
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface WideOrderBookNode : TelemetryFrameNode {
 @public
     int64_t notional_cents;

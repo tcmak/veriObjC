@@ -5,18 +5,18 @@
 #include "veriobjc_runtime.h"
 #include "vstd/contracts.h"
 
-vcontract_pre("price >= 1 && price <= 100000")
-vcontract_post("result >= 1 && result <= 100000")
-veriobjc_export veriobjc_pure int64_t clamp_limit_price(int64_t price) {
+veriObjC(pre("price >= 1 && price <= 100000"))
+veriObjC(post("result >= 1 && result <= 100000"))
+veriObjC(export, pure) int64_t clamp_limit_price(int64_t price) {
     if (!vcontract_in_range_i64(price, 1, 100000)) {
         return 1;
     }
     return price;
 }
 
-vcontract_pre("bytes <= 8192")
-vcontract_post("(result & 63) == 0 && result >= bytes && result <= 8192")
-veriobjc_export veriobjc_pure uint32_t round_up_dma_frame_64(uint32_t bytes) {
+veriObjC(pre("bytes <= 8192"))
+veriObjC(post("(result & 63) == 0 && result >= bytes && result <= 8192"))
+veriObjC(export, pure) uint32_t round_up_dma_frame_64(uint32_t bytes) {
     return (bytes + 63u) & ~63u;
 }
 

@@ -74,31 +74,31 @@ static inline void init_audit_slot(
 }
 
 // 5. Effect-Annotated Primitives (@pure, @fence, @io, @cold)
-veriobjc_pure
+veriObjC(pure)
 static inline uint32_t fold_energy(int32_t x, int32_t y, uint32_t shift) {
     uint32_t mag = (uint32_t)((x >= 0 ? x : -x) + (y >= 0 ? y : -y));
     return mag << shift;
 }
 
-veriobjc_effect_fence
+veriObjC(effect_fence)
 static inline void publish_hw_doorbell(uint32_t *doorbell_mmio, uint32_t val) {
     if (doorbell_mmio) {
         *doorbell_mmio = val;
     }
 }
 
-veriobjc_effect_io
+veriObjC(effect_io)
 static inline void emit_cold_uart_trace(uint32_t fault_code) {
     (void)fault_code;
 }
 
-veriobjc_cold
+veriObjC(cold)
 void handle_cold_sensor_fault(uint32_t fault_code) {
     emit_cold_uart_trace(fault_code);
 }
 
 // 6. Hot @nolatency Pipeline Tick (DAG + vasync + SoA + vmatch + In-Place Push)
-veriobjc_nolatency
+veriObjC(nolatency)
 uint32_t execute_sensor_dag_tick(
     struct SensorParticleSoA *soa,
     uint32_t idx,
@@ -166,7 +166,7 @@ uint32_t execute_sensor_dag_tick(
 }
 
 // 7. Pinned FFI @export Boundary Function with Contract Pre/Post Annotations
-typedef struct veriobjc_packed {
+typedef struct veriObjC(packed) {
     uint32_t sensor_id;
     int32_t  delta_x;
     int32_t  delta_y;
@@ -174,9 +174,9 @@ typedef struct veriobjc_packed {
 
 vstatic_assert(sizeof(ExportedSensorFrame) == 12, "ExportedSensorFrame must be 12 bytes packed");
 
-veriobjc_export
-veriobjc_pre("frame.sensor_id < 128")
-veriobjc_post("return.generation != 0")
+veriObjC(export)
+veriObjC(pre("frame.sensor_id < 128"))
+veriObjC(post("return.generation != 0"))
 struct veriobjc_handle export_submit_sensor_frame(
     ExportedSensorFrame frame,
     struct veriobjc_handle pool_handle

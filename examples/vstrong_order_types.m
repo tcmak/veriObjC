@@ -9,7 +9,7 @@ vstrong_def(TickPrice, int64_t);
 vstrong_def(LotSize, int32_t);
 vstrong_def(SequenceId, uint64_t);
 
-veriobjc_pure
+veriObjC(pure)
 int64_t evaluate_limit_order(int64_t raw_px, int32_t raw_lots, uint64_t raw_seq) {
     auto limit_px = vstrong_make(TickPrice, raw_px);
     auto ask_px   = vstrong_make(TickPrice, 10050);

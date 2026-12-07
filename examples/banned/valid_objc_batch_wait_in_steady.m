@@ -5,8 +5,8 @@
 #include "veriobjc_runtime.h"
 #include <vstd/batch.h>
 
-struct __attribute__((annotate("objc_flat"))) corpus_breq { uint32_t id; };
-struct __attribute__((annotate("objc_flat"))) corpus_back { uint32_t id; };
+struct veriObjC(flat) corpus_breq { uint32_t id; };
+struct veriObjC(flat) corpus_back { uint32_t id; };
 
 vbatch_exchange_def(CorpusBatchEx, struct corpus_breq, struct corpus_back, 4);
 
@@ -15,7 +15,7 @@ static bool corpus_bhandler(const void *r, void *a, void *c) {
     return true;
 }
 
-__attribute__((annotate("objc_nolatency")))
+veriObjC(nolatency)
 vbatch_status_t corpus_illegal_cold_drain_in_steady(CorpusBatchEx *ex) {
     return vbatch_cold_drain_batch(ex, 4u, corpus_bhandler, NULL, NULL, NULL, NULL);
 }

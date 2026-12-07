@@ -106,7 +106,7 @@ typedef struct {
 // Reserve/pin a logical core set at boot (@cold @io only).
 // Freestanding fallback records the logical affinity mask deterministically
 // without host sched_setaffinity / POSIX calls.
-__attribute__((annotate("objc_cold"), annotate("objc_effect_io")))
+veriObjC(cold, effect_io)
 static inline vcore_set sys0_boot_reserve_cores(uint64_t core_mask, uint32_t numa_node) {
     vcore_set empty = { { 0ULL, 0ULL, 0u, 0u } };
     if (core_mask == 0ULL) {
@@ -176,7 +176,7 @@ typedef struct {
 // Reserve a statically allocated memory region as an opaque arena capability
 // (@cold @io boot-only). Sets SYS0_ARENA_FLAG_FREESTANDING so CI binds cleanly
 // onto a deterministic veriobjc_stack backing.
-__attribute__((annotate("objc_cold"), annotate("objc_effect_io")))
+veriObjC(cold, effect_io)
 static inline varena_cap sys0_boot_reserve_arena(
     void    *static_buf,
     size_t   size_bytes,

@@ -3,7 +3,7 @@
 
 extern void *malloc(size_t size);
 
-veriobjc_nolatency
+veriObjC(nolatency)
 void *allocate_in_hot_loop(size_t n) {
     return malloc(n);
 }

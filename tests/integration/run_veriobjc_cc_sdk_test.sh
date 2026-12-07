@@ -71,7 +71,7 @@ cat > "$TMP_WORK/sdk_dogfood.m" <<'EOF'
 #include <synth_c99_frame.h>
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @interface FrameStageNode {
 @public
     uint32_t stage_id;
@@ -85,8 +85,7 @@ __attribute__((objc_sealed))
 }
 @end
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface AddBiasStage : FrameStageNode {
 @public
     uint32_t bias;
@@ -100,8 +99,7 @@ __attribute__((objc_final))
 }
 @end
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface XorMixStage : FrameStageNode {
 @public
     uint32_t mask_lo;
@@ -123,7 +121,7 @@ vspan_def(StageNodeSpan, FrameStageNode *);
 static uint8_t g_file_staging[128];
 static uint8_t g_arena_backing[512];
 
-veriobjc_pure veriobjc_nolatency
+veriObjC(pure, nolatency)
 static uint32_t sum_payload_bytes(uint32_t seq_no, ConstByteSpan payload) {
     uint32_t sum = seq_no;
     for (size_t i = 0u; i < payload.len; ++i) {
@@ -161,7 +159,7 @@ static uint32_t run_sealed_stages(struct veriobjc_stack *arena, uint32_t seed) {
     return cur;
 }
 
-veriobjc_cold
+veriObjC(cold)
 int main(int argc, const char **argv) {
     if (argc < 2 || veriobjc_rt_abi_version != 2u) {
         return 2;
@@ -233,9 +231,7 @@ cat > "$TMP_WORK/sdk_smt.m" <<'EOF'
 #include <veriobjc_runtime.h>
 #include <vstd/contracts.h>
 
-vcontract_pre("val >= 0 && val <= 1000")
-vcontract_post("result >= 10 && result <= 1010")
-veriobjc_pure
+veriObjC(pure, pre("val >= 0 && val <= 1000"), post("result >= 10 && result <= 1010"))
 int32_t add_fixed_offset(int32_t val) {
     return val + 10;
 }

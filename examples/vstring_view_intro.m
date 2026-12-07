@@ -9,7 +9,7 @@
 vspan_def(WireWordSpan, uint32_t);
 vfixed_string_def(VenueTag8, 8);
 
-veriobjc_pure
+veriObjC(pure)
 uint32_t inspect_dma_packet(void) {
     uint32_t dma_words[4] = { 0x564F424Au, 100u, 200u, 300u };
     WireWordSpan window = vspan_from_array(WireWordSpan, dma_words);

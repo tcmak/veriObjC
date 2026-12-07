@@ -1,6 +1,6 @@
 // Valid stock Objective-C: calling @cold veriobjc_host_load_file_staged from a non-@cold function.
 // Compiles cleanly under plain Clang 23 (-Werror), but rejected by VeriObjC (Task 6.0.5)
-// because @cold hosted file I/O is quarantined to explicit veriobjc_cold entrypoints.
+// because @cold hosted file I/O is quarantined to explicit veriObjC(cold) entrypoints.
 #include "veriobjc_runtime.h"
 #include "veriobjc_host_io.h"
 

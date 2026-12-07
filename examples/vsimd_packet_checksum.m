@@ -4,7 +4,7 @@
 #include "veriobjc_runtime.h"
 #include "vstd/simd.h"
 
-veriobjc_nolatency int32_t run_simd_checksum_demo(void) {
+veriObjC(nolatency) int32_t run_simd_checksum_demo(void) {
     int32_t hdr_words[4] = {100, 200, 300, 400};
     int32_t body_words[4] = {1, 2, 3, 4};
     vsimd_i32x4 vhdr = vsimd_load_i32x4(hdr_words);

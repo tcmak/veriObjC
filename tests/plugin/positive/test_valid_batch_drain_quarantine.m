@@ -2,11 +2,11 @@
 #include "veriobjc_runtime.h"
 #include <vstd/batch.h>
 
-struct __attribute__((annotate("objc_flat"))) audit_req_t {
+struct veriObjC(flat) audit_req_t {
     uint32_t order_id;
 };
 
-struct __attribute__((annotate("objc_flat"))) audit_ack_t {
+struct veriObjC(flat) audit_ack_t {
     uint32_t order_id;
     uint32_t ok;
 };
@@ -22,7 +22,7 @@ static bool handle_audit_item(const void *req_raw, void *resp_raw, void *ctx) {
     return true;
 }
 
-veriobjc_nolatency
+veriObjC(nolatency)
 vbatch_status_t steady_submit_and_poll(AuditBatchEx4 *ex, uint32_t id, uint32_t *out_acks) {
     struct audit_req_t req = { id };
     vbatch_status_t rc = vbatch_submit_steady(ex, req);
@@ -33,7 +33,7 @@ vbatch_status_t steady_submit_and_poll(AuditBatchEx4 *ex, uint32_t id, uint32_t 
     return vbatch_poll_completions_steady(ex, acks, 4u, out_acks);
 }
 
-veriobjc_cold veriobjc_effect_io veriobjc_effect_blocking
+veriObjC(cold, effect_io, effect_blocking)
 vbatch_status_t cold_worker_drain_once(AuditBatchEx4 *ex, uint32_t *out_done) {
     return vbatch_cold_drain_batch(ex, 4u, handle_audit_item, NULL, NULL, NULL, out_done);
 }

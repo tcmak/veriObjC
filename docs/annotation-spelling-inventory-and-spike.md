@@ -156,11 +156,18 @@ This single structural choice delivers **three properties simultaneously**:
 | **5** | **`7c.1` C23 function-pointer type proving ground** | `typedef uint32_t (*steady_poll_fn)(void *, uint64_t) veriObjC_fn_effect(nolatency);` & `veriObjC(fn_effect(cold, effect_io, effect_blocking))` | **PASS (`rc=0`)** | **PASS (`rc=0`)** | `TypedefDecl` $\rightarrow$ `PointerType` $\rightarrow$ `ParenType` $\rightarrow$ nested `AttributedType [[clang::annotate_type(...)]]` wrapping `FunctionProtoType`. Typo fails even under `-w`. |
 | **6** | **`clangd-23` & Ban-Corpus Direction 1** | `clangd-23 --compile-commands-dir=... --check=all_a_plus_valid.m` | **PASS (`rc=0`)** | — | `clangd-23`: `All checks completed, 0 errors`. Ban-corpus Direction 1 (`-std=gnu23 -fblocks -fobjc-exceptions -Werror`) passes with zero flag changes. |
 
-### Open Micro-Choices Within `Option A+` Before Executing the Repository Sweep
+### Open Micro-Choices Within `Option A+` — **All 3 Confirmed & Closed (7 Dec 2026)**
 
-1. **Contract form (Spike Item 4):** Nested `veriObjC(pure, pre("..."), post("..."))` *(recommended: one macro family, ready for Phase 8 `veriObjC(where("..."))`)* vs separate `veriObjC_pre("...")` / `veriObjC_post("...")`.
-2. **`7c.1` function-type form (Spike Item 5):** Nested `veriObjC(fn_effect(nolatency))` *(one macro entry point `veriObjC(...)` everywhere)* vs standalone `veriObjC_fn_effect(nolatency)` (or provide `veriObjC_fn_effect` as the helper macro and allow `fn_effect(...)` inside `veriObjC(...)`).
-3. **`vconstexpr` / `vtrait` storage-class bundling:** Keep `vconstexpr` and `vtrait` as declaration keywords expanding to `veriObjC(vconstexpr) static inline` / `veriObjC(vtrait) static inline`, or require callers to write `veriObjC(vconstexpr) static inline` explicitly.
+1. **Contracts — Confirmed: nested `veriObjC(pre("..."), post("..."))`:**
+   - Phase 8's upcoming `veriObjC(where("..."))` slots into the exact same nested functional form without minting a new spelling family, and both duplicate aliases (`veriobjc_pre`/`post` and `vcontract_pre`/`post`) are retired.
+2. **`7c.1` function-type effects — Confirmed: unified `veriObjC(fn_effect(...))` + private `_VERIOBJC_*` namespace:**
+   - User code has strictly **one** annotation entry point (`veriObjC(...)`); no separate public `veriObjC_fn_effect(...)` macro is exposed. All `_VERIOBJC_*` plumbing inside `rt/include/veriobjc_runtime.h` is private and rejected in user/header code by `VOBJC-META-013`.
+3. **`vconstexpr` / `vtrait` — Confirmed: kept as declaration keywords routing through `veriObjC(...)`:**
+   - `#define vconstexpr veriObjC(vconstexpr) static inline` and `#define vtrait veriObjC(vtrait) static inline` preserve mandatory `static inline` linkage for header-only definitions while keeping the inner annotation canonical (documented alongside `VERIOBJC_SCOPED_STACK` and layout keywords `veriobjc_soa`, `veriobjc_vvariant`, `veriobjc_inplace_only`, `veriobjc_partitioned` in the notation legend).
+4. **Objective-C method placement rule — Confirmed & documented:**
+   - Always place `veriObjC(...)` in **trailing** position on Objective-C methods in both `@interface` and `@implementation` (`- (int)foo veriObjC(nolatency);`); prefix placement before `-`/`+` fails loud at compile time.
+5. **Enforcement & friction log closure:**
+   - Enforced at compile time by **`VOBJC-META-013`** (`compiler/src/AstBanChecks.cpp`, [`test_banned_noncanonical_annotation_spelling.m`](../tests/plugin/negative/test_banned_noncanonical_annotation_spelling.m), [`valid_objc_noncanonical_annotation_spelling.m`](../examples/banned/valid_objc_noncanonical_annotation_spelling.m)) and showcased in [`canonical_veriobjc_annotations.m`](../examples/canonical_veriobjc_annotations.m); logged as **`LG-009`** in [`docs/veriobjc-lowlatency-frictions.md`](./veriobjc-lowlatency-frictions.md).
 
 ---
 

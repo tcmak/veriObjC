@@ -54,7 +54,7 @@ Grading at **per-symbol granularity** allows `<hw/loopback.h>` (`Stable`) to `#i
 
 | Layer | Header(s) | Default Tier | Per-Symbol Overrides | Notes & Corpus |
 | :--- | :--- | :---: | :--- | :--- |
-| `rt` | `rt/include/veriobjc_runtime.h` | `Stable` | `28` `Frozen` (`VOBJ v1`, `RelPtr`, `veriobjc_rt_abi_version`); `13` `Experimental` (`veriStream`/`objc_hw_kernel`) | `vticks`, `vns`, and `Journal v1` / checkpoint wire helpers are **`Stable`** |
+| `rt` | `rt/include/veriobjc_runtime.h` | `Stable` | `28` `Frozen` (`VOBJ v1`, `RelPtr`, `veriobjc_rt_abi_version`); `12` `Experimental` (`veriStream`) | `veriObjC(...)`, `vticks`, `vns`, and `Journal v1` / checkpoint wire helpers are **`Stable`** |
 | `rt` | `<rt/dispatch.h>` | `Stable` | — | Closed-world static dispatch & selector hash macros |
 | `vstd` | `<vstd/atomic.h>`, `<vstd/channel.h>`, `<vstd/contracts.h>`, `<vstd/execution.h>`, `<vstd/hash.h>`, `<vstd/io.h>`, `<vstd/map.h>`, `<vstd/result.h>`, `<vstd/simd.h>`, `<vstd/span.h>`, `<vstd/stack.h>`, `<vstd/string.h>`, `<vstd/strong.h>`, `<vstd/variant.h>`, `<vstd/vector.h>` | `Stable` | — | Core Phase 3 verifiable standard library (`15` headers) |
 | `vstd` | `<vstd/timer.h>`, `<vstd/runloop.h>`, `<vstd/journal.h>`, `<vstd/blocklist.h>`, `<vstd/pad.h>`, `<vstd/batch.h>`, `<vstd/partition.h>` | `Stable` | — | Blocks `7a` + `7e` low-latency kit (`7` headers; graduated via [`docs/phase-7b-gate-evidence.md`](./phase-7b-gate-evidence.md)) |
@@ -65,7 +65,7 @@ Grading at **per-symbol granularity** allows `<hw/loopback.h>` (`Stable`) to `#i
 
 ### 3.2 Dialect Checks (`docs/spec/dialect-v0/checks.json`)
 
-- **`Stable` (`60` descriptors):** `VOBJC-DYN-001`..`018` (closed-world object/dispatch bans), `VOBJC-MEM-001`..`030` (stack/pool/CFG escape/move/effect/capability-field/clock-domain/`vblocklist`/`@partitioned` gates), `VOBJC-META-001`..`012` (`vgeneric`, `vconstexpr`, exhaustive `vmatch`, Z3 `QF_BV` contracts, annotation allowlist).
+- **`Stable` (`61` descriptors):** `VOBJC-DYN-001`..`018` (closed-world object/dispatch bans), `VOBJC-MEM-001`..`030` (stack/pool/CFG escape/move/effect/capability-field/clock-domain/`vblocklist`/`@partitioned` gates), `VOBJC-META-001`..`013` (`vgeneric`, `vconstexpr`, exhaustive `vmatch`, Z3 `QF_BV` contracts, annotation allowlist, and canonical `veriObjC(...)` surface spelling gate).
 - **`Experimental` (`4` descriptors):** `VOBJC-HW-001`..`004` (`veriStream` width/`ContextCap` & `objc_hw_kernel` zero-DSP call-graph checks).
 
 ### 3.3 Compiler Driver Flags (`veriobjc-cc`)
@@ -81,7 +81,7 @@ All `10` shipped driver flags (`--smt-verify`, `--smt-report`, `--smt-timeout-ms
 
 ### 3.5 Dialect Surface Spellings (`dialect_surface` in `docs/spec/stability.json` — Task `7f.3`)
 
-- **User-Facing Annotation Surface (`23` annotations — `Experimental` pending `7f.3` canonical-spelling decision):** `cold`, `nolatency`, `pure`, `export`, `effect_{alloc,io,blocking,fence,shared_retain}`, `sealed`, `final`, `consumed`, `flat`, `partitioned`, `vconstexpr`, `vtrait`, `soa`, `vvariant`, `inplace_only`, `specialize`, `hw_kernel`, `pre`, and `post` are cataloged in `dialect_surface.annotations` and cross-checked by `check_stability_tiers.py` against `PluginMain.cpp` and `AstBanChecks.cpp` (`isKnownVeriObjCAnnotation`). See [`docs/annotation-spelling-inventory-and-spike.md`](./annotation-spelling-inventory-and-spike.md) for the full 4-way spelling matrix and Clang 23 `[[veriobjc::cold]]` spike results.
+- **Canonical User-Facing Annotation Surface (`veriObjC(...)` — `22` `Stable` + `1` `Experimental` `hw_kernel`):** Following the Task `7f.3` Clang 23 spike and maintainer decision ([`docs/annotation-spelling-inventory-and-spike.md`](./annotation-spelling-inventory-and-spike.md), `LG-009`), all user-facing annotations use **`veriObjC(...)`** (including nested `veriObjC(pre("..."), post("..."))` contracts and `veriObjC(fn_effect(...))` for `7c.1` function-pointer types, plus declaration keywords `vconstexpr`/`vtrait` routing through `veriObjC(...)`), enforced at compile time by `VOBJC-META-013`.
 - **Internal Container Structural Tags (`16` `AnnotateAttr` tags):** Emitted solely inside `vstd` `*_def(...)` macros and graded alongside their owning container headers (`12` `Stable`, `4` `Experimental` in `<vstd/stream.h>`).
 
 ---
@@ -115,3 +115,4 @@ ctest --test-dir build -R stability_tiers_tests --output-on-failure
 - **`0.1.0+7b` (`ABI_VERSION: 1`, Post-`7b.3` Graduation):** Graduated the dogfooded Blocks `7a` + `7e` low-latency substrates (`<sys0/{time,mem,mmu}.h>`, `<vstd/{timer,runloop,journal,blocklist,pad,batch,partition}.h>`, `<host/{journal_replay,batch_worker}.h>`, `Journal v1` wire envelope, and `VOBJC-MEM-026`..`030`) from `Experimental` $\rightarrow$ **`Stable`** on the strength of [`docs/phase-7b-gate-evidence.md`](./phase-7b-gate-evidence.md) (`0` demotions).
 - **`0.1.0+7f.2` (`ABI_VERSION: 2`, Freestanding `mem*` Surface):** Added `-fno-builtin` `memcpy`, `memset`, `memmove`, and `memcmp` to `libveriobjc_rt.a` (`rt/src/veriobjc_mem.c` + `rt/abi/libveriobjc_rt_v1.symbols`), incrementing `veriobjc_rt_abi_version` `1` $\rightarrow$ `2` per the Task `7d.4` symbol-freeze rule (`0` demotions).
 - **`0.1.0+7f.3a` (`ABI_VERSION: 2`, Dialect Surface Section):** Added `dialect_surface` to `docs/spec/stability.json` (enforced by `check_stability_tiers.py` + Self-Test G against `PluginMain.cpp` and `AstBanChecks.cpp`), grading all `23` user-facing annotation surface spellings **`Experimental`** until the `7f.3` canonical-spelling decision and repository sweep close.
+- **`0.1.0+7f.3` (`ABI_VERSION: 2`, Canonical `veriObjC(...)` Surface Graduation):** Recorded the `Option A+: veriObjC(...)` spelling decision (`LG-009`), swept headers/examples/tests/diagnostics onto `veriObjC(...)`, added `VOBJC-META-013` (`Stable`) rejecting non-canonical spellings and private `_VERIOBJC_*` references outside `rt/include/veriobjc_runtime.h`, and graduated the `22` non-hardware `dialect_surface.annotations` from `Experimental` $\rightarrow$ **`Stable`** (`hw_kernel` remains `Experimental`).

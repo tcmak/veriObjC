@@ -7,7 +7,7 @@
 
 extern int usleep(unsigned int usec);
 
-veriobjc_nolatency
+veriObjC(nolatency)
 void bad_blocking_wait(vdeadline dl) {
     (void)dl;
     // ERROR: blocking POSIX call in @nolatency context

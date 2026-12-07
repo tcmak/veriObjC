@@ -86,7 +86,7 @@ typedef struct {
 // Map a pinned / hugepage / locked DMA region at boot (@cold @io only).
 // When SYS0_MAP_FLAG_HUGEPAGE_2MB is requested without SYS0_MAP_FLAG_FREESTANDING,
 // verifies 2MB granularity and 4KB backing/physical page alignment fail-closed.
-__attribute__((annotate("objc_cold"), annotate("objc_effect_io")))
+veriObjC(cold, effect_io)
 static inline vmap_cap sys0_boot_map_dma(
     void    *backing,
     uint64_t phys_addr,
@@ -120,7 +120,7 @@ static inline vmap_cap sys0_boot_map_dma(
 
 // Freestanding fallback (@cold @io): wrap a boot-reserved varena_cap as a
 // locked/mapped vmap_cap backed deterministically by static arena memory.
-__attribute__((annotate("objc_cold"), annotate("objc_effect_io")))
+veriObjC(cold, effect_io)
 static inline vmap_cap sys0_boot_map_from_arena(
     varena_cap arena,
     uint32_t   flags

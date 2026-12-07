@@ -12,7 +12,7 @@
 
 static uint8_t g_steady_buf[128];
 
-__attribute__((annotate("objc_nolatency")))
+veriObjC(nolatency)
 static size_t steady_illegal_reserve(void) {
     varena_cap cap = sys0_boot_reserve_arena(g_steady_buf, sizeof(g_steady_buf), SYS0_ARENA_FLAG_NONE);
     return sys0_arena_cap_size(cap);

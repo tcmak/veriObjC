@@ -7,7 +7,7 @@
 
 static uint8_t g_journal_staging[1024];
 
-veriobjc_nolatency
+veriObjC(nolatency)
 vjournal_status_t bad_journal_load_in_nolatency(const char *path) {
     struct veriobjc_host_io_result res =
         veriobjc_host_load_file_staged(path, g_journal_staging, sizeof(g_journal_staging));

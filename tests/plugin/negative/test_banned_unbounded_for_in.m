@@ -2,8 +2,7 @@
 #include "veriobjc_runtime.h"
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface SampleItem {
 @public
     int32_t value;
@@ -14,8 +13,7 @@ __attribute__((objc_final))
 @end
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface UnboundedContainer {
 @public
     SampleItem **dynamic_items; // Not a compile-time fixed array!

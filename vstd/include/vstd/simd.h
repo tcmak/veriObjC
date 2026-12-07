@@ -15,7 +15,7 @@ extern "C" {
 //   2. Operations match the scalar reference byte-for-byte across targets.
 // ---------------------------------------------------------------------------
 
-typedef struct __attribute__((aligned(16), annotate("objc_flat"))) {
+typedef struct veriObjC(aligned(16), flat) {
     int32_t lanes[4];
 } vsimd_i32x4;
 

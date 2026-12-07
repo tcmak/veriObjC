@@ -2,7 +2,7 @@
 #include "veriobjc_runtime.h"
 #include "vstd/vector.h"
 
-// Missing __attribute__((objc_sealed)) on subclass passed to VVector<T>
+// Missing veriObjC(sealed) on subclass passed to VVector<T>
 @interface UnsealedLotItem : VVectorItem {
 @public
     int32_t qty;

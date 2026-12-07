@@ -16,7 +16,7 @@
 #include <host/journal_replay.h>
 
 // Standalone steady-path hot step entry point for `--effects-report` & `llvm-objdump` audit
-veriobjc_nolatency
+veriObjC(nolatency)
 bool hft_pipeline_hot_step(struct hft_pipeline_ctx *pipe, struct hft_wire_frame wire_msg) {
     if (!hft_pipeline_enqueue_wire(pipe, wire_msg)) {
         return false;
@@ -24,7 +24,7 @@ bool hft_pipeline_hot_step(struct hft_pipeline_ctx *pipe, struct hft_wire_frame 
     return hft_pipeline_step_steady(pipe);
 }
 
-veriobjc_cold veriobjc_effect_io veriobjc_effect_blocking
+veriObjC(cold, effect_io, effect_blocking)
 int run_hft_reference_pipeline(void) {
     static uint8_t arena_backing[16384] __attribute__((aligned(64)));
     static struct hft_pipeline_ctx pipe;
@@ -112,7 +112,7 @@ int run_hft_reference_pipeline(void) {
 }
 
 #ifdef VERIOBJC_EXAMPLE_MAIN
-veriobjc_cold veriobjc_effect_io veriobjc_effect_blocking
+veriObjC(cold, effect_io, effect_blocking)
 int main(void) {
     return run_hft_reference_pipeline();
 }

@@ -151,7 +151,7 @@ static inline uint32_t __vvector_u32_or_zero(const void *vec_obj, const uint32_t
 #define VVECTOR_GENERIC_CAPACITY 4u
 
 __attribute__((objc_root_class))
-__attribute__((annotate("objc_sealed")))
+veriObjC(sealed)
 @interface VVectorItem {
 @public
     uint32_t item_tag;
@@ -159,8 +159,7 @@ __attribute__((annotate("objc_sealed")))
 @end
 
 __attribute__((objc_root_class))
-__attribute__((annotate("objc_sealed")))
-__attribute__((annotate("objc_final")))
+veriObjC(sealed, final)
 __attribute__((annotate("objc_vvector:4")))
 @interface VVector<T : VVectorItem *> {
 @public

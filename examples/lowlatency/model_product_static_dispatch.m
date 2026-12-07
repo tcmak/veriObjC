@@ -9,7 +9,7 @@
 
 // 1. Sealed Model Hierarchy (`TickDynamicsModel`)
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @interface TickDynamicsModel {
 @public
     int32_t spot_ticks;
@@ -23,8 +23,7 @@ __attribute__((objc_sealed))
 }
 @end
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface DriftTickModel : TickDynamicsModel {
 @public
     int32_t drift_per_step;
@@ -38,8 +37,7 @@ __attribute__((objc_final))
 }
 @end
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface MeanRevertTickModel : TickDynamicsModel {
 @public
     int32_t anchor_ticks;
@@ -57,7 +55,7 @@ __attribute__((objc_final))
 
 // 2. Sealed Product Hierarchy (`PayoffProduct`) — decoupled from concrete model!
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @interface PayoffProduct {
 @public
     int32_t notional_lots;
@@ -71,8 +69,7 @@ __attribute__((objc_sealed))
 }
 @end
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface VanillaCallProduct : PayoffProduct {
 @public
     int32_t strike_ticks;
@@ -87,8 +84,7 @@ __attribute__((objc_final))
 }
 @end
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface DigitalCapProduct : PayoffProduct {
 @public
     int32_t trigger_ticks;
@@ -108,7 +104,7 @@ vspan_def(PayoffProductSpan, PayoffProduct *);
 // Polymorphic valuation engine: dispatches across BOTH `@sealed` hierarchies via
 // lowered 16-bit tag switches (`@__veriobjc_dispatch_*`) with zero `objc_msgSend`.
 __attribute__((noinline))
-veriobjc_nolatency
+veriObjC(nolatency)
 int32_t price_portfolio_step(
     TickDynamicsModel *model,
     PayoffProductSpan products,
@@ -126,7 +122,7 @@ int32_t price_portfolio_step(
     return total_payoff;
 }
 
-veriobjc_nolatency
+veriObjC(nolatency)
 int run_model_product_dispatch_belief(void) {
     uint8_t arena_mem[512] __attribute__((aligned(16)));
     struct veriobjc_stack stack;

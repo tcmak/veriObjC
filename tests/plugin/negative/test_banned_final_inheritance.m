@@ -1,12 +1,12 @@
-// Negative test: inheriting from a class marked __attribute__((objc_final)) is banned
+// Negative test: inheriting from a class marked veriObjC(final) is banned
+#include "veriobjc_runtime.h"
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface FinalCodec
 - (void)encode;
 @end
 
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @interface IllegalSubCodec : FinalCodec
 - (void)encode;
 @end

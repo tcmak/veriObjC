@@ -17,7 +17,7 @@ struct veriobjc_partitioned PartitionedBookTable4 {
     WorkerStatsSlot lanes[4];
 };
 
-veriobjc_nolatency
+veriObjC(nolatency)
 bool run_pad_partitioned_demo(void) {
     struct PartitionedBookTable4 table = {};
     if (!vpad_is_cacheline_aligned(&table.lanes[0]) ||

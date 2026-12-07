@@ -6,7 +6,7 @@ struct NonFlatExportRecord {
     void *raw_internal_ptr;
 };
 
-veriobjc_export
+veriObjC(export)
 uint32_t export_bad_boundary(struct NonFlatExportRecord rec) {
     return rec.id;
 }

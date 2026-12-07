@@ -10,7 +10,7 @@ vspan_def(ConstPayloadSpan, const uint8_t);
 
 static uint8_t g_c99_staging_buf[256];
 
-veriobjc_pure veriobjc_nolatency
+veriObjC(pure, nolatency)
 uint32_t fold_validated_c99_payload(uint32_t seq_no, ConstPayloadSpan payload, size_t aligned_bytes) {
     uint32_t acc = seq_no ^ (uint32_t)aligned_bytes;
     for (size_t i = 0u; i < payload.len; ++i) {
@@ -22,7 +22,7 @@ uint32_t fold_validated_c99_payload(uint32_t seq_no, ConstPayloadSpan payload, s
     return acc;
 }
 
-veriobjc_cold
+veriObjC(cold)
 int32_t stage_and_validate_c99_frame(
     const char *path,
     struct veriobjc_stack *scratch_stack,

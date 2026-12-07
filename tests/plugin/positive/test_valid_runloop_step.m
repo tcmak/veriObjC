@@ -7,7 +7,7 @@
 #include <vstd/timer.h>
 #include <vstd/runloop.h>
 
-struct __attribute__((annotate("objc_flat"))) step_event_t {
+struct veriObjC(flat) step_event_t {
     uint32_t id;
     uint32_t qty;
 };
@@ -24,7 +24,7 @@ struct step_engine_state {
     uint64_t       total_qty;
 };
 
-veriobjc_nolatency
+veriObjC(nolatency)
 static uint32_t poll_events_nolatency(void *ctx, vticks now, uint32_t budget) {
     (void)now;
     struct step_engine_state *st = (struct step_engine_state *)ctx;
@@ -39,7 +39,7 @@ static uint32_t poll_events_nolatency(void *ctx, vticks now, uint32_t budget) {
     return drained;
 }
 
-veriobjc_nolatency
+veriObjC(nolatency)
 vrunloop_status_t run_steady_step(StepRunloop *loop, vticks now, struct vrunloop_step_result *trace) {
     return vrunloop_step(loop, now, trace);
 }

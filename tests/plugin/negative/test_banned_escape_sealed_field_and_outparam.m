@@ -4,7 +4,7 @@
 #include "rt/dispatch.h"
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @interface SinkBaseNode {
 @public
     int32_t base_id;
@@ -16,8 +16,7 @@ __attribute__((objc_sealed))
 - (int32_t)evalMetric { return base_id; }
 @end
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface SinkSmallNode : SinkBaseNode {
 @public
     int32_t delta;
@@ -29,8 +28,7 @@ __attribute__((objc_final))
 - (int32_t)evalMetric { return base_id + delta; }
 @end
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface SinkLargeNode : SinkBaseNode {
 @public
     int64_t accum_lo;

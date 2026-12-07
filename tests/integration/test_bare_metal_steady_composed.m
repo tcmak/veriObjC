@@ -35,19 +35,19 @@ extern int run_pipeline_checkpoint_replay_belief(void);
 
 // --- Composed @sealed hierarchy + 7a.1..7a.5 steady pipeline ----------------
 
-__attribute__((objc_root_class, objc_sealed))
+__attribute__((objc_root_class)) veriObjC(sealed)
 @interface BareMetalOrderRule
 - (uint32_t)scoreLots:(uint32_t)lots;
 @end
 
-__attribute__((objc_final))
+veriObjC(final)
 @interface BareMetalPassiveRule : BareMetalOrderRule {
 @public
     uint32_t bonus;
 }
 @end
 
-__attribute__((objc_final))
+veriObjC(final)
 @interface BareMetalAggressiveRule : BareMetalOrderRule {
 @public
     uint32_t penalty;
@@ -72,7 +72,7 @@ __attribute__((objc_final))
 }
 @end
 
-struct __attribute__((annotate("objc_flat"))) bm_order_msg {
+struct veriObjC(flat) bm_order_msg {
     uint32_t lots;
     uint32_t is_passive;
 };
@@ -93,12 +93,12 @@ struct bm_steady_state {
     uint32_t       timers_fired;
 };
 
-veriobjc_nolatency
+veriObjC(nolatency)
 static uint32_t bm_score_with_rule(BareMetalOrderRule *rule, uint32_t lots) {
     return [rule scoreLots:lots];
 }
 
-veriobjc_nolatency
+veriObjC(nolatency)
 static uint32_t bm_eval_order(varena_cap cap, struct bm_order_msg msg) {
     struct veriobjc_stack scratch;
     if (!sys0_arena_cap_bind_stack(cap, &scratch)) {
@@ -123,7 +123,7 @@ static uint32_t bm_eval_order(varena_cap cap, struct bm_order_msg msg) {
     return bm_score_with_rule(a, msg.lots);
 }
 
-veriobjc_nolatency
+veriObjC(nolatency)
 static uint32_t bm_poll_orders(void *ctx, vticks now, uint32_t budget) {
     struct bm_steady_state *st = (struct bm_steady_state *)ctx;
     struct bm_order_msg batch[4];
@@ -147,7 +147,7 @@ static uint32_t bm_poll_orders(void *ctx, vticks now, uint32_t budget) {
     return drained;
 }
 
-veriobjc_nolatency
+veriObjC(nolatency)
 static uint32_t bm_poll_timers(void *ctx, vticks now, uint32_t budget) {
     struct bm_steady_state *st = (struct bm_steady_state *)ctx;
     uint32_t expired[4];
@@ -163,7 +163,7 @@ static uint8_t g_bm_dma_page[4096] __attribute__((aligned(4096)));
 static uint8_t g_bm_arena_buf[2048] __attribute__((aligned(64)));
 static uint8_t g_bm_journal_wire[1024] __attribute__((aligned(16)));
 
-veriobjc_cold veriobjc_effect_io
+veriObjC(cold, effect_io)
 static int run_composed_bare_metal_suite(void) {
     // 1. Verify runtime ABI anchor from libveriobjc_rt.a (bumped to 2 in Task 7f.2)
     if (veriobjc_rt_abi_version != 2u) {
@@ -276,7 +276,7 @@ static int run_composed_bare_metal_suite(void) {
     return 0;
 }
 
-veriobjc_cold veriobjc_effect_io
+veriObjC(cold, effect_io)
 int bare_metal_main(void) {
     return run_composed_bare_metal_suite();
 }

@@ -7,13 +7,13 @@ extern "C" {
 #include <host/batch_worker.h>
 }
 
-struct __attribute__((annotate("objc_flat"))) persist_req {
+struct veriObjC(flat) persist_req {
     uint64_t seq;
     uint32_t amount;
     uint32_t flags;
 };
 
-struct __attribute__((annotate("objc_flat"))) persist_resp {
+struct veriObjC(flat) persist_resp {
     uint64_t seq;
     uint32_t status_code;
     uint32_t checksum;

@@ -4,7 +4,7 @@
 #include "vstd/span.h"
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @interface CompSpanBase {
 @public
     int32_t kind_code;
@@ -16,8 +16,7 @@ __attribute__((objc_sealed))
 - (int32_t)score { return kind_code; }
 @end
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface CompSpanWide : CompSpanBase {
 @public
     int64_t wide_a;

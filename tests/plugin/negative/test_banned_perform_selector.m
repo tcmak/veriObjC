@@ -1,7 +1,7 @@
 // Negative test: performSelector: / performSelector:afterDelay: deferred dynamic dispatch is banned
+#include "veriobjc_runtime.h"
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface CommandActor
 - (void)performSelector:(SEL)aSelector;
 @end

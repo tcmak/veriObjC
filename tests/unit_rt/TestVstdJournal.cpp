@@ -34,12 +34,12 @@ std::vector<uint8_t> load_journal_fixture(const char *rel_path) {
 } // namespace
 
 // Deterministic state machine for Run -> Journal -> Replay bit-exact verification
-struct __attribute__((annotate("objc_flat"))) jnl_order_cmd {
+struct veriObjC(flat) jnl_order_cmd {
     uint32_t acct_id;
     int32_t  delta_qty;
 };
 
-struct __attribute__((annotate("objc_flat"))) jnl_book_state {
+struct veriObjC(flat) jnl_book_state {
     uint64_t last_tick;
     int64_t  net_position;
     uint32_t spsc_events;

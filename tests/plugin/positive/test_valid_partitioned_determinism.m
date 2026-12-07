@@ -2,14 +2,14 @@
 #include "veriobjc_runtime.h"
 #include <vstd/partition.h>
 
-struct __attribute__((annotate("objc_flat"))) lane_digest_t {
+struct veriObjC(flat) lane_digest_t {
     uint64_t acc;
     uint64_t count;
 };
 
 vpartition_table_def(DetLaneTable4, struct lane_digest_t, 4);
 
-veriobjc_nolatency
+veriObjC(nolatency)
 void steady_eval_partition_worker(
     uint64_t seed,
     uint32_t total_items,

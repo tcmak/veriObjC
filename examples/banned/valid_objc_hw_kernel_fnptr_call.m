@@ -5,7 +5,7 @@
 
 typedef int32_t (*kernel_step_fn_t)(int32_t, int32_t);
 
-__attribute__((annotate("objc_hw_kernel")))
+veriObjC(hw_kernel)
 int32_t valid_objc_hw_kernel_indirect_fnptr(kernel_step_fn_t step, int32_t a, int32_t b) {
     return step(a, b);
 }

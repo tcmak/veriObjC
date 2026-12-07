@@ -6,14 +6,14 @@
 #include "veriobjc_runtime.h"
 #include <vstd/partition.h>
 
-struct __attribute__((annotate("objc_flat"))) worker_mc_out {
+struct veriObjC(flat) worker_mc_out {
     uint64_t sum_low16;
     uint64_t evaluated;
 };
 
 vpartition_table_def(McPartitionTable4, struct worker_mc_out, 4);
 
-veriobjc_nolatency
+veriObjC(nolatency)
 static void run_mc_worker_lane(
     uint64_t seed,
     uint32_t total_items,
@@ -43,7 +43,7 @@ static void run_mc_worker_lane(
     table->lanes[w].value.evaluated = (uint64_t)sl.item_count;
 }
 
-veriobjc_nolatency
+veriObjC(nolatency)
 vpartition_status_t run_partitioned_determinism_demo(void) {
     uint8_t arenas[4][128] __attribute__((aligned(64)));
     McPartitionTable4 tbl = {};

@@ -21,7 +21,7 @@
 //         `MaxWorkPerPollable` in [1, 4096]) enforced at compile time via
 //         `_Static_assert` / `static_assert`.
 //       * `@blocking` / `@io` / `@alloc` / `@cold` calls inside any
-//         `veriobjc_nolatency` step function or `veriobjc_nolatency` pollable
+//         `veriObjC(nolatency)` step function or `veriObjC(nolatency)` pollable
 //         callback are rejected at compile time by the shipped Task 2.8.1
 //         effect gate (`AstBanChecks.cpp`).
 //       * SPSC single-producer invariant (`vspsc_channel`) and static ring
@@ -35,7 +35,7 @@
 //         Static AST/CFG loop-trip (`lmax`) discharge on arbitrary user loops
 //         is deferred to Block 7c (Candidate 7c.3, gated on Block 7b evidence).
 //       * Indirect `vrunloop_poll_fn` callbacks registered into `vrunloop_def`
-//         must carry `veriobjc_nolatency` by convention in 7a because C function
+//         must carry `veriObjC(nolatency)` by convention in 7a because C function
 //         pointer types do not yet carry effect qualifiers (recorded as LG-002
 //         in `docs/veriobjc-lowlatency-frictions.md` for Candidate 7c.1).
 //         Direct inline adapters (`vrunloop_drain_spsc`, `vrunloop_drain_dma_ring`,

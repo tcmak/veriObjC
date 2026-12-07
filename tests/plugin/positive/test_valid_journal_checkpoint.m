@@ -2,14 +2,14 @@
 #include "veriobjc_runtime.h"
 #include <vstd/journal.h>
 
-struct __attribute__((annotate("objc_flat"))) snap_state_t {
+struct veriObjC(flat) snap_state_t {
     uint64_t seq_applied;
     int64_t  net_lots;
 };
 
 vjournal_def(CkptJournal8, 8);
 
-veriobjc_nolatency
+veriObjC(nolatency)
 vjournal_status_t steady_emit_checkpoint(
     CkptJournal8 *jnl,
     vticks now,

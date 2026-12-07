@@ -1,8 +1,7 @@
 #include "veriobjc_runtime.h"
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface FixTagValidator {
 @public
     uint32_t session_id;

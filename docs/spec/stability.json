@@ -43,7 +43,6 @@
         "VERIOBJC_TAPE_ERR_REL_LINK": "Frozen",
         "veriobjc_tape_validate_v1": "Frozen",
         "veriobjc_rt_abi_version": "Frozen",
-        "veriobjc_hw_kernel": "Experimental",
         "vstream_def": "Experimental",
         "veriobjc_clog2": "Experimental",
         "veriobjc_cmux": "Experimental",
@@ -350,6 +349,7 @@
     "VOBJC-META-010": "Stable",
     "VOBJC-META-011": "Stable",
     "VOBJC-META-012": "Stable",
+    "VOBJC-META-013": "Stable",
     "VOBJC-HW-001": "Experimental",
     "VOBJC-HW-002": "Experimental",
     "VOBJC-HW-003": "Experimental",
@@ -384,214 +384,191 @@
     }
   ],
   "dialect_surface": {
-    "note": "Task 7f.3 surface-spelling governance: user-facing annotation spellings are graded Experimental until the 7f.3 canonical-spelling decision and sweep close (separating surface syntax from the per-symbol C ABI/macro grades in headers[]).",
+    "note": "Task 7f.3 closed: unified canonical code spelling `veriObjC(...)` (with nested `pre(...)`/`post(...)`, `fn_effect(...)`, trailing ObjC method placement, private `_VERIOBJC_*` namespace, and `vconstexpr`/`vtrait` declaration keywords) enforced by VOBJC-META-013.",
     "annotations": [
       {
         "id": "cold",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "veriObjC(cold)",
         "conceptual_doc_spelling": "@cold",
-        "macro_spellings": ["veriobjc_cold"],
         "plugin_tag": "objc_cold",
-        "c23_candidate": "[[veriobjc::cold]]",
-        "checks_json_refs": ["VOBJC-MEM-007", "VOBJC-MEM-008", "VOBJC-MEM-025", "VOBJC-MEM-026", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-MEM-007", "VOBJC-MEM-008", "VOBJC-MEM-025", "VOBJC-MEM-026", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "nolatency",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "veriObjC(nolatency)",
         "conceptual_doc_spelling": "@nolatency",
-        "macro_spellings": ["veriobjc_nolatency"],
         "plugin_tag": "objc_nolatency",
-        "c23_candidate": "[[veriobjc::nolatency]]",
-        "checks_json_refs": ["VOBJC-DYN-012", "VOBJC-MEM-002", "VOBJC-MEM-007", "VOBJC-MEM-008", "VOBJC-MEM-023", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-DYN-012", "VOBJC-MEM-002", "VOBJC-MEM-007", "VOBJC-MEM-008", "VOBJC-MEM-023", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "pure",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "veriObjC(pure)",
         "conceptual_doc_spelling": "@pure",
-        "macro_spellings": ["veriobjc_pure"],
         "plugin_tag": "objc_pure",
-        "c23_candidate": "[[veriobjc::pure]]",
-        "checks_json_refs": ["VOBJC-MEM-007", "VOBJC-MEM-008", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-MEM-007", "VOBJC-MEM-008", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "export",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "veriObjC(export)",
         "conceptual_doc_spelling": "@export",
-        "macro_spellings": ["veriobjc_export"],
         "plugin_tag": "objc_export",
-        "c23_candidate": "[[veriobjc::export]]",
-        "checks_json_refs": ["VOBJC-MEM-022", "VOBJC-META-006", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-MEM-022", "VOBJC-META-006", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "effect_alloc",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "veriObjC(effect_alloc)",
         "conceptual_doc_spelling": "@alloc",
-        "macro_spellings": ["veriobjc_effect_alloc"],
         "plugin_tag": "objc_effect_alloc",
-        "c23_candidate": "[[veriobjc::effect_alloc]]",
-        "checks_json_refs": ["VOBJC-MEM-008", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-MEM-008", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "effect_io",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "veriObjC(effect_io)",
         "conceptual_doc_spelling": "@io",
-        "macro_spellings": ["veriobjc_effect_io"],
         "plugin_tag": "objc_effect_io",
-        "c23_candidate": "[[veriobjc::effect_io]]",
-        "checks_json_refs": ["VOBJC-MEM-008", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-MEM-008", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "effect_blocking",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "veriObjC(effect_blocking)",
         "conceptual_doc_spelling": "@blocking",
-        "macro_spellings": ["veriobjc_effect_blocking"],
         "plugin_tag": "objc_effect_blocking",
-        "c23_candidate": "[[veriobjc::effect_blocking]]",
-        "checks_json_refs": ["VOBJC-MEM-002", "VOBJC-MEM-008", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-MEM-002", "VOBJC-MEM-008", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "effect_fence",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "veriObjC(effect_fence)",
         "conceptual_doc_spelling": "@fence",
-        "macro_spellings": ["veriobjc_effect_fence"],
         "plugin_tag": "objc_effect_fence",
-        "c23_candidate": "[[veriobjc::effect_fence]]",
-        "checks_json_refs": ["VOBJC-MEM-008", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-MEM-008", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "effect_shared_retain",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "veriObjC(effect_shared_retain)",
         "conceptual_doc_spelling": "@shared",
-        "macro_spellings": ["veriobjc_effect_shared_retain"],
         "plugin_tag": "objc_effect_shared_retain",
-        "c23_candidate": "[[veriobjc::effect_shared_retain]]",
-        "checks_json_refs": ["VOBJC-MEM-003", "VOBJC-MEM-008", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-MEM-003", "VOBJC-MEM-008", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "sealed",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "veriObjC(sealed)",
         "conceptual_doc_spelling": "@sealed",
-        "macro_spellings": [],
         "plugin_tag": "objc_sealed",
-        "c23_candidate": "[[veriobjc::sealed]]",
-        "checks_json_refs": ["VOBJC-DYN-014", "VOBJC-DYN-015", "VOBJC-DYN-017", "VOBJC-DYN-018", "VOBJC-META-002", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-DYN-014", "VOBJC-DYN-015", "VOBJC-DYN-017", "VOBJC-DYN-018", "VOBJC-META-002", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "final",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "veriObjC(final)",
         "conceptual_doc_spelling": "@final",
-        "macro_spellings": [],
         "plugin_tag": "objc_final",
-        "c23_candidate": "[[veriobjc::final]]",
-        "checks_json_refs": ["VOBJC-DYN-014", "VOBJC-DYN-016", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-DYN-014", "VOBJC-DYN-016", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "consumed",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "veriObjC(consumed)",
         "conceptual_doc_spelling": "@owned (consumed param)",
-        "macro_spellings": [],
         "plugin_tag": "objc_consumed",
-        "c23_candidate": "[[veriobjc::consumed]]",
-        "checks_json_refs": ["VOBJC-MEM-013", "VOBJC-MEM-014", "VOBJC-MEM-015", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-MEM-013", "VOBJC-MEM-014", "VOBJC-MEM-015", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "flat",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "veriObjC(flat)",
         "conceptual_doc_spelling": "@flat",
-        "macro_spellings": [],
         "plugin_tag": "objc_flat",
-        "c23_candidate": "[[veriobjc::flat]]",
-        "checks_json_refs": ["VOBJC-MEM-016", "VOBJC-MEM-017", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-MEM-016", "VOBJC-MEM-017", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "partitioned",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "veriObjC(partitioned) / veriobjc_partitioned",
         "conceptual_doc_spelling": "@partitioned",
-        "macro_spellings": ["veriobjc_partitioned"],
         "plugin_tag": "objc_partitioned",
-        "c23_candidate": "[[veriobjc::partitioned]]",
-        "checks_json_refs": ["VOBJC-MEM-030", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-MEM-030", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "vconstexpr",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "vconstexpr (routes through veriObjC(vconstexpr) static inline)",
         "conceptual_doc_spelling": "vconstexpr",
-        "macro_spellings": ["vconstexpr"],
         "plugin_tag": "objc_vconstexpr",
-        "c23_candidate": "[[veriobjc::vconstexpr]]",
-        "checks_json_refs": ["VOBJC-META-005", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-META-005", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "vtrait",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "vtrait (routes through veriObjC(vtrait) static inline)",
         "conceptual_doc_spelling": "vtrait",
-        "macro_spellings": ["vtrait"],
         "plugin_tag": "objc_vtrait",
-        "c23_candidate": "[[veriobjc::vtrait]]",
-        "checks_json_refs": ["VOBJC-META-005", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-META-005", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "soa",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "veriObjC(soa) / veriobjc_soa",
         "conceptual_doc_spelling": "@soa",
-        "macro_spellings": ["veriobjc_soa"],
         "plugin_tag": "objc_soa",
-        "c23_candidate": "[[veriobjc::soa]]",
-        "checks_json_refs": ["VOBJC-MEM-016", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-MEM-016", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "vvariant",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "veriObjC(vvariant) / veriobjc_vvariant",
         "conceptual_doc_spelling": "vvariant",
-        "macro_spellings": ["veriobjc_vvariant"],
         "plugin_tag": "objc_vvariant",
-        "c23_candidate": "[[veriobjc::vvariant]]",
-        "checks_json_refs": ["VOBJC-META-009", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-META-009", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "inplace_only",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "veriObjC(inplace_only) / veriobjc_inplace_only",
         "conceptual_doc_spelling": "@inplace",
-        "macro_spellings": ["veriobjc_inplace_only"],
         "plugin_tag": "objc_inplace_only",
-        "c23_candidate": "[[veriobjc::inplace_only]]",
-        "checks_json_refs": ["VOBJC-MEM-021", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-MEM-021", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "specialize",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "veriObjC(specialize)",
         "conceptual_doc_spelling": "(banned ad-hoc specialization)",
-        "macro_spellings": ["veriobjc_specialize"],
         "plugin_tag": "objc_specialize",
-        "c23_candidate": "[[veriobjc::specialize]]",
-        "checks_json_refs": ["VOBJC-META-003", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-META-003", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "hw_kernel",
         "tier": "Experimental",
+        "canonical_spelling": "veriObjC(hw_kernel)",
         "conceptual_doc_spelling": "@hw_kernel",
-        "macro_spellings": ["veriobjc_hw_kernel"],
         "plugin_tag": "objc_hw_kernel",
-        "c23_candidate": "[[veriobjc::hw_kernel]]",
-        "checks_json_refs": ["VOBJC-HW-003", "VOBJC-HW-004", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-HW-003", "VOBJC-HW-004", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "pre",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "veriObjC(pre(\"...\"))",
         "conceptual_doc_spelling": "@pre",
-        "macro_spellings": ["veriobjc_pre", "vcontract_pre"],
         "plugin_tag": "objc_pre:",
-        "c23_candidate": "[[veriobjc::pre(\"...\")]]",
-        "checks_json_refs": ["VOBJC-META-011", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-META-011", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "post",
-        "tier": "Experimental",
+        "tier": "Stable",
+        "canonical_spelling": "veriObjC(post(\"...\"))",
         "conceptual_doc_spelling": "@post",
-        "macro_spellings": ["veriobjc_post", "vcontract_post"],
         "plugin_tag": "objc_post:",
-        "c23_candidate": "[[veriobjc::post(\"...\")]]",
-        "checks_json_refs": ["VOBJC-META-011", "VOBJC-META-012"]
+        "checks_json_refs": ["VOBJC-META-011", "VOBJC-META-012", "VOBJC-META-013"]
       }
     ],
     "internal_container_tags": [

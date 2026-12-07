@@ -12,7 +12,7 @@
 // Fixed-point Q16 scale: 256 == 1.0
 #define FP_ONE_Q8        256
 
-struct __attribute__((annotate("objc_flat"))) trace_node_q8 {
+struct veriObjC(flat) trace_node_q8 {
     int32_t  value_q8;
     int32_t  w0_q8;
     int32_t  w1_q8;
@@ -31,7 +31,7 @@ vblocklist_def(OpTraceTape, struct trace_node_q8, 4, 8);
 //   n2 = 2.0 * x0 + 0.5 * x1
 //   n3 = 1.5 * n2 + 1.0 * x0  => d(n3)/d(x0) = 1.5*2.0 + 1.0 = 4.0 (1024 in Q8)
 //                             => d(n3)/d(x1) = 1.5*0.5       = 0.75 (192 in Q8)
-veriobjc_pure veriobjc_nolatency
+veriObjC(pure, nolatency)
 int run_arena_trace_reverse_sweep(int32_t x0_q8, int32_t x1_q8, int32_t *out_dx0_q8, int32_t *out_dx1_q8) {
     uint8_t stack_buf[2048] __attribute__((aligned(64)));
     struct veriobjc_stack arena;

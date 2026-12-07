@@ -11,13 +11,13 @@ typedef struct {
     int32_t step_q16;
 } SynthState;
 
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @protocol AudioProcessorProtocol
 - (int32_t)processNextSample:(SynthState *)state;
 @end
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @interface AudioNode <AudioProcessorProtocol> {
 @public
     bool isActive;
@@ -33,8 +33,7 @@ __attribute__((objc_sealed))
 }
 @end
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface SineOscillator : AudioNode {
 @public
     int32_t amplitude_scale;
@@ -53,8 +52,7 @@ __attribute__((objc_final))
 }
 @end
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface SubBassOscillator : AudioNode {
 @public
     int64_t sub_accum_q16;

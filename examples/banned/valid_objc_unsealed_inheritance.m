@@ -1,6 +1,7 @@
-// Valid stock Objective-C: open-world subclassing without __attribute__((objc_sealed)).
+// Valid stock Objective-C: open-world subclassing without veriObjC(sealed).
 // Rejected by VeriObjC because polymorphic inheritance hierarchies must be @sealed
 // so closed-world 16-bit tag-switched dispatch tables can be statically synthesized.
+#include "veriobjc_runtime.h"
 #include <stdint.h>
 
 __attribute__((objc_root_class))

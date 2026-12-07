@@ -13,7 +13,7 @@
 #define PPD_TRIALS    16u
 #define PPD_VOBJ_TAG  0x5044u
 
-struct __attribute__((annotate("objc_flat"))) ppd_lane_result {
+struct veriObjC(flat) ppd_lane_result {
     uint64_t payoff_sum;
     uint64_t digest_xor;
     uint32_t paths_done;
@@ -25,7 +25,7 @@ _Static_assert(sizeof(struct ppd_lane_result) == 24u,
 
 vpartition_table_def(PpdPartitionTable4, struct ppd_lane_result, PPD_WORKERS);
 
-veriobjc_nolatency
+veriObjC(nolatency)
 static void execute_partitioned_worker_lane(
     uint64_t seed,
     uint32_t total_paths,
@@ -71,7 +71,7 @@ static void execute_partitioned_worker_lane(
 }
 
 // Pure serial reference over `[0, total_paths)` on a single arena (zero partitioning)
-veriobjc_nolatency
+veriObjC(nolatency)
 static uint64_t execute_unpartitioned_serial_sum(uint64_t seed, uint32_t total_paths) {
     uint64_t sum = 0ULL;
     for (uint32_t g = 0u; g < total_paths; ++g) {
@@ -82,7 +82,7 @@ static uint64_t execute_unpartitioned_serial_sum(uint64_t seed, uint32_t total_p
     return sum;
 }
 
-veriobjc_cold veriobjc_effect_io
+veriObjC(cold, effect_io)
 int run_parallel_partitioned_determinism_gate(char *out_m6_line, size_t line_cap) {
     static uint8_t worker_arenas[PPD_WORKERS][256] __attribute__((aligned(64)));
     static PpdPartitionTable4 tbl_forward valign_cacheline;
@@ -169,7 +169,7 @@ int run_parallel_partitioned_determinism_gate(char *out_m6_line, size_t line_cap
 }
 
 #ifdef VERIOBJC_EXAMPLE_MAIN
-veriobjc_cold veriobjc_effect_io
+veriObjC(cold, effect_io)
 int main(void) {
     char m6_line[256];
     return run_parallel_partitioned_determinism_gate(m6_line, sizeof(m6_line));

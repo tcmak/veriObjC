@@ -2,8 +2,7 @@
 #include "veriobjc_runtime.h"
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface AudioFrame {
 @public
     int32_t sample;
@@ -18,8 +17,7 @@ __attribute__((objc_final))
 @end
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface FixedFrameBatch {
 @public
     AudioFrame *frames[8];

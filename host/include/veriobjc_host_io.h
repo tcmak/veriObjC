@@ -49,7 +49,7 @@ struct __attribute__((annotate("objc_vresult"))) veriobjc_host_io_result {
 #define veriobjc_host_slice_as_span(SpanName, slice_expr) \
     ((SpanName){ .data = (slice_expr).data, .len = (slice_expr).len })
 
-__attribute__((annotate("objc_cold"), annotate("objc_effect_io"), annotate("objc_effect_blocking")))
+veriObjC(cold, effect_io, effect_blocking)
 static inline struct veriobjc_host_io_result veriobjc_host_load_file_staged(
     const char *path,
     uint8_t *staging_buf,

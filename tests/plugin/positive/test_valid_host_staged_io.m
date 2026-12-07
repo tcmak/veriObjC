@@ -7,7 +7,7 @@ vspan_def(ConstStagingSpan, const uint8_t);
 
 static uint8_t g_file_staging[256];
 
-veriobjc_pure veriobjc_nolatency
+veriObjC(pure, nolatency)
 uint32_t checksum_staged_bytes(ConstStagingSpan bytes) {
     uint32_t acc = 0u;
     for (size_t i = 0u; i < bytes.len; ++i) {
@@ -19,7 +19,7 @@ uint32_t checksum_staged_bytes(ConstStagingSpan bytes) {
     return acc;
 }
 
-veriobjc_cold
+veriObjC(cold)
 int32_t load_and_verify_config_blob(const char *path, uint32_t *out_crc) {
     struct veriobjc_host_io_result res =
         veriobjc_host_load_file_staged(path, g_file_staging, sizeof(g_file_staging));

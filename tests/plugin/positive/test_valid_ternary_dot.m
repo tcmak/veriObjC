@@ -5,7 +5,7 @@
 vstream_def(ActivationStream512, int8_t, 512);
 vstream_def(PackedTernaryWeights512, uint8_t, 128);
 
-veriobjc_hw_kernel
+veriObjC(hw_kernel)
 int32_t evaluate_ternary_dot_512(
     const ActivationStream512 *act,
     const PackedTernaryWeights512 *weights

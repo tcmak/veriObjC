@@ -6,7 +6,7 @@
 #include <vstd/io.h>
 #include <vstd/journal.h>
 
-struct __attribute__((annotate("objc_flat"))) steady_fill_evt {
+struct veriObjC(flat) steady_fill_evt {
     uint32_t order_id;
     uint32_t fill_qty;
 };
@@ -15,7 +15,7 @@ vspsc_channel_def(FillChan, struct steady_fill_evt, 8);
 vdma_ring_def(OutWireRing, 16, 8);
 vjournal_def(SteadyJournal, 16);
 
-veriobjc_nolatency
+veriObjC(nolatency)
 vjournal_status_t steady_publish_and_journal(
     SteadyJournal *jnl,
     FillChan *chan,

@@ -4,7 +4,7 @@
 
 vspan_def(ByteSpan, uint8_t);
 
-veriobjc_pure
+veriObjC(pure)
 uint32_t parse_wire_slice(void) {
     uint8_t dma_frame[8] = { 'V', 'O', 'B', 'J', 1, 2, 3, 4 };
     ByteSpan sp = vspan_from_array(ByteSpan, dma_frame);

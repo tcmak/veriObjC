@@ -1,4 +1,5 @@
-// Negative test: inheritance hierarchy without __attribute__((objc_sealed)) is banned
+// Negative test: inheritance hierarchy without veriObjC(sealed) is banned
+#include "veriobjc_runtime.h"
 __attribute__((objc_root_class))
 @interface OpenAudioNode
 - (void)process;

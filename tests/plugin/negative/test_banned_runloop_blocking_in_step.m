@@ -6,7 +6,7 @@
 
 extern long read(int fd, void *buf, size_t count);
 
-veriobjc_nolatency
+veriObjC(nolatency)
 uint32_t bad_runloop_blocking_pollable(void *ctx, vticks now, uint32_t budget) {
     (void)ctx;
     (void)now;

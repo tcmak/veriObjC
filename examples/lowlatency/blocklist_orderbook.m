@@ -9,7 +9,7 @@
 
 #define OB_SNAP_TAG 0x4F42u
 
-struct __attribute__((annotate("objc_flat"))) ob_price_level {
+struct veriObjC(flat) ob_price_level {
     uint32_t price_ticks;
     uint32_t resting_lots;
     uint32_t order_count;
@@ -22,7 +22,7 @@ _Static_assert(sizeof(struct ob_price_level) == 16u,
 vblocklist_def(PriceLevelBlocklist, struct ob_price_level, 4, 8);
 vspan_def(PriceLevelSpan, struct ob_price_level);
 
-veriobjc_nolatency
+veriObjC(nolatency)
 int run_blocklist_orderbook_belief(void) {
     uint8_t arena_mem[4096] __attribute__((aligned(64)));
     struct veriobjc_stack arena;

@@ -23,7 +23,7 @@ static int32_t shift_clamp_helper(int32_t acc, int32_t gate) {
     return veriobjc_cmux(gate > 0, scaled, 0);
 }
 
-veriobjc_hw_kernel
+veriObjC(hw_kernel)
 int32_t zero_dsp_helper_pipeline(int32_t lane_a, int32_t lane_b, int32_t gate) {
     return shift_clamp_helper(lane_a + lane_b, gate);
 }

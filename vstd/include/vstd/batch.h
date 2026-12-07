@@ -40,7 +40,7 @@ typedef void (*vbatch_cold_wait_fn)(void *wait_ctx);
                          #Name ": CapPow2 must be a power of two >= 2"); \
     vspsc_channel_def(VERIOBJC_CONCAT(Name, _ReqChan), ReqType, CapPow2); \
     vspsc_channel_def(VERIOBJC_CONCAT(Name, _RespChan), RespType, CapPow2); \
-    typedef struct __attribute__((annotate("objc_flat"))) Name { \
+    typedef struct veriObjC(flat) Name { \
         VERIOBJC_CONCAT(Name, _ReqChan)  req_chan; \
         VERIOBJC_CONCAT(Name, _RespChan) resp_chan; \
         ReqType                          req_scratch; \
@@ -177,7 +177,7 @@ static inline vbatch_status_t vbatch_poll_completions_steady_raw_(
         sizeof((ex_ptr)->resp_chan.slots[0]), \
         (void *)(out_resps_ptr), (uint32_t)(max_items), (out_drained_ptr))
 
-__attribute__((annotate("objc_cold"), annotate("objc_effect_io"), annotate("objc_effect_blocking")))
+veriObjC(cold, effect_io, effect_blocking)
 static inline vbatch_status_t vbatch_cold_drain_batch_raw_(
     void *ex_raw,
     size_t req_off,

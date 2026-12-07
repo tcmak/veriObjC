@@ -8,7 +8,7 @@
 #include "rt/dispatch.h"
 
 __attribute__((objc_root_class))
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @interface SealedComputeNode {
 @public
     int32_t base_bias;
@@ -26,8 +26,7 @@ __attribute__((objc_sealed))
 }
 @end
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface LinearComputeNode : SealedComputeNode {
 @public
     int32_t slope;
@@ -46,8 +45,7 @@ __attribute__((objc_final))
 }
 @end
 
-__attribute__((objc_sealed))
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface AffineComputeNode : SealedComputeNode {
 @public
     int64_t wide_acc;

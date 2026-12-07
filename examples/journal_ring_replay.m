@@ -15,7 +15,7 @@
 #include <vstd/io.h>
 #include <vstd/journal.h>
 
-struct __attribute__((annotate("objc_flat"))) trade_cmd_t {
+struct veriObjC(flat) trade_cmd_t {
     uint32_t instrument_id;
     int32_t  signed_lots;
 };
@@ -24,7 +24,7 @@ vspsc_channel_def(TradeCmdChan, struct trade_cmd_t, 8);
 vdma_ring_def(OutboundWireRing, 16, 8);
 vjournal_def(TrafficJournal16, 16);
 
-veriobjc_nolatency
+veriObjC(nolatency)
 static vjournal_status_t steady_record_and_emit(
     TrafficJournal16 *jnl,
     TradeCmdChan *chan,

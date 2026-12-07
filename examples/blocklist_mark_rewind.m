@@ -15,7 +15,7 @@ struct book_quote {
 vblocklist_def(QuoteBlocklist16, struct book_quote, 4, 4);
 vspan_def(BookQuoteSpan, struct book_quote);
 
-veriobjc_nolatency
+veriObjC(nolatency)
 vblocklist_status_t run_blocklist_example_demo(void) {
     uint8_t backing[1024] __attribute__((aligned(16)));
     struct veriobjc_stack arena;

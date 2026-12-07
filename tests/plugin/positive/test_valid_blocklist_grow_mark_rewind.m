@@ -11,7 +11,7 @@ struct order_lvl {
 vblocklist_def(BookLevels8, struct order_lvl, 4, 2);
 vspan_def(OrderLvlSpan, struct order_lvl);
 
-veriobjc_nolatency
+veriObjC(nolatency)
 uint32_t valid_blocklist_workflow(struct veriobjc_stack *arena) {
     BookLevels8 levels;
     if (vblocklist_init(&levels, arena) != VBLOCKLIST_OK) {
