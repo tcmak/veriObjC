@@ -1,10 +1,10 @@
-// pipeline_batch_drain.m — Block 7b Belief-Test Example #4 (exercises Task 7e.4)
-// Provenance: OS-seam hot/cold phase barrier (`<vstd/batch.h>` + `<host/batch_worker.h>`),
+// pipeline_batch_drain.m — Block 7b Belief-Test Example #4 (exercises Task 7e.4 & Task 7f.2)
+// Provenance: OS-seam hot/cold phase barrier (`<vstd/batch.h>` + `pipeline_platform_shims.h`),
 //   paired with negative corpus `examples/banned/valid_objc_pipeline_cold_drain_in_steady.m`
-//   (100% VeriObjC-native design; zero external code).
+//   (100% VeriObjC-native design; zero external code; zero `#if` inside program logic).
 
 #include "feed_book_pipeline.h"
-#include <host/batch_worker.h>
+#include "pipeline_platform_shims.h"
 
 // Steady `@nolatency` path submits fills and polls acks with zero OS/blocking calls
 veriobjc_nolatency
@@ -21,22 +21,22 @@ static bool steady_feed_trade_and_poll(
     return hft_pipeline_step_steady(pipe);
 }
 
-// Quarantined `@cold @io @blocking` worker drains the SPSC batch exchange
+// Quarantined `@cold @io @blocking` worker drains the SPSC batch exchange via platform shim
 veriobjc_cold veriobjc_effect_io veriobjc_effect_blocking
 static bool cold_side_drain_with_yield(
     struct hft_pipeline_ctx *pipe,
-    struct rt_batch_os_wait_config *wait_cfg,
+    struct hft_shim_wait_ctx *wait_cfg,
     uint32_t *out_processed
 ) {
     return vbatch_cold_drain_batch(
                &pipe->audit_batch, 16u, hft_cold_audit_handler_,
                &pipe->cold_persisted_lots,
-               rt_batch_os_yield_or_sleep_cold, wait_cfg,
+               hft_shim_cold_yield_or_wait, wait_cfg,
                out_processed) == VBATCH_OK;
 }
 
 veriobjc_cold veriobjc_effect_io veriobjc_effect_blocking
-int run_pipeline_batch_drain_belief(void) {
+int run_pipeline_batch_drain_to_journal(uint8_t *out_jnl, size_t jnl_cap, size_t *out_jnl_len) {
     static uint8_t arena_mem[16384] __attribute__((aligned(64)));
     static struct hft_pipeline_ctx pipe;
     static struct sys0_virtual_clock vclk;
@@ -63,8 +63,8 @@ int run_pipeline_batch_drain_belief(void) {
         return 4;
     }
 
-    // Cold worker drains both items, then exercises empty-queue OS yield on 2nd poll
-    struct rt_batch_os_wait_config wait_cfg = { .sleep_ns = 0u, .reserved_pad = 0u, .wait_calls = 0ULL };
+    // Cold worker drains both items, then exercises empty-queue wait shim on 2nd poll
+    struct hft_shim_wait_ctx wait_cfg = { .sleep_ns = 0u, .reserved_pad = 0u, .wait_calls = 0ULL };
     uint32_t drained = 0u;
     if (!cold_side_drain_with_yield(&pipe, &wait_cfg, &drained) || drained != 2u) {
         return 5;
@@ -84,7 +84,20 @@ int run_pipeline_batch_drain_belief(void) {
     if (pipe.cold_persisted_lots != 75ULL || snap.acked_batches != 2u || snap.best_bid_lots != 25u) {
         return 8;
     }
+
+    if (out_jnl && out_jnl_len) {
+        size_t w = hft_pipeline_export_journal_vobj(&pipe, out_jnl, jnl_cap);
+        if (w == 0u) {
+            return 9;
+        }
+        *out_jnl_len = w;
+    }
     return 0;
+}
+
+veriobjc_cold veriobjc_effect_io veriobjc_effect_blocking
+int run_pipeline_batch_drain_belief(void) {
+    return run_pipeline_batch_drain_to_journal(NULL, 0u, NULL);
 }
 
 #ifdef VERIOBJC_EXAMPLE_MAIN

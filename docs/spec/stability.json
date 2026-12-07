@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "release_series": "0.1.0",
-  "abi_version": 1,
+  "abi_version": 2,
   "note": "JSON is a strict subset of YAML 1.2; this file serves as both stability.json and YAML-1.2 manifest with zero third-party Python dependencies.",
   "tiers": [
     "Frozen",

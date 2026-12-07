@@ -1,13 +1,13 @@
-// pipeline_checkpoint_replay.m — Block 7b Belief-Test Example #5 (exercises Task 7e.3)
+// pipeline_checkpoint_replay.m — Block 7b Belief-Test Example #5 (exercises Task 7e.3 & Task 7f.2)
 // Provenance: Savine, *Modern Computational Finance* (Wiley 2019) Ch. 13 checkpointing
 //   + Tasks 7a.5 / 7e.3 O(events since mark) deterministic state replay
-//   (100% VeriObjC-native design; zero external code).
+//   (100% VeriObjC-native design; zero external code; zero `#if` inside program logic).
 
 #include "feed_book_pipeline.h"
-#include <host/journal_replay.h>
+#include "pipeline_platform_shims.h"
 
 veriobjc_cold veriobjc_effect_io veriobjc_effect_blocking
-int run_pipeline_checkpoint_replay_belief(void) {
+int run_pipeline_checkpoint_replay_to_journal(uint8_t *out_jnl, size_t jnl_cap, size_t *out_jnl_len) {
     static uint8_t arena_mem[16384] __attribute__((aligned(64)));
     static struct hft_pipeline_ctx pipe;
     static struct sys0_virtual_clock vclk;
@@ -75,32 +75,32 @@ int run_pipeline_checkpoint_replay_belief(void) {
     // Verify full replay, Checkpoint #1 replay, AND Checkpoint #2 replay all match bit-exact
     struct hft_persisted_state_v1 st_full;
     hft_replay_state_init(&st_full, 2000ULL);
-    struct rt_journal_replay_report rep_full;
-    if (rt_journal_replay_and_verify_vobj(
+    struct hft_shim_replay_summary rep_full;
+    if (hft_shim_verify_full_replay(
             jnl_vobj, jnl_len,
             hft_replay_apply_journal_record, &st_full,
             &st_full, sizeof(st_full), 1u, HFT_BOOK_SNAPSHOT_V1_TAG,
-            final_vobj, final_len, &rep_full) != RT_JOURNAL_REPLAY_OK) {
+            final_vobj, final_len, &rep_full) != HFT_SHIM_REPLAY_OK) {
         return 8;
     }
 
     struct hft_persisted_state_v1 st_c1 = {};
-    struct rt_journal_replay_report rep_c1;
-    if (rt_journal_replay_from_checkpoint_vobj(
+    struct hft_shim_replay_summary rep_c1;
+    if (hft_shim_verify_checkpoint_replay(
             jnl_vobj, jnl_len, (uint32_t)ckpt1_seq, ckpt1_vobj, ckpt1_len,
             hft_replay_apply_journal_record, &st_c1,
             &st_c1, sizeof(st_c1), 1u, HFT_BOOK_SNAPSHOT_V1_TAG,
-            final_vobj, final_len, &rep_c1) != RT_JOURNAL_REPLAY_OK) {
+            final_vobj, final_len, &rep_c1) != HFT_SHIM_REPLAY_OK) {
         return 9;
     }
 
     struct hft_persisted_state_v1 st_c2 = {};
-    struct rt_journal_replay_report rep_c2;
-    if (rt_journal_replay_from_checkpoint_vobj(
+    struct hft_shim_replay_summary rep_c2;
+    if (hft_shim_verify_checkpoint_replay(
             jnl_vobj, jnl_len, (uint32_t)ckpt2_seq, ckpt2_vobj, ckpt2_len,
             hft_replay_apply_journal_record, &st_c2,
             &st_c2, sizeof(st_c2), 1u, HFT_BOOK_SNAPSHOT_V1_TAG,
-            final_vobj, final_len, &rep_c2) != RT_JOURNAL_REPLAY_OK) {
+            final_vobj, final_len, &rep_c2) != HFT_SHIM_REPLAY_OK) {
         return 10;
     }
 
@@ -111,19 +111,32 @@ int run_pipeline_checkpoint_replay_belief(void) {
         return 11;
     }
 
-    // Tampered checkpoint image must fail closed (`RT_JOURNAL_REPLAY_ERR_CHECKPOINT_MISMATCH`)
+    // Tampered checkpoint image must fail closed (`HFT_SHIM_REPLAY_ERR_CHECKPOINT_MISMATCH`)
     ckpt2_vobj[ckpt2_len - 1u] ^= 0x55u;
     struct hft_persisted_state_v1 st_bad = {};
-    struct rt_journal_replay_report rep_bad;
-    if (rt_journal_replay_from_checkpoint_vobj(
+    struct hft_shim_replay_summary rep_bad;
+    if (hft_shim_verify_checkpoint_replay(
             jnl_vobj, jnl_len, (uint32_t)ckpt2_seq, ckpt2_vobj, ckpt2_len,
             hft_replay_apply_journal_record, &st_bad,
             &st_bad, sizeof(st_bad), 1u, HFT_BOOK_SNAPSHOT_V1_TAG,
-            final_vobj, final_len, &rep_bad) != RT_JOURNAL_REPLAY_ERR_CHECKPOINT_MISMATCH) {
+            final_vobj, final_len, &rep_bad) != HFT_SHIM_REPLAY_ERR_CHECKPOINT_MISMATCH) {
         return 12;
     }
 
+    if (out_jnl && out_jnl_len) {
+        if (jnl_cap < jnl_len) {
+            return 13;
+        }
+        __builtin_memcpy(out_jnl, jnl_vobj, jnl_len);
+        *out_jnl_len = jnl_len;
+    }
+
     return 0;
+}
+
+veriobjc_cold veriobjc_effect_io veriobjc_effect_blocking
+int run_pipeline_checkpoint_replay_belief(void) {
+    return run_pipeline_checkpoint_replay_to_journal(NULL, 0u, NULL);
 }
 
 #ifdef VERIOBJC_EXAMPLE_MAIN

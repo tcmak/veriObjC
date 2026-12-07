@@ -97,6 +97,7 @@ PLUGIN_FLAGS=(
 audit_freestanding_object() {
     local obj_path="$1"
     local label="$2"
+    local will_link_into_elf="${3:-0}"
     local nm_out
     nm_out="$("$NM_BIN" "$obj_path")"
 
@@ -107,10 +108,18 @@ audit_freestanding_object() {
         return 1
     fi
 
-    # Undefined external symbols: allow ONLY the 4 ISO/GCC freestanding memory intrinsics
+    # Undefined external symbols:
+    #   - Unlinked objects (`will_link_into_elf=0`) must have ZERO undefined symbols.
+    #   - Objects linked immediately below against libveriobjc_rt.a (`will_link_into_elf=1`)
+    #     may reference ONLY memcpy/memset/memmove/memcmp, which resolve from libveriobjc_rt.a.
     local undef_lines
     undef_lines="$(grep -E "^[[:space:]]*U[[:space:]]+" <<< "$nm_out" || true)"
     if [ -n "$undef_lines" ]; then
+        if [ "$will_link_into_elf" != "1" ]; then
+            echo "[FAIL] Unlinked freestanding object '$label' has undefined symbol(s):" >&2
+            echo "$undef_lines" >&2
+            return 1
+        fi
         local bad_undef
         bad_undef="$(grep -vE "^[[:space:]]*U[[:space:]]+(memcpy|memset|memmove|memcmp)$" <<< "$undef_lines" || true)"
         if [ -n "$bad_undef" ]; then
@@ -150,7 +159,7 @@ for rel_c in "${STEADY_C_EXAMPLES[@]}"; do
     obj="$TMP_DIR/${base}.o"
     "$CLANG_BIN" "${FREESTANDING_CFLAGS[@]}" "${PLUGIN_FLAGS[@]}" "${FREESTANDING_INC[@]}" \
         -c "$REPO_ROOT/$rel_c" -o "$obj"
-    audit_freestanding_object "$obj" "$rel_c"
+    audit_freestanding_object "$obj" "$rel_c" 1
 done
 
 STEADY_OBJC_EXAMPLES=(
@@ -167,12 +176,17 @@ STEADY_OBJC_EXAMPLES=(
 for rel_m in "${STEADY_OBJC_EXAMPLES[@]}"; do
     base="$(basename "$rel_m" .m)"
     obj="$TMP_DIR/${base}.o"
-    # Note: clock_domain_calibration.m keeps boot helpers static for #ifdef VERIOBJC_EXAMPLE_MAIN
+    # Only clock_domain_calibration.m and capability_boot_to_steady.m are not linked into COMPOSED_ELF;
+    # enforce 0 undefined symbols on unlinked .o files and link-resolved mem* on linked .o files.
+    will_link=1
+    if [[ "$base" == "clock_domain_calibration" || "$base" == "capability_boot_to_steady" ]]; then
+        will_link=0
+    fi
     "$CLANG_BIN" -std=gnu23 -O2 -ffreestanding -nostdlibinc -mno-sse -nostdlib -fno-stack-protector \
         -DVERIOBJC_BAREMETAL_BUILD=1 -Werror -fblocks -Wno-objc-root-class \
         "${PLUGIN_FLAGS[@]}" "${FREESTANDING_INC[@]}" -I"$REPO_ROOT/examples/lowlatency" \
         -c "$REPO_ROOT/$rel_m" -o "$obj"
-    audit_freestanding_object "$obj" "$rel_m"
+    audit_freestanding_object "$obj" "$rel_m" "$will_link"
 done
 echo "[PASS] All ${#STEADY_C_EXAMPLES[@]} C and ${#STEADY_OBJC_EXAMPLES[@]} Objective-C steady-path examples compiled & nm-audited in strict freestanding mode."
 
@@ -278,16 +292,51 @@ EOF
     echo "[PASS] Self-test C: floating-point SSE return rejected under -mno-sse."
 fi
 
-# Self-Test D: audit_freestanding_object must reject undefined external symbol (e.g. malloc / custom_os_call)
+# Disassembly audit on libveriobjc_rt.a: verify -fno-builtin mem* emit 0 self-calls and 0 %xmm ops
+RT_DISASM="$("$OBJDUMP_BIN" -d "$RT_ARCHIVE")"
+if grep -E "%xmm[0-9]+" <<< "$RT_DISASM" >/dev/null; then
+    echo "[FAIL] libveriobjc_rt.a disassembly contains SSE (%xmm) instructions!" >&2
+    exit 1
+fi
+if grep -E "callq?[[:space:]]+.*<(memcpy|memset|memmove|memcmp)>" <<< "$RT_DISASM" >/dev/null; then
+    echo "[FAIL] libveriobjc_rt.a mem* routines emitted self-recursive call (-fno-builtin missing)!" >&2
+    exit 1
+fi
+echo "[PASS] libveriobjc_rt.a disassembly verified (-fno-builtin byte loops, 0 recursive calls, 0 %xmm ops)."
+
+# Self-Test D: audit_freestanding_object must reject undefined external symbol (including unlinked U memcpy)
 cat > "$TMP_DIR/neg_undef.c" <<'EOF'
 extern void *custom_os_syscall(unsigned long n);
 void *bad_caller(void) { return custom_os_syscall(64UL); }
 EOF
 "$CLANG_BIN" "${FREESTANDING_CFLAGS[@]}" -c "$TMP_DIR/neg_undef.c" -o "$TMP_DIR/neg_undef.o"
-if audit_freestanding_object "$TMP_DIR/neg_undef.o" "neg_undef.c" >/dev/null 2>&1; then
+if audit_freestanding_object "$TMP_DIR/neg_undef.o" "neg_undef.c" 1 >/dev/null 2>&1; then
     echo "[FAIL] Negative self-test D passed unexpectedly on non-freestanding undefined symbol!" >&2
     exit 1
 fi
-echo "[PASS] Self-test D: non-freestanding undefined external symbol rejected by nm audit."
+cat > "$TMP_DIR/neg_unlinked_memcpy.c" <<'EOF'
+extern void *memcpy(void *d, const void *s, unsigned long n);
+void *bad_unlinked(void *d, const void *s) { return memcpy(d, s, 64UL); }
+EOF
+"$CLANG_BIN" "${FREESTANDING_CFLAGS[@]}" -c "$TMP_DIR/neg_unlinked_memcpy.c" -o "$TMP_DIR/neg_unlinked_memcpy.o"
+if audit_freestanding_object "$TMP_DIR/neg_unlinked_memcpy.o" "neg_unlinked_memcpy.c" 0 >/dev/null 2>&1; then
+    echo "[FAIL] Negative self-test D2 passed unexpectedly on unlinked U memcpy!" >&2
+    exit 1
+fi
+echo "[PASS] Self-test D: non-freestanding and unlinked undefined symbols rejected by nm audit."
+
+# Self-Test E: An unguarded hosted #include outside pipeline_platform_shims.h in a pipeline example must fail
+{
+    printf '#include <host/batch_worker.h>\n'
+    cat "$REPO_ROOT/examples/lowlatency/pipeline_batch_drain.m"
+} > "$TMP_DIR/neg_unguarded_pipeline.m"
+if "$CLANG_BIN" -std=gnu23 -O2 -ffreestanding -nostdlibinc -mno-sse -nostdlib -fno-stack-protector \
+    -DVERIOBJC_BAREMETAL_BUILD=1 -Werror -fblocks -Wno-objc-root-class \
+    "${PLUGIN_FLAGS[@]}" "${FREESTANDING_INC[@]}" -I"$REPO_ROOT/examples/lowlatency" \
+    -c "$TMP_DIR/neg_unguarded_pipeline.m" -o "$TMP_DIR/neg_unguarded_pipeline.o" >/dev/null 2>&1; then
+    echo "[FAIL] Negative self-test E passed unexpectedly when host/ was included outside shim guard!" >&2
+    exit 1
+fi
+echo "[PASS] Self-test E: unguarded hosted #include outside pipeline_platform_shims.h rejected."
 
 echo "=== All Bare-Metal & Freestanding Gate Checks Passed! ==="

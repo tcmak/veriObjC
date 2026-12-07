@@ -163,7 +163,7 @@ static uint32_t run_sealed_stages(struct veriobjc_stack *arena, uint32_t seed) {
 
 veriobjc_cold
 int main(int argc, const char **argv) {
-    if (argc < 2 || veriobjc_rt_abi_version != 1u) {
+    if (argc < 2 || veriobjc_rt_abi_version != 2u) {
         return 2;
     }
 

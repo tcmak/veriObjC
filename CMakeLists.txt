@@ -110,6 +110,11 @@ target_include_directories(veriobjc_rt INTERFACE
 
 add_library(veriobjc_rt_static STATIC
     rt/src/veriobjc_runtime.c
+    rt/src/veriobjc_mem.c
+)
+set_source_files_properties(
+    rt/src/veriobjc_mem.c
+    PROPERTIES COMPILE_OPTIONS "-fno-builtin"
 )
 target_link_libraries(veriobjc_rt_static PUBLIC veriobjc_rt)
 target_compile_options(veriobjc_rt_static PRIVATE
@@ -186,6 +191,19 @@ if(BUILD_TESTING)
         tests/unit_rt/TestVstdPartition.cpp
         tests/unit_rt/TestLowLatencyPipeline.cpp
         tests/unit_rt/TestRtFreestandingMem.cpp
+        tests/unit_rt/HftShimHostedProbe.c
+        tests/unit_rt/HftShimBareMetalProbe.c
+        rt/src/veriobjc_runtime.c
+        rt/src/veriobjc_mem.c
+    )
+    set_source_files_properties(
+        tests/unit_rt/TestRtFreestandingMem.cpp
+        PROPERTIES COMPILE_OPTIONS "-fno-builtin"
+    )
+    set_source_files_properties(
+        tests/unit_rt/HftShimHostedProbe.c
+        tests/unit_rt/HftShimBareMetalProbe.c
+        PROPERTIES COMPILE_OPTIONS "-Wno-unknown-attributes"
     )
 
     target_compile_definitions(unit_rt_tests PRIVATE

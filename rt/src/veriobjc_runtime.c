@@ -2,7 +2,8 @@
 #include "rt/dispatch.h"
 
 // Minimal freestanding anchor symbol so libveriobjc_rt.a is never an empty archive.
-const uint32_t veriobjc_rt_abi_version = 1u;
+// ABI_VERSION bumped 1 -> 2 in Task 7f.2 upon adding freestanding mem{cpy,set,move,cmp}.
+const uint32_t veriobjc_rt_abi_version = 2u;
 
 #ifdef VERIOBJC_ASM_PROBE
 // Explicit opt-in disassembly-inspection wrappers (compile with -DVERIOBJC_ASM_PROBE)

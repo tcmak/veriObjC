@@ -75,23 +75,23 @@ Done when: the cohesion gate fails on a float injected at the top of a large hea
 
 The runtime archive exports only `veriobjc_rt_abi_version` (*confirmed in source, 7 Dec*), so nothing defines the memory routines the compiler may emit calls to. Two low-latency examples already show `memcpy` and `memset` as undefined, and neither is in the bare-metal link.
 
-- [ ] Define `memcpy`, `memset`, `memmove` and `memcmp` in `libveriobjc_rt.a`, compiled with `-fno-builtin` so the compiler cannot turn a loop back into a call to itself. Scope `-fno-builtin` to the mem*.c translation units, not the whole archive, so builtins stay available everywhere else.
-- [ ] Add the four names to `rt/abi/libveriobjc_rt_v1.symbols` and bump `veriobjc_rt_abi_version`, as the file's own rule requires. Note in the commit: this is the first live exercise of the 7d.4 freeze process.
-- [ ] Remove the four-name exemption from the per-object audit in `check_bare_metal_freestanding.sh`, or keep it only for objects that are then linked.
-- [ ] Add `pipeline_batch_drain.m` and `pipeline_checkpoint_replay.m` to the bare-metal link set.
-- [ ] Correct the Phase 7a audit note that calls these symbols compiler intrinsics (new numbered amendment item, not an edit).
-- [ ] memcpy stays undefined on overlap; memmove handles it. State this in a comment.
+- [x] Define `memcpy`, `memset`, `memmove` and `memcmp` in `libveriobjc_rt.a`, compiled with `-fno-builtin` so the compiler cannot turn a loop back into a call to itself. Scope `-fno-builtin` to the mem*.c translation units, not the whole archive, so builtins stay available everywhere else.
+- [x] Add the four names to `rt/abi/libveriobjc_rt_v1.symbols` and bump `veriobjc_rt_abi_version`, as the file's own rule requires. Note in the commit: this is the first live exercise of the 7d.4 freeze process.
+- [x] Remove the four-name exemption from the per-object audit in `check_bare_metal_freestanding.sh`, or keep it only for objects that are then linked.
+- [x] Add `pipeline_batch_drain.m` and `pipeline_checkpoint_replay.m` to the bare-metal link set.
+- [x] Correct the Phase 7a audit note that calls these symbols compiler intrinsics (new numbered amendment item, not an edit).
+- [x] memcpy stays undefined on overlap; memmove handles it. State this in a comment.
 
 ### Hosted guards in the two pipeline examples
 
 `pipeline_batch_drain.m` and `pipeline_checkpoint_replay.m` include `<host/batch_worker.h>` / `<host/journal_replay.h>`, which pull hosted `<sched.h>`, `<time.h>` and `<stdio.h>` snprintf. Decision recorded (7 Dec, wave 1 question): guard, but at the shim boundary only.
 
-- [ ] First task, the failing test: compile both examples with the exact bare-metal gate flags and show the hosted includes break. Verify whether the gate passes `-ffreestanding` to these translation units; if not, use an explicit build macro defined only by the bare-metal build instead of relying on `__STDC_HOSTED__`.
-- [ ] One program, two shim sets: the steady and cold vbatch/vjournal paths call only shims (clock read, yield, print, byte sink). Hosted build takes shims from `host/` (sched, time, snprintf); bare-metal build takes them from `sys0/`/`hw/` or trivial stubs. The guard lives in one place at the shim boundary, never inside effect-checked logic.
-- [ ] Restructure includes so the steady path never includes `host/` at all; `host/` is the hosted-wrapper layer and lower layers must not import it, same rule the cohesion gate enforces.
-- [ ] Both branches compile in CI: the bare-metal gate compiles the freestanding branch, the normal build compiles the hosted branch. Negative self-test: a hosted include outside the guard must fail the bare-metal gate.
-- [ ] Assert journal bytes are identical between the two branches. Console output may differ (bare metal has no stdio); the journal is the contract. If the freestanding path changes journaled bytes, the golden journal fixtures are invalid and must be regenerated explicitly.
-- [ ] State in the gate evidence that the 7f.2 result is link-level: the bare-metal ELF is linked with zero undefined symbols but not executed; goldens still come from the hosted build. Executing on hardware is a possible hw/ follow-up, out of 7f.2 scope.
+- [x] First task, the failing test: compile both examples with the exact bare-metal gate flags and show the hosted includes break. Verify whether the gate passes `-ffreestanding` to these translation units; if not, use an explicit build macro defined only by the bare-metal build instead of relying on `__STDC_HOSTED__`.
+- [x] One program, two shim sets: the steady and cold vbatch/vjournal paths call only shims (clock read, yield, print, byte sink). Hosted build takes shims from `host/` (sched, time, snprintf); bare-metal build takes them from `sys0/`/`hw/` or trivial stubs. The guard lives in one place at the shim boundary, never inside effect-checked logic.
+- [x] Restructure includes so the steady path never includes `host/` at all; `host/` is the hosted-wrapper layer and lower layers must not import it, same rule the cohesion gate enforces.
+- [x] Both branches compile in CI: the bare-metal gate compiles the freestanding branch, the normal build compiles the hosted branch. Negative self-test: a hosted include outside the guard must fail the bare-metal gate.
+- [x] Assert journal bytes are identical between the two branches. Console output may differ (bare metal has no stdio); the journal is the contract. If the freestanding path changes journaled bytes, the golden journal fixtures are invalid and must be regenerated explicitly.
+- [x] State in the gate evidence that the 7f.2 result is link-level: the bare-metal ELF is linked with zero undefined symbols but not executed; goldens still come from the hosted build. Executing on hardware is a possible hw/ follow-up, out of 7f.2 scope.
 
 Done when: both pipeline examples link into the static bare-metal ELF with zero undefined symbols, the audit trifecta runs on the new objects, and the hosted guards pass the negative self-test.
 

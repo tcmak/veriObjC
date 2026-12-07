@@ -1,5 +1,9 @@
-# VeriObjC Freestanding Micro-Runtime Frozen Symbol Surface (Task 7d.4)
+# VeriObjC Freestanding Micro-Runtime Frozen Symbol Surface (Task 7d.4 / Task 7f.2)
 # Any intentional change to exported symbols requires updating this golden AND
 # incrementing `veriobjc_rt_abi_version` in `rt/src/veriobjc_runtime.c`.
-# ABI_VERSION: 1
+# ABI_VERSION: 2
 R veriobjc_rt_abi_version
+T memcmp
+T memcpy
+T memmove
+T memset

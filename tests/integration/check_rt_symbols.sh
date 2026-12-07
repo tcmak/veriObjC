@@ -124,7 +124,7 @@ if [ -n "$CLANG_BIN" ]; then
     # Self-test 1: unexpected exported global symbol must be rejected
     cat > "$TMP_DIR/rogue_export.c" << 'EOF'
 #include <stdint.h>
-const uint32_t veriobjc_rt_abi_version = 1u;
+const uint32_t veriobjc_rt_abi_version = 2u;
 const uint32_t __veriobjc_rogue_export = 42u;
 EOF
     "$CLANG_BIN" -ffreestanding -mno-sse -c "$TMP_DIR/rogue_export.c" -o "$TMP_DIR/rogue_export.o"
@@ -139,7 +139,7 @@ EOF
 #include <stddef.h>
 #include <stdint.h>
 extern void *malloc(size_t n);
-const uint32_t veriobjc_rt_abi_version = 1u;
+const uint32_t veriobjc_rt_abi_version = 2u;
 void *__veriobjc_bad_helper(void) { return malloc(8u); }
 EOF
     "$CLANG_BIN" -ffreestanding -mno-sse -c "$TMP_DIR/bad_malloc.c" -o "$TMP_DIR/bad_malloc.o"
@@ -152,7 +152,7 @@ EOF
     # Self-test 3: forbidden objc_msgSend symbol must be rejected
     cat > "$TMP_DIR/bad_msgsend.c" << 'EOF'
 #include <stdint.h>
-const uint32_t veriobjc_rt_abi_version = 1u;
+const uint32_t veriobjc_rt_abi_version = 2u;
 void objc_msgSend(void) {}
 EOF
     "$CLANG_BIN" -ffreestanding -mno-sse -c "$TMP_DIR/bad_msgsend.c" -o "$TMP_DIR/bad_msgsend.o"
@@ -163,7 +163,7 @@ EOF
     fi
 
     # Self-test 4: ABI version drift without golden update must be rejected
-    sed 's/ABI_VERSION: 1/ABI_VERSION: 99/' "$GOLDEN_FILE" > "$TMP_DIR/bad_ver.symbols"
+    sed 's/ABI_VERSION: 2/ABI_VERSION: 99/' "$GOLDEN_FILE" > "$TMP_DIR/bad_ver.symbols"
     if audit_archive_against_golden "$ARCHIVE_PATH" "$TMP_DIR/bad_ver.symbols" "$RT_SRC_FILE" >/dev/null 2>&1; then
         echo "[FAIL] Negative self-test 4 failed: ABI_VERSION mismatch escaped check_rt_symbols.sh!"
         exit 1
