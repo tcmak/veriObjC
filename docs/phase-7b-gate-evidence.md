@@ -58,8 +58,8 @@ Live `--effects-report` / `--branch-report` compiler output is committed in [`fi
 | [`false_sharing_bench.m`](../examples/lowlatency/false_sharing_bench.m) | `0` (effect-free) | `0` (`step_padded_lanes`) | ***(empty — 0 symbols)*** |
 | [`model_product_static_dispatch.m`](../examples/lowlatency/model_product_static_dispatch.m) | `0` (effect-free) | `1` (`price_portfolio_step`) | ***(empty — 0 symbols)*** |
 | [`parallel_partitioned_determinism.m`](../examples/lowlatency/parallel_partitioned_determinism.m) | `0` (effect-free) | `3` (`execute_partitioned_worker_lane`) | ***(empty — 0 symbols)*** |
-| [`pipeline_batch_drain.m`](../examples/lowlatency/pipeline_batch_drain.m) | `0` (`steady_feed_trade_and_poll`) | `1` (`steady_feed_trade_and_poll`) | `memcpy`, `memset`, `@cold`-only `nanosleep`/`sched_yield` |
-| [`pipeline_checkpoint_replay.m`](../examples/lowlatency/pipeline_checkpoint_replay.m) | `0` (all steady helpers) | matches `pipeline.m` | `memcpy`, `memset`, `@cold`-only `snprintf` |
+| [`pipeline_batch_drain.m`](../examples/lowlatency/pipeline_batch_drain.m) | `0` (`steady_feed_trade_and_poll`) | `1` (`steady_feed_trade_and_poll`) | Hosted `.o`: `memcpy`, `memset`, `@cold`-only `nanosleep`/`sched_yield`; Bare-metal linked ELF (`7f.2`): **`0` undefined symbols** (link-level) |
+| [`pipeline_checkpoint_replay.m`](../examples/lowlatency/pipeline_checkpoint_replay.m) | `0` (all steady helpers) | matches `pipeline.m` | Hosted `.o`: `memcpy`, `memset`, `@cold`-only `snprintf`; Bare-metal linked ELF (`7f.2`): **`0` undefined symbols** (link-level) |
 
 ---
 

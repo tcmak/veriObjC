@@ -77,7 +77,12 @@ All `10` shipped driver flags (`--smt-verify`, `--smt-report`, `--smt-timeout-ms
 | Format | Magic / Tag | Tier | Golden Corpus | Guarantee |
 | :--- | :---: | :---: | :--- | :--- |
 | **`VOBJ v1`** (`struct veriobjc_tape_header` + `RelPtr`) | `0x564F424A` (`"VOBJ"`, `v1`) | **`Frozen`** | [`fixtures/vobj_v1/`](../fixtures/vobj_v1/) | 24-byte header + FNV-1a-32 checksum + `veriobjc_rel{8,16,32}` offset rules locked across releases |
-| **`Journal v1`** (`struct veriobjc_journal_record_v1` & `veriobjc_journal_checkpoint_v1` inside `VOBJ v1`) | `0x4A4E` (`"JN"`, `v1`) | **`Stable`** | [`fixtures/journal_v1/`](../fixtures/journal_v1/) & [`fixtures/journal_v1/checkpoint/`](../fixtures/journal_v1/checkpoint/) | 64-byte chained ring record + 32-byte checkpoint payload (`7a.5`, `7e.3`, `7b.3` `hft_pipeline_v1*` goldens) |
+| **Journal v1** (`struct veriobjc_journal_record_v1` & `veriobjc_journal_checkpoint_v1` inside `VOBJ v1`) | `0x4A4E` (`"JN"`, `v1`) | **`Stable`** | [`fixtures/journal_v1/`](../fixtures/journal_v1/) & [`fixtures/journal_v1/checkpoint/`](../fixtures/journal_v1/checkpoint/) | 64-byte chained ring record + 32-byte checkpoint payload (`7a.5`, `7e.3`, `7b.3` `hft_pipeline_v1*` goldens) |
+
+### 3.5 Dialect Surface Spellings (`dialect_surface` in `docs/spec/stability.json` — Task `7f.3`)
+
+- **User-Facing Annotation Surface (`23` annotations — `Experimental` pending `7f.3` canonical-spelling decision):** `cold`, `nolatency`, `pure`, `export`, `effect_{alloc,io,blocking,fence,shared_retain}`, `sealed`, `final`, `consumed`, `flat`, `partitioned`, `vconstexpr`, `vtrait`, `soa`, `vvariant`, `inplace_only`, `specialize`, `hw_kernel`, `pre`, and `post` are cataloged in `dialect_surface.annotations` and cross-checked by `check_stability_tiers.py` against `PluginMain.cpp` and `AstBanChecks.cpp` (`isKnownVeriObjCAnnotation`). See [`docs/annotation-spelling-inventory-and-spike.md`](./annotation-spelling-inventory-and-spike.md) for the full 4-way spelling matrix and Clang 23 `[[veriobjc::cold]]` spike results.
+- **Internal Container Structural Tags (`16` `AnnotateAttr` tags):** Emitted solely inside `vstd` `*_def(...)` macros and graded alongside their owning container headers (`12` `Stable`, `4` `Experimental` in `<vstd/stream.h>`).
 
 ---
 
@@ -109,3 +114,4 @@ ctest --test-dir build -R stability_tiers_tests --output-on-failure
 - **`0.1.0` (`ABI_VERSION: 1`):** Initial governance baseline established (`Tasks 7d.2` & `7d.6`). Zero demotions.
 - **`0.1.0+7b` (`ABI_VERSION: 1`, Post-`7b.3` Graduation):** Graduated the dogfooded Blocks `7a` + `7e` low-latency substrates (`<sys0/{time,mem,mmu}.h>`, `<vstd/{timer,runloop,journal,blocklist,pad,batch,partition}.h>`, `<host/{journal_replay,batch_worker}.h>`, `Journal v1` wire envelope, and `VOBJC-MEM-026`..`030`) from `Experimental` $\rightarrow$ **`Stable`** on the strength of [`docs/phase-7b-gate-evidence.md`](./phase-7b-gate-evidence.md) (`0` demotions).
 - **`0.1.0+7f.2` (`ABI_VERSION: 2`, Freestanding `mem*` Surface):** Added `-fno-builtin` `memcpy`, `memset`, `memmove`, and `memcmp` to `libveriobjc_rt.a` (`rt/src/veriobjc_mem.c` + `rt/abi/libveriobjc_rt_v1.symbols`), incrementing `veriobjc_rt_abi_version` `1` $\rightarrow$ `2` per the Task `7d.4` symbol-freeze rule (`0` demotions).
+- **`0.1.0+7f.3a` (`ABI_VERSION: 2`, Dialect Surface Section):** Added `dialect_surface` to `docs/spec/stability.json` (enforced by `check_stability_tiers.py` + Self-Test G against `PluginMain.cpp` and `AstBanChecks.cpp`), grading all `23` user-facing annotation surface spellings **`Experimental`** until the `7f.3` canonical-spelling decision and repository sweep close.

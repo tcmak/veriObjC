@@ -410,11 +410,11 @@ Each example validates one belief veriObjC makes about the world, carries a one-
 
 *(Mirrored from [`plan-fixed-before-p8.md`](./plan-fixed-before-p8.md) and [`object-style-examples-plan.md`](./object-style-examples-plan.md) following the 6–7 December review. Completed task records above remain immutable; corrections to earlier audit/dashboard claims land as explicit numbered `7f.*` items below. Phase 8 starts at `8.0.1` only after `7f.5` and `7f.6` are closed and `LG-002`/`LG-003` have their closing tests.)*
 
-- [x] **Task 7f.1: Quick Mechanical Fixes & Review Cosmetics**
+- [x] **Task 7f.1: Quick Mechanical Fixes & Review Cosmetics** *(Red: `20fab44`, Green: `ae927f4`)*
   - Replace the five `| grep -q` pipelines under `set -euo pipefail` in `tests/integration/check_vstd_cohesion.sh` (preventing `SIGPIPE` exit `141` from masking early matches), and add a top-of-header `float` injection self-test on `rt/include/veriobjc_runtime.h`.
   - Replace the `&base_snap` vs `&base_snap` self-diff in `TestLowLatencyPipeline.cpp` with a live `--effects-report` survivor comparison against a committed baseline + an injected-regression failure test.
   - Deduplicate the double bare-metal gate execution in `.github/workflows/ci.yml`, sync the `plan.md` Progress Dashboard (including unticking skipped `7e.6` `[ ]` and closing `Task 5.4`'s bold `**`), confirm `"extra_plugin_args": ["--smt-verify"]` in `checks.json`, and pin `SEMA | AST | CFG | SMT` stage vocabulary across spec/guide docs.
-- [x] **Task 7f.2: Freestanding `memcpy` / `memset` / `memmove` / `memcmp` in `libveriobjc_rt.a` & ABI `v2` Bump**
+- [x] **Task 7f.2: Freestanding `memcpy` / `memset` / `memmove` / `memcmp` in `libveriobjc_rt.a` & ABI `v2` Bump** *(Red: `2a37bab`, Green: `1722afc`)*
   - Implement `memcpy`, `memset`, `memmove` (`memcpy` undefined on overlap, `memmove` overlap-safe), and `memcmp` in a dedicated `-fno-builtin` `rt/src/veriobjc_mem.c` translation unit inside `libveriobjc_rt.a` (leaving builtins enabled elsewhere).
   - Exercise Task `7d.4`'s symbol-freeze protocol live: update `rt/abi/libveriobjc_rt_v1.symbols`, bump `veriobjc_rt_abi_version` (`1` → `2`), tighten `check_bare_metal_freestanding.sh` undefined-symbol rules, and append a numbered correction addendum to [`docs/phase-7a-review-audit.md`](./docs/phase-7a-review-audit.md).
   - Refactor `pipeline_batch_drain.m` and `pipeline_checkpoint_replay.m` onto the *"one program, two shim sets"* boundary (steady path never imports `host/`; explicit build macro at the single shim boundary; both hosted and freestanding branches compiled in CI with negative self-test on unguarded hosted `#include`; identical journal bytes asserted mechanically; link-level bare-metal ELF evidence stated honestly).

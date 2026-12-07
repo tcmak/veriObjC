@@ -108,15 +108,15 @@ The same annotation is written three ways today, and a fourth is under considera
 
 ### Inventory and freeze
 
-- [ ] List every annotation with all its spellings, generated from the check catalog where possible.
-- [ ] Mark annotation spellings Experimental until the decision is made; they sit in the Stable tier today. Caveat: `stability.json` grades per-symbol, so spellings need a new dialect-surface section there, not a shoehorn into the symbol table.
+- [x] List every annotation with all its spellings, generated from the check catalog where possible.
+- [x] Mark annotation spellings Experimental until the decision is made; they sit in the Stable tier today. Caveat: `stability.json` grades per-symbol, so spellings need a new dialect-surface section there, not a shoehorn into the symbol table.
 
 ### Spike `[[veriobjc::cold]]` (about an hour)
 
-- [ ] Register one C23 spelling in the plugin and try it on a function, a method, an `@interface`, an ivar, a function-pointer typedef and a statement. Record where Clang rejects it.
-- [ ] Check stock Clang with `-Werror`: an unknown-attribute warning would break the valid-Objective-C corpus gate.
-- [ ] Check typo detection: Clang drops unknown attributes before the AST, so `[[veriobjc::nolatancy]]` needs `-Werror=unknown-attributes` or equivalent. This is the sharpest trap in the spike.
-- [ ] Compare the combined form, `[[veriobjc::cold, veriobjc::effect_io]]`, against the macro form for length and readability on real examples. Caveat: tokens macro-expand, strings do not; commas split arguments, so conjuncts become multiple attributes.
+- [x] Register one C23 spelling in the plugin and try it on a function, a method, an `@interface`, an ivar, a function-pointer typedef and a statement. Record where Clang rejects it.
+- [x] Check stock Clang with `-Werror`: an unknown-attribute warning would break the valid-Objective-C corpus gate.
+- [x] Check typo detection: Clang drops unknown attributes before the AST, so `[[veriobjc::nolatancy]]` needs `-Werror=unknown-attributes` or equivalent. This is the sharpest trap in the spike.
+- [x] Compare the combined form, `[[veriobjc::cold, veriobjc::effect_io]]`, against the macro form for length and readability on real examples. Caveat: tokens macro-expand, strings do not; commas split arguments, so conjuncts become multiple attributes.
 
 ### Decide and apply
 
