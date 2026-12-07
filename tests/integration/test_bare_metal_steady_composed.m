@@ -17,37 +17,8 @@
 #include <vstd/runloop.h>
 #include <vstd/timer.h>
 
-// --- Freestanding ISO C memory intrinsics routed to <sys0/mem.h> ------------
-
-void *memcpy(void *dst, const void *src, size_t n) {
-    return sys0_memcpy(dst, src, n);
-}
-
-void *memset(void *dst, int c, size_t n) {
-    return sys0_memset(dst, c, n);
-}
-
-int memcmp(const void *s1, const void *s2, size_t n) {
-    return sys0_memcmp(s1, s2, n);
-}
-
-void *memmove(void *dst, const void *src, size_t n) {
-    uint8_t *d = (uint8_t *)dst;
-    const uint8_t *s = (const uint8_t *)src;
-    if (!d || !s || d == s || n == 0u) {
-        return dst;
-    }
-    if (d < s) {
-        for (size_t i = 0u; i < n; ++i) {
-            d[i] = s[i];
-        }
-    } else {
-        for (size_t i = n; i > 0u; --i) {
-            d[i - 1u] = s[i - 1u];
-        }
-    }
-    return dst;
-}
+// Note (Task 7f.2): memcpy, memset, memmove, and memcmp are now provided directly
+// by libveriobjc_rt.a (`rt/src/veriobjc_mem.c`, ABI_VERSION 2) rather than local test stubs.
 
 // --- External steady-path example entrypoints linked into the same ELF ------
 
@@ -59,6 +30,8 @@ extern int32_t run_io_loopback_demo(void);
 extern vtimer_status_t run_timer_wheel_demo(void);
 extern vrunloop_status_t run_runloop_example_demo(void);
 extern vjournal_status_t run_journal_example_demo(void);
+extern int run_pipeline_batch_drain_belief(void);
+extern int run_pipeline_checkpoint_replay_belief(void);
 
 // --- Composed @sealed hierarchy + 7a.1..7a.5 steady pipeline ----------------
 
@@ -192,9 +165,16 @@ static uint8_t g_bm_journal_wire[1024] __attribute__((aligned(16)));
 
 veriobjc_cold veriobjc_effect_io
 static int run_composed_bare_metal_suite(void) {
-    // 1. Verify runtime ABI anchor from libveriobjc_rt.a
-    if (veriobjc_rt_abi_version != 1u) {
+    // 1. Verify runtime ABI anchor from libveriobjc_rt.a (bumped to 2 in Task 7f.2)
+    if (veriobjc_rt_abi_version != 2u) {
         return 10;
+    }
+    // Reference pipeline symbols so --gc-sections / static link retains both objects
+    volatile uintptr_t link_anchor =
+        (uintptr_t)&run_pipeline_batch_drain_belief ^
+        (uintptr_t)&run_pipeline_checkpoint_replay_belief;
+    if (link_anchor == 0u) {
+        return 19;
     }
 
     // 2. Execute linked freestanding C & ObjC steady-path examples

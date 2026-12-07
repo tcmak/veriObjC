@@ -185,6 +185,7 @@ if(BUILD_TESTING)
         tests/unit_rt/TestVstdBatch.cpp
         tests/unit_rt/TestVstdPartition.cpp
         tests/unit_rt/TestLowLatencyPipeline.cpp
+        tests/unit_rt/TestRtFreestandingMem.cpp
     )
 
     target_compile_definitions(unit_rt_tests PRIVATE

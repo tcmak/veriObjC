@@ -82,6 +82,7 @@ FREESTANDING_CFLAGS=(
     -mno-sse
     -nostdlib
     -fno-stack-protector
+    -DVERIOBJC_BAREMETAL_BUILD=1
     -Wall
     -Wextra
     -Werror
@@ -160,14 +161,16 @@ STEADY_OBJC_EXAMPLES=(
     "examples/timer_wheel_deadlines.m"
     "examples/runloop_step_pollables.m"
     "examples/journal_ring_replay.m"
+    "examples/lowlatency/pipeline_batch_drain.m"
+    "examples/lowlatency/pipeline_checkpoint_replay.m"
 )
 for rel_m in "${STEADY_OBJC_EXAMPLES[@]}"; do
     base="$(basename "$rel_m" .m)"
     obj="$TMP_DIR/${base}.o"
     # Note: clock_domain_calibration.m keeps boot helpers static for #ifdef VERIOBJC_EXAMPLE_MAIN
     "$CLANG_BIN" -std=gnu23 -O2 -ffreestanding -nostdlibinc -mno-sse -nostdlib -fno-stack-protector \
-        -Werror -fblocks -Wno-objc-root-class \
-        "${PLUGIN_FLAGS[@]}" "${FREESTANDING_INC[@]}" \
+        -DVERIOBJC_BAREMETAL_BUILD=1 -Werror -fblocks -Wno-objc-root-class \
+        "${PLUGIN_FLAGS[@]}" "${FREESTANDING_INC[@]}" -I"$REPO_ROOT/examples/lowlatency" \
         -c "$REPO_ROOT/$rel_m" -o "$obj"
     audit_freestanding_object "$obj" "$rel_m"
 done
@@ -201,6 +204,8 @@ fi
     "$TMP_DIR/timer_wheel_deadlines.o" \
     "$TMP_DIR/runloop_step_pollables.o" \
     "$TMP_DIR/journal_ring_replay.o" \
+    "$TMP_DIR/pipeline_batch_drain.o" \
+    "$TMP_DIR/pipeline_checkpoint_replay.o" \
     "$RT_ARCHIVE" \
     -o "$COMPOSED_ELF"
 
