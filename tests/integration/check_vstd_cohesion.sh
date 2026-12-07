@@ -28,9 +28,11 @@ verify_header_passes() {
             return 1
         fi
 
-        if [ -n "$forbidden_regex" ] && echo "$trace_out" | grep -E "^\.+ " | grep -qE "$forbidden_regex"; then
+        local include_lines
+        include_lines="$(grep -E "^\.+ " <<< "$trace_out" || true)"
+        if [ -n "$forbidden_regex" ] && [ -n "$include_lines" ] && grep -E "$forbidden_regex" <<< "$include_lines" >/dev/null; then
             echo "[FAIL] Layer violation in $rel_hdr (-x $lang_mode, layer '$layer_name' imported forbidden dependency matching '$forbidden_regex')!"
-            echo "$trace_out" | grep -E "^\.+ "
+            echo "$include_lines"
             return 1
         fi
     done
@@ -74,7 +76,7 @@ check_rt_no_float_double() {
             in_scope { print }
         '
     )"
-    if printf '%s\n' "$repo_only_lines" | grep -qwE "float|double"; then
+    if grep -wE "float|double" <<< "$repo_only_lines" >/dev/null; then
         return 1
     fi
     return 0
@@ -224,9 +226,10 @@ clang-23 -std=gnu23 -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections \
          -I"$REPO_ROOT/rt/include" -I"$REPO_ROOT/vstd/include" \
          "$TMP_SRC" -o "$TMP_BIN"
 
-if nm "$TMP_BIN" | grep -qE "vstack_array|vvector|vflat_map|vhash_flat|vspsc_channel|vternary|sys0_"; then
+TMP_BIN_NM="$(nm "$TMP_BIN")"
+if grep -E "vstack_array|vvector|vflat_map|vhash_flat|vspsc_channel|vternary|sys0_" <<< "$TMP_BIN_NM" >/dev/null; then
     echo "[FAIL] --gc-sections dead-strip audit failed: <vstd/string.h> binary leaked container/substrate symbols!"
-    nm "$TMP_BIN"
+    echo "$TMP_BIN_NM"
     exit 1
 fi
 echo "[PASS] --gc-sections dead-strip audit passed on <vstd/string.h>."
@@ -236,7 +239,8 @@ HW_TRACE=$(clang-23 -std=gnu23 -O2 -ffunction-sections -fdata-sections -Wl,--gc-
                     -DVERIOBJC_EXAMPLE_MAIN -H \
                     -I"$REPO_ROOT/rt/include" \
                     "$REPO_ROOT/examples/hello_world.m" -o "$TMP_HW_BIN" 2>&1)
-if echo "$HW_TRACE" | grep -E "^\.+ " | grep -qE "(vstd/|sys0/|hw/)"; then
+HW_INCLUDES="$(grep -E "^\.+ " <<< "$HW_TRACE" || true)"
+if [ -n "$HW_INCLUDES" ] && grep -E "(vstd/|sys0/|hw/)" <<< "$HW_INCLUDES" >/dev/null; then
     echo "[FAIL] examples/hello_world.m imported vstd/sys0/hw headers!"
     echo "$HW_TRACE"
     exit 1
@@ -246,7 +250,9 @@ echo "[PASS] examples/hello_world.m verified (0 vstd imports, linked against rt/
 
 has_non_io_vstd_include() {
     local trace_text="$1"
-    echo "$trace_text" | grep -E "^\.+ " | grep -E "vstd/" | grep -vqE "vstd/include/vstd/io\.h$"
+    local vstd_includes
+    vstd_includes="$(grep -E "^\.+ .*vstd/" <<< "$trace_text" || true)"
+    [ -n "$vstd_includes" ] && grep -vE "vstd/include/vstd/io\.h$" <<< "$vstd_includes" >/dev/null
 }
 
 # 8. Task 3.15 Bare-Metal Minimal-Binary Proof: examples/hello_uart.m (io.h + sys0/boot.h + hw/loopback.h closure only)

@@ -188,5 +188,59 @@ for proven_fn in "clamp_limit_price" "round_up_dma_frame_64"; do
 done
 echo "[PASS] vcontracts_bounds_proof.m verified UNSAT_PROVEN by real Z3."
 
+# 5. Task 7f.1 Live Survivor Baseline Diff & Injected-Survivor Self-Test on examples/lowlatency/pipeline.m
+echo "[RUN] Live Survivor Baseline Diff: examples/lowlatency/pipeline.m"
+SURV_BASELINE="$REPO_ROOT/fixtures/survivor_7b_pipeline_v1.txt"
+if [ ! -f "$SURV_BASELINE" ]; then
+    echo "[FAIL] Missing committed survivor baseline: $SURV_BASELINE"
+    exit 1
+fi
+TMP_SURV_LIVE=$(mktemp /tmp/veriobjc_surv_live_XXXXXX.txt)
+TMP_SURV_BAD_SRC=$(mktemp /tmp/veriobjc_surv_bad_XXXXXX.m)
+TMP_SURV_BAD_OUT=$(mktemp /tmp/veriobjc_surv_bad_out_XXXXXX.txt)
+clang-23 -std=gnu23 -O2 -Werror -Wno-objc-root-class -fblocks \
+         -Xclang -load -Xclang "$PLUGIN_PATH" \
+         -Xclang -add-plugin -Xclang veriobjc-check \
+         -Xclang -plugin-arg-veriobjc-check -Xclang --effects-report \
+         -Xclang -plugin-arg-veriobjc-check -Xclang --branch-report \
+         -Xclang -plugin-arg-veriobjc-check -Xclang --mono-report \
+         -I"$REPO_ROOT/rt/include" \
+         -I"$REPO_ROOT/vstd/include" \
+         -I"$REPO_ROOT/sys0/include" \
+         -I"$REPO_ROOT/hw/include" \
+         -I"$REPO_ROOT/host/include" \
+         -fsyntax-only "$REPO_ROOT/examples/lowlatency/pipeline.m" 2> "$TMP_SURV_LIVE"
+if ! diff -u "$SURV_BASELINE" "$TMP_SURV_LIVE"; then
+    rm -f "$TMP_SURV_LIVE" "$TMP_SURV_BAD_SRC" "$TMP_SURV_BAD_OUT"
+    echo "[FAIL] Live --effects-report / --branch-report output drifted from $SURV_BASELINE!"
+    exit 1
+fi
+
+# Negative self-test: inject an extra @io call site into a copy of pipeline.m and verify diff fails
+{
+    cat "$REPO_ROOT/examples/lowlatency/pipeline.m"
+    printf '\nveriobjc_effect_io static void __injected_io_probe(void) {}\nveriobjc_cold veriobjc_effect_io void __injected_caller(void) { __injected_io_probe(); }\n'
+} > "$TMP_SURV_BAD_SRC"
+clang-23 -std=gnu23 -O2 -Werror -Wno-objc-root-class -fblocks \
+         -Xclang -load -Xclang "$PLUGIN_PATH" \
+         -Xclang -add-plugin -Xclang veriobjc-check \
+         -Xclang -plugin-arg-veriobjc-check -Xclang --effects-report \
+         -Xclang -plugin-arg-veriobjc-check -Xclang --branch-report \
+         -Xclang -plugin-arg-veriobjc-check -Xclang --mono-report \
+         -I"$REPO_ROOT/examples/lowlatency" \
+         -I"$REPO_ROOT/rt/include" \
+         -I"$REPO_ROOT/vstd/include" \
+         -I"$REPO_ROOT/sys0/include" \
+         -I"$REPO_ROOT/hw/include" \
+         -I"$REPO_ROOT/host/include" \
+         -fsyntax-only "$TMP_SURV_BAD_SRC" 2> "$TMP_SURV_BAD_OUT"
+if diff -u "$SURV_BASELINE" "$TMP_SURV_BAD_OUT" >/dev/null 2>&1; then
+    rm -f "$TMP_SURV_LIVE" "$TMP_SURV_BAD_SRC" "$TMP_SURV_BAD_OUT"
+    echo "[FAIL] Survivor diff self-test failed: injected @io survivor was NOT caught!"
+    exit 1
+fi
+rm -f "$TMP_SURV_LIVE" "$TMP_SURV_BAD_SRC" "$TMP_SURV_BAD_OUT"
+echo "[PASS] Live survivor report matches committed baseline (injected @io regression rejected)."
+
 echo "=== All Examples Smoke & Acceptance Tests Passed! ==="
 exit 0

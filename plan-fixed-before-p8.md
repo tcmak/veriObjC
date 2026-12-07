@@ -60,14 +60,14 @@ Phase 8 starts at 8.0.1 only after 7f.5 and 7f.6 are closed and LG-002 and LG-00
 
 Small defects that need no design decision. The two confirmed-by-source items are marked.
 
-- [ ] **Cohesion script.** Five pipelines in `tests/integration/check_vstd_cohesion.sh` end in `grep -q` under `set -o pipefail`. Replace each with `grep … >/dev/null` or a here-string, as `check_bare_metal_freestanding.sh` already does. *Confirmed in source, 7 Dec: the layer-violation check reads `echo "$trace_out" | grep -E "^.+ " | grep -qE "$forbidden_regex"`. The mechanism is the nasty one: `grep -q` exits at the first match, the upstream grep takes SIGPIPE, pipefail turns 141 into a failed pipeline, and the surrounding `if` reads it as no match. A layer violation at the top of a large trace is silently skipped.*
-- [ ] **Cohesion self-test.** The injected float lands at the end of the file, where the race cannot occur. Add a second injection at the top of the largest runtime header.
-- [ ] **Plan dashboard.** The dashboard in plan.md lists 7d.2, 7d.5, 7e.1 and 7e.2 as next although all four are ticked, omits Block 7b, and 7e.6 is ticked although its text says skipped. Bring it in line, or generate it from the checkboxes.
-- [ ] **Survivor self-diff.** `TestLowLatencyPipeline.cpp` calls `rt_survivor_diff_audit(&base_snap, &base_snap, …)`, a hand-written struct diffed against itself. Diff live `--effects-report` output against a committed baseline, or drop `RT_SURVIVOR_DIFF_OK` from the gate evidence.
-- [ ] **CI double-run.** The bare-metal gate runs twice in CI, once by glob and once as an explicit step. Keep one.
-- [ ] **Stage vocabulary pin.** Pin SEMA/AST/CFG/SMT in the dialect spec README; the execution guide's AST|CFG|IR|SMT is wrong.
-- [ ] **SMT descriptor check.** Confirm `extra_plugin_args: ["--smt-verify"]` in the SMT descriptor of `checks.json` (unverified, fetch truncated).
-- [ ] **Task 5.4 markdown.** Add the missing closing `**`.
+- [x] **Cohesion script.** Five pipelines in `tests/integration/check_vstd_cohesion.sh` end in `grep -q` under `set -o pipefail`. Replace each with `grep … >/dev/null` or a here-string, as `check_bare_metal_freestanding.sh` already does. *Confirmed in source, 7 Dec: the layer-violation check reads `echo "$trace_out" | grep -E "^.+ " | grep -qE "$forbidden_regex"`. The mechanism is the nasty one: `grep -q` exits at the first match, the upstream grep takes SIGPIPE, pipefail turns 141 into a failed pipeline, and the surrounding `if` reads it as no match. A layer violation at the top of a large trace is silently skipped.*
+- [x] **Cohesion self-test.** The injected float lands at the end of the file, where the race cannot occur. Add a second injection at the top of the largest runtime header.
+- [x] **Plan dashboard.** The dashboard in plan.md lists 7d.2, 7d.5, 7e.1 and 7e.2 as next although all four are ticked, omits Block 7b, and 7e.6 is ticked although its text says skipped. Bring it in line, or generate it from the checkboxes.
+- [x] **Survivor self-diff.** `TestLowLatencyPipeline.cpp` calls `rt_survivor_diff_audit(&base_snap, &base_snap, …)`, a hand-written struct diffed against itself. Diff live `--effects-report` output against a committed baseline, or drop `RT_SURVIVOR_DIFF_OK` from the gate evidence.
+- [x] **CI double-run.** The bare-metal gate runs twice in CI, once by glob and once as an explicit step. Keep one.
+- [x] **Stage vocabulary pin.** Pin SEMA/AST/CFG/SMT in the dialect spec README; the execution guide's AST|CFG|IR|SMT is wrong.
+- [x] **SMT descriptor check.** Confirm `extra_plugin_args: ["--smt-verify"]` in the SMT descriptor of `checks.json` (unverified, fetch truncated).
+- [x] **Task 5.4 markdown.** Add the missing closing `**`.
 
 Done when: the cohesion gate fails on a float injected at the top of a large header, and the survivor diff fails on an injected new survivor.
 

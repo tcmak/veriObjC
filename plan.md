@@ -8,7 +8,7 @@ Every implementation step follows strict **Test-Driven Development (TDD: Red ➔
 
 ## 🧭 Progress Dashboard
 
-* **Overall Status:** Phases 0–5, Block 6.0, Block 7a (`7a.1`–`7a.5`, `7a.7`), & Wave D1 (`7d.1`, `7d.3`, `7d.4`) Complete (`veriobjc-cc` SDK driver, `@cold` static staging file loader, `-isystem` C99 interop, mixed-size `@sealed` scope composition, real Z3 `QF_BV` SMT contract discharge, low-latency library kit with literal-100% 9-header coverage in [`docs/phase-7a-review-audit.md`](./docs/phase-7a-review-audit.md), `Dialect Specification v0` [`docs/spec/dialect-v0/`](./docs/spec/dialect-v0/), automated diagnostic/ban-registry gate `diag_registry_tests`, and `libveriobjc_rt.a` symbol freeze `rt_symbols_tests`; `6.0` `vosh`, `6.1` `vpm`, and `7a.6` `vpm` template deferred); **Next Up:** Wave D2 — Block 7d (`7d.2` Stability Matrix & `7d.5` Bare-Metal Gate) & Wave E1 — Block 7e (`7e.1` `vblocklist` & `7e.2` `vpad`) per [`phase-7-tracks-7d-7e-7b-execution-guide.md`](./phase-7-tracks-7d-7e-7b-execution-guide.md)
+* **Overall Status:** Phases 0–5, Block 6.0, Block 7a (`7a.1`–`7a.5`, `7a.7`), Block 7d (`7d.1`–`7d.6`), Block 7e (`7e.1`–`7e.5`; `7e.6` skipped per `LG-008`), & Block 7b (`7b.1`–`7b.4` `v1` reference pipeline, friction log, gate evidence & `7c` memo) Complete (`11/11` CTest suites passing; `6.0` `vosh`, `6.1` `vpm`, and `7a.6` `vpm` template deferred); **Next Up:** Block 7f (`7f.1`–`7f.9` post-review hardening per [`plan-fixed-before-p8.md`](./plan-fixed-before-p8.md) & [`object-style-examples-plan.md`](./object-style-examples-plan.md)), gating Block `7c` (`7c.1`–`7c.2`) and Phase `8` (`8.0.1`)
 * **Compiler Substrate:** Clang / LLVM 23.1.5 (`clang-23`) + Z3 ≥ 4.8.12 (64-bit host prover), split cleanly across `PluginMain.cpp`, `AstBanChecks.cpp`, `CfgDataflowChecks.cpp`, `ContainerChecks.cpp`, `StaticDispatchLowering.cpp`, and `SmtContractVerifier.cpp`
 * **Test Framework:** CppUTest (`CPPUTEST_ROOT`)
 * **Build System:** CMake + Make / Ninja (portable `find_package(LLVM REQUIRED CONFIG)`)
@@ -226,7 +226,7 @@ Every implementation step follows strict **Test-Driven Development (TDD: Red ➔
 - [x] **Task 5.1: Network Processor Kernels & Audio DSP Examples Smoke Suite (`run_examples_smoke_test.sh`)**
 - [x] **Task 5.2: Round-Trip `VOBJ` v1 Snapshot Persistence (`order_book_snapshot.c`, `TestTapeAndRelPtr.cpp`)**
 - [x] **Task 5.3: Ternary Block Elaboration & Transitive Zero-Multiplication Gate (`ternary_glu_block.m`, `cfg_branch_move_router.m`)**
-- [X] **Task 5.4: retired/migrated to project setun and TernaryTape.jl
+- [X] **Task 5.4: retired/migrated to project setun and TernaryTape.jl**
 - [x] **Task 5.5: Mixed-Size Sealed Hierarchy Composition Test (Heterogeneous Arena Allocation + Upcast Tag Dispatch + One-Store Scope Reset)**
   - *Goal:* Prove sealed polymorphism, heterogeneous ivar sizes, stack-root escape policing, and one-store scope reset together in one end-to-end freestanding composition test.
   - *Deliverables (Red ➔ Green):*
@@ -401,7 +401,7 @@ Each example validates one belief veriObjC makes about the world, carries a one-
 - [x] **Task 7e.5: Parallel Determinism by Input Partitioning (extends the 7c.4 design story)**
   - Implemented 100% freestanding `<vstd/partition.h>` combining counter-based SplitMix64 skip-ahead streams (`vdet_rng_at`, `vdet_rng_worker_item`), deterministic slice partitioning (`vpartition_compute_slice`), 64B-isolated `vpartition_table_def` (`veriobjc_partitioned` + `vcacheline_slot_def`), and canonical `0 .. NumWorkers - 1` `VOBJ v1` gathering (`vpartition_serialize_vobj`).
   - Verified bit-exact `VOBJ v1` output equality between 1-thread serial execution and 100 4-pthread parallel runs over disjoint `VERIOBJC_SCOPED_STACK` arenas with zero locks (`100.00%` coverage in `TestVstdPartition.cpp`, `test_valid_partitioned_determinism.m`, `test_banned_partition_dynamic_spawn.m`, `examples/partitioned_parallel_determinism.m`, `valid_objc_partition_dynamic_spawn.m`).
-- [x] **Task 7e.6 (optional, friction-log-gated — Skipped: no friction evidence, `LG-008`): Zero-Temporary Combinators over Spans (`<vstd/expr.h>`)**
+- [ ] **Task 7e.6 (optional, friction-log-gated — Skipped: no friction evidence, `LG-008`): Zero-Temporary Combinators over Spans (`<vstd/expr.h>`)**
   - Evaluated across `examples/lowlatency/` in Task `7b.2` (`LG-008` in [`docs/veriobjc-lowlatency-frictions.md`](./docs/veriobjc-lowlatency-frictions.md)): plain C23 `for` loops over `vspan` and `vblocklist` lower under `clang-23 -O2` to single-pass register loops with `0` intermediate allocations or temporaries (`docs/phase-7b-gate-evidence.md`). Skipped per the `plan.md` no-decorative-code rule.
 
 *(Ordering: Block 7a is independent of Block 6.0 except 7a.6 riding Task 6.1; 7a.1 → 7a.3; 7a.5 feeds 7b.3 — 7e.1 and 7e.3 extend it; Block 7b gates Block 7c per the 7b.4 memo, with 7e.4 supplying the 7b pipeline topology and 7e.5 supplying 7c.4 design evidence; Block 7d is order-independent; Block 7f post-review hardening (`plan-fixed-before-p8.md`) closes soundness, spelling, object-style, freestanding-link, and benchmark-gate gaps before Phase 8 starts at `8.0.1`; the examples' v2 re-baseline (7b.5) follows Phase 8 Blocks 8.1–8.3. Wave-boundary review artifacts apply per the standing process rule.)*
@@ -410,7 +410,7 @@ Each example validates one belief veriObjC makes about the world, carries a one-
 
 *(Mirrored from [`plan-fixed-before-p8.md`](./plan-fixed-before-p8.md) and [`object-style-examples-plan.md`](./object-style-examples-plan.md) following the 6–7 December review. Completed task records above remain immutable; corrections to earlier audit/dashboard claims land as explicit numbered `7f.*` items below. Phase 8 starts at `8.0.1` only after `7f.5` and `7f.6` are closed and `LG-002`/`LG-003` have their closing tests.)*
 
-- [ ] **Task 7f.1: Quick Mechanical Fixes & Review Cosmetics**
+- [x] **Task 7f.1: Quick Mechanical Fixes & Review Cosmetics**
   - Replace the five `| grep -q` pipelines under `set -euo pipefail` in `tests/integration/check_vstd_cohesion.sh` (preventing `SIGPIPE` exit `141` from masking early matches), and add a top-of-header `float` injection self-test on `rt/include/veriobjc_runtime.h`.
   - Replace the `&base_snap` vs `&base_snap` self-diff in `TestLowLatencyPipeline.cpp` with a live `--effects-report` survivor comparison against a committed baseline + an injected-regression failure test.
   - Deduplicate the double bare-metal gate execution in `.github/workflows/ci.yml`, sync the `plan.md` Progress Dashboard (including unticking skipped `7e.6` `[ ]` and closing `Task 5.4`'s bold `**`), confirm `"extra_plugin_args": ["--smt-verify"]` in `checks.json`, and pin `SEMA | AST | CFG | SMT` stage vocabulary across spec/guide docs.

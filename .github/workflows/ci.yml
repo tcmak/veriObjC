@@ -53,6 +53,3 @@ jobs:
             echo "=== Running ${script} ==="
             bash "${script}"
           done
-
-      - name: Bare-metal freestanding gate (-ffreestanding -nostdlibinc -mno-sse)
-        run: bash tests/integration/check_bare_metal_freestanding.sh build/libVeriObjCPlugin.so .

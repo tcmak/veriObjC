@@ -107,7 +107,7 @@ flowchart LR
   - `tests/integration/check_diag_registry.sh` wired into `CMakeLists.txt` as CTest `diag_registry_tests`.
 - **Red:** Test against (a) a synthetic orphan `tests/plugin/negative/test_orphan.m` not referenced by any `checks.json` entry, (b) a synthetic `checks.json` entry pointing to a nonexistent test file, and (c) a `checks.json` entry whose `diagnostic_substring` does not match actual plugin stderr -> all three must fail closed!
 - **Green:** Enforces 4 bidirectional invariants across `docs/spec/dialect-v0/checks.json`, `tests/plugin/negative/*.m`, and `examples/banned/valid_objc_*.m`:
-  1. Every descriptor in `checks.json` has a unique `id`, valid `stage` (`AST | CFG | IR | SMT`), non-empty `diagnostic_substring`, and `>= 1` existing `plugin_negative_tests` file.
+  1. Every descriptor in `checks.json` has a unique `id`, valid `stage` (`SEMA | AST | CFG | SMT`), non-empty `diagnostic_substring`, and `>= 1` existing `plugin_negative_tests` file.
   2. Every file in `tests/plugin/negative/*.m` and every file in `examples/banned/valid_objc_*.m` is bound to **at least one** descriptor in `checks.json` (**zero orphan tests**).
   3. Invoking `clang-23` + `libVeriObjCPlugin.so` on each registered test emits the descriptor's exact `diagnostic_substring`.
   4. `python3 scripts/gen_dialect_spec.py --check` passes (`0` prose/descriptor drift).

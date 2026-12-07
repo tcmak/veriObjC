@@ -7,7 +7,7 @@ This directory defines the normative **VeriObjC Dialect Specification v0** (Task
 ## 1. Governance, Document Ownership & Freeze Discipline
 
 1. **Machine-Readable Single Source of Truth ([`checks.json`](./checks.json)):**
-   Every compile-time ban, CFG dataflow check, container invariant, and SMT contract failure mode is declared once in [`checks.json`](./checks.json) with its stable identifier (`VOBJC-<CAT>-<NNN>`), enforcement stage (`SEMA | AST | CFG | IR | SMT`), compiler source file, exact rendered diagnostic substring, negative plugin tests, dual-direction stock-ObjC rejection corpus files, and approved VeriObjC replacement.
+   Every compile-time ban, CFG dataflow check, container invariant, and SMT contract failure mode is declared once in [`checks.json`](./checks.json) with its stable identifier (`VOBJC-<CAT>-<NNN>`), enforcement stage (`SEMA | AST | CFG | SMT`), compiler source file, exact rendered diagnostic substring, negative plugin tests, dual-direction stock-ObjC rejection corpus files, and approved VeriObjC replacement.
 2. **Generated vs. Hand-Owned Artifacts:**
    - **Generated (never edit by hand):** [`generated-checks-table.md`](./generated-checks-table.md), produced deterministically by `python3 scripts/gen_dialect_spec.py` and verified byte-exact on every CI run via `python3 scripts/gen_dialect_spec.py --check`.
    - **Hand-owned:** This normative prose specification (`README.md`) and [`checks.json`](./checks.json).

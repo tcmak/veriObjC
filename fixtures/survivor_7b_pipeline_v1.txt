@@ -1,0 +1,40 @@
+[VeriObjC --effects-report] Function: hft_vclock_read_cb_ | Survivors: 0 (effect-free)
+[VeriObjC --effects-report] Function: sys0_virtual_clock_advance | Survivors: 0 (effect-free)
+[VeriObjC --effects-report] Function: hft_decode_wire_frame | Survivors: 0 (effect-free)
+[VeriObjC --branch-report] Function: hft_decode_wire_frame | Proven: 0 | Hinted: 0 | Unproven: 10
+[VeriObjC --effects-report] Function: hft_pipeline_compute_snapshot | Survivors: 0 (effect-free)
+[VeriObjC --branch-report] Function: hft_pipeline_compute_snapshot | Proven: 0 | Hinted: 0 | Unproven: 8
+[VeriObjC --effects-report] Function: hft_pipeline_build_persisted_state_ | Survivors: 0 (effect-free)
+[VeriObjC --branch-report] Function: hft_pipeline_build_persisted_state_ | Proven: 0 | Hinted: 0 | Unproven: 1
+[VeriObjC --effects-report] Function: hft_find_active_order_ | Survivors: 0 (effect-free)
+[VeriObjC --branch-report] Function: hft_find_active_order_ | Proven: 0 | Hinted: 0 | Unproven: 1
+[VeriObjC --effects-report] Function: hft_poll_quote_timers | Survivors: 0 (effect-free)
+[VeriObjC --branch-report] Function: hft_poll_quote_timers | Proven: 0 | Hinted: 0 | Unproven: 3
+[VeriObjC --effects-report] Function: hft_poll_market_data_rx | Survivors: 0 (effect-free)
+[VeriObjC --branch-report] Function: hft_poll_market_data_rx | Proven: 0 | Hinted: 0 | Unproven: 15
+[VeriObjC --effects-report] Function: hft_poll_batch_acks | Survivors: 0 (effect-free)
+[VeriObjC --branch-report] Function: hft_poll_batch_acks | Proven: 0 | Hinted: 0 | Unproven: 2
+[VeriObjC --effects-report] Function: hft_pipeline_boot_init | Line 592: @io (sys0_boot_reserve_cores)
+[VeriObjC --effects-report] Function: hft_pipeline_boot_init | Line 593: @io (sys0_boot_reserve_arena)
+[VeriObjC --effects-report] Function: hft_pipeline_boot_init | Line 594: @io (sys0_boot_map_from_arena)
+[VeriObjC --effects-report] Function: hft_pipeline_enqueue_wire | Survivors: 0 (effect-free)
+[VeriObjC --branch-report] Function: hft_pipeline_enqueue_wire | Proven: 0 | Hinted: 0 | Unproven: 1
+[VeriObjC --effects-report] Function: hft_pipeline_step_steady | Survivors: 0 (effect-free)
+[VeriObjC --branch-report] Function: hft_pipeline_step_steady | Proven: 0 | Hinted: 0 | Unproven: 1
+[VeriObjC --effects-report] Function: hft_pipeline_serialize_state_vobj | Survivors: 0 (effect-free)
+[VeriObjC --branch-report] Function: hft_pipeline_serialize_state_vobj | Proven: 0 | Hinted: 0 | Unproven: 1
+[VeriObjC --effects-report] Function: hft_pipeline_mark_checkpoint_steady | Survivors: 0 (effect-free)
+[VeriObjC --branch-report] Function: hft_pipeline_mark_checkpoint_steady | Proven: 0 | Hinted: 0 | Unproven: 3
+[VeriObjC --effects-report] Function: hft_pipeline_export_journal_vobj | Survivors: 0 (effect-free)
+[VeriObjC --branch-report] Function: hft_pipeline_export_journal_vobj | Proven: 0 | Hinted: 0 | Unproven: 2
+[VeriObjC --effects-report] Function: hft_cold_audit_handler_ | Survivors: 0 (effect-free)
+[VeriObjC --effects-report] Function: hft_pipeline_cold_drain_once | Line 261: @blocking (vbatch_cold_drain_batch_raw_)
+[VeriObjC --effects-report] Function: hft_replay_recompute_summary_ | Survivors: 0 (effect-free)
+[VeriObjC --effects-report] Function: hft_replay_state_init | Survivors: 0 (effect-free)
+[VeriObjC --effects-report] Function: hft_replay_find_active_ | Survivors: 0 (effect-free)
+[VeriObjC --effects-report] Function: hft_replay_apply_journal_record | Survivors: 0 (effect-free)
+[VeriObjC --effects-report] Function: hft_pipeline_hot_step | Survivors: 0 (effect-free)
+[VeriObjC --branch-report] Function: hft_pipeline_hot_step | Proven: 0 | Hinted: 0 | Unproven: 1
+[VeriObjC --effects-report] Function: run_hft_reference_pipeline | Line 33: @io (hft_pipeline_boot_init)
+[VeriObjC --effects-report] Function: run_hft_reference_pipeline | Line 73: @blocking (hft_pipeline_cold_drain_once)
+[VeriObjC --effects-report] Function: run_hft_reference_pipeline | Line 103: @io (rt_journal_replay_from_checkpoint_vobj)

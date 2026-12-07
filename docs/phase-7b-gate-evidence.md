@@ -47,7 +47,7 @@ Compiled via `veriobjc-cc -O2 -Werror --effects-report --branch-report --mono-re
 | `hft_pipeline_boot_init` | `@cold @io` | `3` `@io` (`sys0_boot_reserve_{cores,arena}`, `sys0_boot_map_from_arena`) | quarantined in `@cold` |
 | `hft_pipeline_cold_drain_once` | `@cold @io @blocking` | `1` `@blocking` (`vbatch_cold_drain_batch_raw_`) | quarantined in `@cold` |
 
-`rt_survivor_diff_audit` (`<host/survivor_report.h>`) verified `RT_SURVIVOR_DIFF_OK` in [`TestLowLatencyPipeline.cpp`](../tests/unit_rt/TestLowLatencyPipeline.cpp).
+Live `--effects-report` / `--branch-report` compiler output is committed in [`fixtures/survivor_7b_pipeline_v1.txt`](../fixtures/survivor_7b_pipeline_v1.txt), diffed live in `run_examples_smoke_test.sh` (with injected-survivor regression self-test) and audited via `rt_survivor_diff_audit` (`<host/survivor_report.h>`) in [`TestLowLatencyPipeline.cpp`](../tests/unit_rt/TestLowLatencyPipeline.cpp).
 
 ### 2.2 Standalone Belief-Test Suite (`examples/lowlatency/*.m`)
 

@@ -26,7 +26,7 @@ CATEGORY_TITLES = {
     "hardware_streams": "D. Hardware Streams & Zero-DSP Kernels (`VOBJC-HW-*`)",
 }
 
-VALID_STAGES = ("SEMA", "AST", "CFG", "IR", "SMT")
+VALID_STAGES = ("SEMA", "AST", "CFG", "SMT")
 
 
 def fail(msg: str) -> None:
