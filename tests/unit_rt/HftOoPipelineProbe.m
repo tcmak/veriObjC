@@ -1,5 +1,6 @@
 #include "HftOoPipelineProbe.h"
 #include "../../examples/lowlatency/feed_book_pipeline_oo.h"
+#include "../../examples/lowlatency/feed_book_pipeline_compat_v1.h"
 #include <host/journal_replay.h>
 
 // Sweep A5 probe subclass: forgets to override `-poll:budget:`.
@@ -82,6 +83,8 @@ bool hft_oo_probe_run_reference_feed(
 
     HftFeedPipeline         *pipeline   = veriobjc_alloc_sealed(HftFeedPipeline, &boot_arena);
     HftOrderBook            *book       = veriobjc_alloc_sealed(HftOrderBook, &boot_arena);
+    HftLedger               *ledger     = veriobjc_alloc_sealed(HftLedger, &boot_arena);
+    HftAuditChannel         *audit      = veriobjc_alloc_sealed(HftAuditChannel, &boot_arena);
     HftPollableRunloop      *runloop    = veriobjc_alloc_sealed(HftPollableRunloop, &boot_arena);
     HftQuoteTimerPollable   *timer_poll = veriobjc_alloc_sealed(HftQuoteTimerPollable, &boot_arena);
     HftMarketDataRxPollable *rx_poll    = veriobjc_alloc_sealed(HftMarketDataRxPollable, &boot_arena);
@@ -91,6 +94,8 @@ bool hft_oo_probe_run_reference_feed(
                                   steadyArena:&boot_arena
                                  initialTicks:1000ULL
                                          book:book
+                                       ledger:ledger
+                                        audit:audit
                                       runloop:runloop
                                     timerPoll:timer_poll
                                        rxPoll:rx_poll
@@ -142,10 +147,8 @@ bool hft_oo_probe_run_reference_feed(
         return false;
     }
 
-    if (![pipeline markCompatV1CheckpointSteady:out_ckpt
-                                            cap:ckpt_cap
-                                        written:out_ckpt_len
-                                            seq:out_ckpt_seq]) {
+    if (!hft_oo_compat_v1_mark_checkpoint(
+            pipeline, out_ckpt, ckpt_cap, out_ckpt_len, out_ckpt_seq)) {
         return false;
     }
 
@@ -179,9 +182,51 @@ bool hft_oo_probe_run_reference_feed(
         return false;
     }
 
-    *out_final_len = [pipeline serializeCompatV1StateVobj:out_final cap:final_cap];
+    *out_final_len = hft_oo_compat_v1_serialize_state(pipeline, out_final, final_cap);
     *out_jnl_len   = [pipeline exportJournalVobj:out_jnl cap:jnl_cap];
-    return (*out_final_len > 0u) && (*out_jnl_len > 0u);
+    if (*out_final_len == 0u || *out_jnl_len == 0u) {
+        return false;
+    }
+
+    // Also verify both full and checkpointed V1 replay via HftOrderBook (`B1` + `B7`)
+    static uint8_t v1_mem_full[8192] veriObjC(aligned(64));
+    struct veriobjc_stack v1_arena_full;
+    veriobjc_stack_init(&v1_arena_full, v1_mem_full, sizeof(v1_mem_full));
+    HftOrderBook *v1_book_full = veriobjc_alloc_sealed(HftOrderBook, &v1_arena_full);
+    struct hft_persisted_state_v1 v1_full_st;
+    struct hft_oo_compat_v1_replay_ctx v1_rctx_full;
+    if (!hft_oo_compat_v1_replay_init(
+            &v1_rctx_full, v1_book_full, &v1_arena_full, &v1_full_st, 1000ULL, false)) {
+        return false;
+    }
+    struct rt_journal_replay_report rep_full;
+    if (rt_journal_replay_and_verify_vobj(
+            out_jnl, *out_jnl_len,
+            hft_oo_compat_v1_replay_apply_journal_record, &v1_rctx_full,
+            &v1_full_st, sizeof(v1_full_st), 1u, HFT_BOOK_SNAPSHOT_V1_TAG,
+            out_final, *out_final_len, &rep_full) != RT_JOURNAL_REPLAY_OK) {
+        return false;
+    }
+
+    static uint8_t v1_mem_chk[8192] veriObjC(aligned(64));
+    struct veriobjc_stack v1_arena_chk;
+    veriobjc_stack_init(&v1_arena_chk, v1_mem_chk, sizeof(v1_mem_chk));
+    HftOrderBook *v1_book_chk = veriobjc_alloc_sealed(HftOrderBook, &v1_arena_chk);
+    struct hft_persisted_state_v1 v1_chk_st;
+    struct hft_oo_compat_v1_replay_ctx v1_rctx_chk;
+    if (!hft_oo_compat_v1_replay_init(
+            &v1_rctx_chk, v1_book_chk, &v1_arena_chk, &v1_chk_st, 0ULL, true)) {
+        return false;
+    }
+    struct rt_journal_replay_report rep_chk;
+    if (rt_journal_replay_from_checkpoint_vobj(
+            out_jnl, *out_jnl_len, (uint32_t)(*out_ckpt_seq), out_ckpt, *out_ckpt_len,
+            hft_oo_compat_v1_replay_apply_journal_record, &v1_rctx_chk,
+            &v1_chk_st, sizeof(v1_chk_st), 1u, HFT_BOOK_SNAPSHOT_V1_TAG,
+            out_final, *out_final_len, &rep_chk) != RT_JOURNAL_REPLAY_OK) {
+        return false;
+    }
+    return true;
 }
 
 veriObjC(cold, effect_io, effect_blocking)
@@ -204,6 +249,8 @@ bool hft_oo_probe_run_nine_orders_and_replay(
 
     HftFeedPipeline         *pipeline   = veriobjc_alloc_sealed(HftFeedPipeline, &boot_arena);
     HftOrderBook            *book       = veriobjc_alloc_sealed(HftOrderBook, &boot_arena);
+    HftLedger               *ledger     = veriobjc_alloc_sealed(HftLedger, &boot_arena);
+    HftAuditChannel         *audit      = veriobjc_alloc_sealed(HftAuditChannel, &boot_arena);
     HftPollableRunloop      *runloop    = veriobjc_alloc_sealed(HftPollableRunloop, &boot_arena);
     HftQuoteTimerPollable   *timer_poll = veriobjc_alloc_sealed(HftQuoteTimerPollable, &boot_arena);
     HftMarketDataRxPollable *rx_poll    = veriobjc_alloc_sealed(HftMarketDataRxPollable, &boot_arena);
@@ -213,6 +260,8 @@ bool hft_oo_probe_run_nine_orders_and_replay(
                                   steadyArena:&boot_arena
                                  initialTicks:4000ULL
                                          book:book
+                                       ledger:ledger
+                                        audit:audit
                                       runloop:runloop
                                     timerPoll:timer_poll
                                        rxPoll:rx_poll
@@ -276,7 +325,7 @@ bool hft_oo_probe_run_nine_orders_and_replay(
     out_rep->live_best_bid_ticks = live_snap.best_bid_ticks;
 
     uint8_t compat_buf[256] veriObjC(aligned(8));
-    size_t compat_len = [pipeline serializeCompatV1StateVobj:compat_buf cap:sizeof(compat_buf)];
+    size_t compat_len = hft_oo_compat_v1_serialize_state(pipeline, compat_buf, sizeof(compat_buf));
     out_rep->compat_v1_rejected_truncation = (compat_len == 0u);
 
     static uint8_t final_vobj[2048] veriObjC(aligned(8));
@@ -287,12 +336,20 @@ bool hft_oo_probe_run_nine_orders_and_replay(
         return false;
     }
 
+    static uint8_t replay_mem_full[8192] veriObjC(aligned(64));
+    struct veriobjc_stack replay_arena_full;
+    veriobjc_stack_init(&replay_arena_full, replay_mem_full, sizeof(replay_mem_full));
+    HftOrderBook *replay_book_full = veriobjc_alloc_sealed(HftOrderBook, &replay_arena_full);
     static struct hft_oo_persisted_state full_st;
-    hft_oo_replay_state_init(&full_st, 4000ULL);
+    struct hft_oo_book_replay_ctx rctx_full;
+    if (!hft_oo_book_replay_init(
+            &rctx_full, replay_book_full, &replay_arena_full, &full_st, 4000ULL, false)) {
+        return false;
+    }
     struct rt_journal_replay_report rep_full;
     if (rt_journal_replay_and_verify_vobj(
             jnl_vobj, jnl_len,
-            hft_oo_replay_apply_journal_record, &full_st,
+            hft_oo_replay_apply_journal_record, &rctx_full,
             &full_st, sizeof(full_st), 1u, HFT_OO_BOOK_SNAPSHOT_TAG,
             final_vobj, final_len, &rep_full) == RT_JOURNAL_REPLAY_OK) {
         out_rep->full_replay_ok          = true;
@@ -301,12 +358,20 @@ bool hft_oo_probe_run_nine_orders_and_replay(
         out_rep->replayed_best_bid_ticks = full_st.summary.best_bid_ticks;
     }
 
+    static uint8_t replay_mem_ckpt[8192] veriObjC(aligned(64));
+    struct veriobjc_stack replay_arena_ckpt;
+    veriobjc_stack_init(&replay_arena_ckpt, replay_mem_ckpt, sizeof(replay_mem_ckpt));
+    HftOrderBook *replay_book_ckpt = veriobjc_alloc_sealed(HftOrderBook, &replay_arena_ckpt);
     static struct hft_oo_persisted_state ckpt_st;
-    __builtin_memset(&ckpt_st, 0, sizeof(ckpt_st));
+    struct hft_oo_book_replay_ctx rctx_ckpt;
+    if (!hft_oo_book_replay_init(
+            &rctx_ckpt, replay_book_ckpt, &replay_arena_ckpt, &ckpt_st, 0ULL, true)) {
+        return false;
+    }
     struct rt_journal_replay_report rep_ckpt;
     if (rt_journal_replay_from_checkpoint_vobj(
             jnl_vobj, jnl_len, (uint32_t)ckpt_seq, mid_vobj, mid_len,
-            hft_oo_replay_apply_journal_record, &ckpt_st,
+            hft_oo_replay_apply_journal_record, &rctx_ckpt,
             &ckpt_st, sizeof(ckpt_st), 1u, HFT_OO_BOOK_SNAPSHOT_TAG,
             final_vobj, final_len, &rep_ckpt) == RT_JOURNAL_REPLAY_OK) {
         out_rep->ckpt_replay_ok        = true;
@@ -337,6 +402,8 @@ bool hft_oo_probe_run_full_book_and_journal_error_checks(
 
     HftFeedPipeline         *pipeline   = veriobjc_alloc_sealed(HftFeedPipeline, &boot_arena);
     HftOrderBook            *book       = veriobjc_alloc_sealed(HftOrderBook, &boot_arena);
+    HftLedger               *ledger     = veriobjc_alloc_sealed(HftLedger, &boot_arena);
+    HftAuditChannel         *audit      = veriobjc_alloc_sealed(HftAuditChannel, &boot_arena);
     HftPollableRunloop      *runloop    = veriobjc_alloc_sealed(HftPollableRunloop, &boot_arena);
     HftQuoteTimerPollable   *timer_poll = veriobjc_alloc_sealed(HftQuoteTimerPollable, &boot_arena);
     HftMarketDataRxPollable *rx_poll    = veriobjc_alloc_sealed(HftMarketDataRxPollable, &boot_arena);
@@ -346,6 +413,8 @@ bool hft_oo_probe_run_full_book_and_journal_error_checks(
                                   steadyArena:&boot_arena
                                  initialTicks:8000ULL
                                          book:book
+                                       ledger:ledger
+                                        audit:audit
                                       runloop:runloop
                                     timerPoll:timer_poll
                                        rxPoll:rx_poll
@@ -378,7 +447,6 @@ bool hft_oo_probe_run_full_book_and_journal_error_checks(
     }
 
     // 1. Wire-enqueued 65th and 66th adds MUST be rejected cleanly so live & replay agree
-    //    (A7: no unjournaled back-door mutation on HftFeedPipeline).
     sys0_virtual_clock_advance(&vclk, 5ULL);
     if (![pipeline enqueueWireFrame:(struct hft_wire_frame){
             .order_id      = 9999ULL,
@@ -410,26 +478,34 @@ bool hft_oo_probe_run_full_book_and_journal_error_checks(
     static uint8_t jnl_vobj[16384] veriObjC(aligned(8));
     size_t jnl_len = [pipeline exportJournalVobj:jnl_vobj cap:sizeof(jnl_vobj)];
 
+    static uint8_t replay_mem[8192] veriObjC(aligned(64));
+    struct veriobjc_stack replay_arena;
+    veriobjc_stack_init(&replay_arena, replay_mem, sizeof(replay_mem));
+    HftOrderBook *replay_book = veriobjc_alloc_sealed(HftOrderBook, &replay_arena);
     static struct hft_oo_persisted_state replay_st;
-    hft_oo_replay_state_init(&replay_st, 8000ULL);
+    struct hft_oo_book_replay_ctx rctx;
+    if (!hft_oo_book_replay_init(
+            &rctx, replay_book, &replay_arena, &replay_st, 8000ULL, false)) {
+        return false;
+    }
     struct rt_journal_replay_report rep_full;
     if (rt_journal_replay_and_verify_vobj(
             jnl_vobj, jnl_len,
-            hft_oo_replay_apply_journal_record, &replay_st,
+            hft_oo_replay_apply_journal_record, &rctx,
             &replay_st, sizeof(replay_st), 1u, HFT_OO_BOOK_SNAPSHOT_TAG,
             final_vobj, final_len, &rep_full) == RT_JOURNAL_REPLAY_OK) {
         out_rep->full_book_replay_ok    = true;
         out_rep->replayed_active_orders = replay_st.summary.active_order_count;
     }
 
-    // 2. Direct HftOrderBook -addOrderId:... on the already-verified full book returns err vresult
-    HftBookAddResult direct_res = [book addOrderId:9997ULL
-                                              side:HFT_SIDE_BID
-                                        priceTicks:9102u
-                                           qtyLots:15u
-                                          ttlTicks:0ULL
-                                               now:(vticks){ .raw = 8050ULL }
-                                            timers:NULL];
+    // 2. Direct HftOrderBook -addOrder:side:at: on the already-verified full book returns err vresult
+    HftBookAddResult direct_res = [book addOrder:(struct hft_ev_add_payload){
+                                                     .order_id    = 9997ULL,
+                                                     .ttl_ticks   = 0ULL,
+                                                     .price_ticks = 9102u,
+                                                     .qty_lots    = 15u }
+                                            side:HFT_SIDE_BID
+                                              at:(vticks){ .raw = 8050ULL }];
     out_rep->direct_add_when_full_returned_err = !vresult_is_ok(direct_res);
 
     // 3. Saturate the 128-record journal and verify checked journal append fails closed

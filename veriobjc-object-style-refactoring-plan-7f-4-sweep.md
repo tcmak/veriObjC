@@ -64,36 +64,36 @@ It mutates the book with no journal record, and nothing in the driver calls it: 
 
 `hft_oo_replay_apply_to_slots_` and its helpers are 220 lines of free functions re-implementing add, modify, cancel, trade and expire over compact slots; `HftOrderBook` is not involved. The copies have drifted (A1, A2). The "replay test" currently proves two implementations agree on one tape, not that the book replays.
 
-- [ ] Give `HftOrderBook` one `apply:` method taking a decoded event; replay boots a fresh book, feeds it the journal through the existing shim step callback, and compares `buildPersistedState` bytes against the live book.
-- [ ] Delete the second implementation. A1's replay semantics and A2's matcher drift disappear with it.
-- [ ] Re-run the whole golden suite; this refactoring changes what the replay evidence means, so note it in the gate evidence.
+- [x] Give `HftOrderBook` one `applyDecodedEvent:at:` method taking a decoded event (plus `restoreFromPersistedState:atTick:`); replay boots a fresh `HftOrderBook`, feeds it the journal through the existing shim step callback, and compares `buildPersistedState` bytes against the live book.
+- [x] Delete the second implementation (`hft_oo_replay_recompute_slots_`, `hft_oo_replay_find_active_slot_`, `hft_oo_replay_apply_to_slots_`). Even V1 golden replay in `feed_book_pipeline_compat_v1.h` now drives `HftOrderBook`.
+- [x] Re-run the whole golden suite; noted the stronger replay-evidence meaning for the regenerated gate evidence.
 
 ### B2. Extract Class: the pollables are closures over the pipeline's fields
 
 Boot wires each pollable with addresses of the pipeline's own `journal`, timer wheel, rings and counters; the receive pollable alone holds eight such pointers, and `last_event_tick` is written from outside through a raw `uint64_t *`. The `void *ctx` went away and came back as typed pointers: same topology, now partly hidden behind `@private`.
 
-- [ ] Extract a small ledger object that owns the journal, the last-event tick and the ack count, with methods such as `recordWireFrame:at:` returning success/failure.
-- [ ] All journal-append + tick-update sites collapse into it; A3's ordering invariant gets exactly one home.
-- [ ] Rings, wheel and batch either move into their owners (B3) or stay as constructor-injected objects, never as field addresses.
+- [x] Extract `@final` `HftLedger` owning `HftOoTrafficJournal`, `last_event_tick`, and `acked_batches`, with methods `recordWireFrame:at:`, `recordTimerExpiry:at:`, `recordBatchAcks:at:`, and `submitTobTick:toRing:at:`.
+- [x] All journal-append + tick-update sites collapse into `HftLedger`; A3's ordering invariant gets one home.
+- [x] `rx_ring`/`tx_ring` move into `HftMarketDataRxPollable`, `HftOoQuoteTimerWheel` moves into `HftOrderBook` (`B3`), and `HftOoAuditBatchEx` moves into `@final` `HftAuditChannel` (`0` pointers into pipeline fields across all 3 pollables).
 
 ### B3. Move Field: the book owns the timer wheel
 
 `timers:` is passed into every add, cancel and trade, and `timer_to_order_idx` is an identity map by construction (`tslot = new_idx` always), pure redundant state.
 
-- [ ] `HftOrderBook` owns the wheel; `timer_to_order_idx` is deleted; `expireTimerSlot:` becomes a book-internal operation driven by the quote-timer pollable.
-- [ ] Couples with A4 (schedule refusal handling) and A1 (wheel cancel on slot reuse).
+- [x] `HftOrderBook` owns `HftOoQuoteTimerWheel`; `timer_to_order_idx` is deleted; `pollExpiredAt:outOrderIds:maxExpired:` drives expiry inside `HftOrderBook` for `HftQuoteTimerPollable`.
+- [x] Ready for A4 (schedule refusal handling) and A1 (wheel cancel on slot reuse).
 
 ### B4. Introduce Parameter Object: the event clump
 
 `(order_id, side, price_ticks, qty_lots, ttl_ticks)` travels as a group and `addOrderId:side:priceTicks:qtyLots:ttlTicks:now:timers:` takes seven arguments, although the decoder already produces `hft_ev_add_payload`.
 
-- [ ] Book mutation methods take the flat payload structs (`hft_ev_add_payload`, `hft_ev_mod_payload`); `addOrderId` drops to payload + now (+ wheel until B3 moves it).
+- [x] Book mutation methods take the flat payload structs (`hft_ev_add_payload`, `hft_ev_mod_payload`, `hft_ev_cancel_payload`); `addOrder:side:at:` drops from 7 arguments to 3.
 
 ### B5. Extract Method: the find-order loop
 
 The scan (`vblocklist_len` loop matching `active && order_id`) is copied verbatim into `modifyOrderId`, `cancelOrderId` and `tradeOrderId`. The callback version had `hft_find_active_order_` extracted and used four times; the object version regressed to three inline copies.
 
-- [ ] Private `findActiveOrderId:` helper. Subsumed by B1's `apply:` internally, but the helper should exist either way.
+- [x] Extracted `-findActiveOrderId:` on `HftOrderBook`, shared by `modifyOrder:`, `cancelOrder:`, `tradeOrder:`, and `expireOrderId:`.
 
 ### B6. Replace Constructor with Factory: boot is a 9-parameter wiring diagram
 
@@ -106,7 +106,7 @@ The scan (`vblocklist_len` loop matching `active && order_id`) is copied verbati
 
 Every state method has a compat-V1 twin (`buildCompatV1PersistedState`, `serializeCompatV1StateVobj`, `markCompatV1CheckpointSteady`, plus the V1 replay init); only the struct type and tag separate the twins. Fair scaffolding for the old goldens, but it is a fifth of the header.
 
-- [ ] Move it to `feed_book_pipeline_compat_v1.h` with a header comment stating it exists only for `fixtures/journal_v1/` and naming the condition under which it is deleted.
+- [x] Moved to `examples/lowlatency/feed_book_pipeline_compat_v1.h` with an explicit header comment stating it exists solely for `fixtures/journal_v1/accept/hft_pipeline_v1*.bin` and naming its deletion condition (`Task 7f.8` / `7f.9` golden regeneration).
 
 ### B8. Standardize the error protocol
 
@@ -177,10 +177,10 @@ Cross-checking the initial `all-A-then-B` order against `feed_book_pipeline_oo.h
   - [x] **`B9`**: Remove dead `poll_slot_id` ivar/writes across `HftPollable` and its 3 subclasses; convert all 7-field `hft_wire_frame` literals in `pipeline_oo.m` and `HftOoPipelineProbe.m` to C23 designated initializers.
 
 - **Phase 2 — Behaviour-Preserving Structural Seams (`B7` → `B3 + B5 + B4` → `B2` → `B1`):**
-  - [ ] **`B7`**: Split legacy 8-slot Compat-V1 scaffolding (`hft_persisted_state_v1`, V1 snapshot/checkpoint/replay helpers) into `examples/lowlatency/feed_book_pipeline_compat_v1.h` with explicit deletion condition.
-  - [ ] **`B3 + B5 + B4`**: Move `HftOoQuoteTimerWheel` inside `HftOrderBook` (`timer_to_order_idx` deleted; expiry driven through `HftOrderBook`), extract private `-findActiveOrderId:`, and pass flat payload structs (`hft_ev_add_payload`, `hft_ev_mod_payload`, `hft_ev_cancel_payload`) into book mutations.
-  - [ ] **`B2`**: Extract `@final` `HftLedger` owning `HftOoTrafficJournal`, `last_event_tick`, and `acked_batches`; replace raw field-address pointers in all 3 pollables with object references, creating the single journal choke point for `A3`.
-  - [ ] **`B1`**: Add unified `-[HftOrderBook apply:...]` + `-restoreFromPersistedState:`, rewire full and checkpoint replay to drive a real `HftOrderBook`, delete the 220-line free-function replay twin, and record the stronger replay-evidence meaning in gate docs.
+  - [x] **`B7`**: Split legacy 8-slot Compat-V1 scaffolding (`hft_persisted_state_v1`, V1 snapshot/checkpoint/replay helpers) into `examples/lowlatency/feed_book_pipeline_compat_v1.h` with explicit deletion condition.
+  - [x] **`B3 + B5 + B4`**: Move `HftOoQuoteTimerWheel` inside `HftOrderBook` (`timer_to_order_idx` deleted; expiry driven through `HftOrderBook`), extract `-findActiveOrderId:`, and pass flat payload structs (`hft_ev_add_payload`, `hft_ev_mod_payload`, `hft_ev_cancel_payload`) into book mutations.
+  - [x] **`B2`**: Extract `@final` `HftLedger` (and `@final` `HftAuditChannel`) + move `rx_ring`/`tx_ring` into `HftMarketDataRxPollable`; replace all raw field-address pointers in pollables (`14 → 0`) with object references, creating the single journal choke point for `A3`.
+  - [x] **`B1`**: Add unified `-[HftOrderBook applyDecodedEvent:at:]` + `-restoreFromPersistedState:atTick:`, rewire full and checkpoint replay to drive a real `HftOrderBook`, and delete the 220-line free-function replay twin.
 
 - **Phase 3 — Coupled Behaviour Fixes, Each Red → Green Once (`A2` → `A3` → `A4` → `A6` → `A1`):**
   - [ ] **`A2`** *(Red → Green)*: Store full 64-bit `order_id` in `struct hft_oo_persisted_state` (documenting V1's 32-bit truncation as compat-only); prove concurrent orders `X` and `X + 2^32` do not collide in live state, persisted snapshots, or replay.

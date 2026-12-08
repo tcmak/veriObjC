@@ -2,40 +2,27 @@
 // ---------------------------------------------------------------------------
 // feed_book_pipeline_oo.h — Task 7f.4 Object-Style HFT Feed-Handler & OrderBook
 //
-// Rewrites the behavioural slice of `feed_book_pipeline.h` using VeriObjC's
-// freestanding object model while keeping fixed-layout wire, book-order, TOB,
-// audit, and persisted snapshot payloads in padding-free `veriObjC(flat)` structs:
-//
-//   1. Step 1 (`HftPollable` `@sealed` hierarchy):
-//      - `HftPollable` (`veriObjC(sealed)`) base class with `-poll:budget:`
-//        (`veriObjC(nolatency)`), overridden by three `veriObjC(sealed, final)`
-//        subclasses (`HftQuoteTimerPollable`, `HftMarketDataRxPollable`,
-//        `HftBatchAckPollable`) holding typed `@private` ivars instead of
-//        `void *ctx` callbacks.
-//      - Allocated once at `@cold` boot via `veriobjc_alloc_sealed` on
-//        `pipe->steady_arena` (`8` bytes header per object = `32` bytes total
-//        across 3 pollables + 1 `HftOrderBook`; zero per-order object headers).
-//      - Stepped through `HftPollable *` base-typed pointers by
-//        `hft_oo_runloop_step`, leaving Stable `<vstd/runloop.h>` untouched and
-//        making every poll callee visible to `VOBJC-MEM-031` / `VOBJC-DYN-019`.
-//
-//   2. Step 2 (`HftOrderBook` `@final` class owning its capacity rule):
-//      - Encapsulates `HftOoOrderBlocklist` inside `@private` ivars so no
-//        external caller touches `vblocklist` directly.
-//      - `-addOrderId:...` returns `HftBookAddResult` (`vresult`), turning a
-//        full book into a checked error the caller must handle (`VOBJC-MEM-014`).
-//      - Capacity-vs-journal ordering rule: `HftMarketDataRxPollable` checks
-//        journal room first and runs `-[HftOrderBook addOrderId:...]` BEFORE
-//        appending `HFT_JSRC_WIRE_RX` to `vjournal`. A rejected full-book add
-//        is never journaled as an accepted wire mutation, so live state and
-//        offline replay agree bit-exact even under full-book bursts.
-//      - Shared capacity constant `HFT_OO_MAX_ORDERS` (`64 = 8 * 8`) unifies
-//        `HftOoOrderBlocklist`, `HftOrderBook`, `struct hft_oo_persisted_state`,
-//        and `hft_oo_replay_apply_journal_record`. Legacy 8-slot V1 golden
-//        snapshot export (`buildCompatV1PersistedState:`) fails closed (`false`)
-//        instead of truncating whenever order slots exceed `8`.
-//      - Every `vjournal_append_raw` and `vjournal_submit_dma` return status is
-//        checked and propagated via `HftPollResult` (zero `(void)` discards).
+// Struct-vs-Class Architecture (`examples/README.md` House Idiom):
+//   - Padding-free `veriObjC(flat)` structs for fixed-layout wire frames, book
+//     orders, TOB ticks, audit records, journal records, and persisted states.
+//   - `@sealed` / `@final` classes with `@private` ivars for stateful invariants
+//     and closed-world behavioural variants:
+//       * `HftOrderBook` (`@final`): single order-book implementation used by
+//         both the live steady path and offline journal replay (`B1`), owning
+//         both `HftOoOrderBlocklist` and `HftOoQuoteTimerWheel` (`B3`),
+//         private `-findActiveOrderId:` (`B5`), and flat payload parameter
+//         objects (`B4`).
+//       * `HftLedger` (`@final`, `B2`): single owner of `HftOoTrafficJournal`,
+//         `last_event_tick`, and `acked_batches`.
+//       * `HftAuditChannel` (`@final`, `B2`): single owner of `HftOoAuditBatchEx`
+//         and `cold_persisted_lots`.
+//       * `HftPollable` (`@sealed`, fail-closed base `A5`) -> `@final`
+//         `HftQuoteTimerPollable`, `HftMarketDataRxPollable` (owning `rx_ring`
+//         and `tx_ring`), and `HftBatchAckPollable` (`0` pointers into pipeline
+//         fields across all three pollables).
+//       * `HftPollableRunloop` & `HftFeedPipeline` (`@final`): step and
+//         orchestrate the object graph while leaving Stable `<vstd/runloop.h>`
+//         and `<host/journal_replay.h>` untouched.
 // ---------------------------------------------------------------------------
 
 #include "veriobjc_runtime.h"
@@ -60,9 +47,6 @@
 #endif
 
 // --- Constants & Shared Capacity Rule --------------------------------------
-
-#define HFT_BOOK_SNAPSHOT_V1_TAG      0x4842u  /* "HB" — 8-slot V1 golden compat */
-#define HFT_SNAPSHOT_MAX_ORDERS       8u
 
 #define HFT_OO_BOOK_SNAPSHOT_TAG      0x484Fu  /* "HO" — Shared-capacity OO state */
 #define HFT_OO_BLOCK_CAP              8u
@@ -143,8 +127,15 @@ vvariant_def(HftDecodedEvent, hft_event_tag_t, {
     struct hft_ev_cancel_payload cancel;
 });
 
+struct veriObjC(flat) hft_book_apply_outcome {
+    uint64_t traded_order_id;
+    uint32_t traded_price_ticks;
+    uint32_t fill_lots;
+};
+
 vresult_def(HftDecodeResult, HftDecodedEvent, uint32_t);
 vresult_def(HftBookAddResult, uint32_t, uint32_t);
+vresult_def(HftBookApplyResult, struct hft_book_apply_outcome, uint32_t);
 vresult_def(HftPollResult, uint32_t, uint32_t);
 
 struct veriObjC(flat) hft_book_order {
@@ -212,30 +203,21 @@ struct veriObjC(flat) hft_book_snapshot_v1 {
 HFT_OO_STATIC_ASSERT(sizeof(struct hft_book_snapshot_v1) == 40u,
                      "hft_book_snapshot_v1 must be 40 bytes with zero implicit padding");
 
-struct veriObjC(flat) hft_compact_order_v1 {
+struct veriObjC(flat) hft_oo_order_slot_v1 {
     uint32_t order_id_lo;
     uint32_t price_ticks;
     uint32_t qty_lots;
     uint16_t side;
     uint16_t active;
 };
-HFT_OO_STATIC_ASSERT(sizeof(struct hft_compact_order_v1) == 16u,
-                     "hft_compact_order_v1 must be 16 bytes with zero implicit padding");
-
-// Legacy 8-slot V1 persisted state (preserved strictly for bit-exact golden replay;
-// `HftOrderBook` refuses to truncate when live slots > HFT_SNAPSHOT_MAX_ORDERS).
-struct veriObjC(flat) hft_persisted_state_v1 {
-    struct hft_book_snapshot_v1 summary;
-    struct hft_compact_order_v1 slots[HFT_SNAPSHOT_MAX_ORDERS];
-};
-HFT_OO_STATIC_ASSERT(sizeof(struct hft_persisted_state_v1) == 168u,
-                     "hft_persisted_state_v1 must be 168 bytes (192B with VOBJ v1 header)");
+HFT_OO_STATIC_ASSERT(sizeof(struct hft_oo_order_slot_v1) == 16u,
+                     "hft_oo_order_slot_v1 must be 16 bytes with zero implicit padding");
 
 // Unified shared-capacity OO persisted state (HFT_OO_MAX_ORDERS == 64 across live book,
 // persisted snapshot, and offline replay state).
 struct veriObjC(flat) hft_oo_persisted_state {
     struct hft_book_snapshot_v1 summary;
-    struct hft_compact_order_v1 slots[HFT_OO_MAX_ORDERS];
+    struct hft_oo_order_slot_v1 slots[HFT_OO_MAX_ORDERS];
 };
 HFT_OO_STATIC_ASSERT(sizeof(struct hft_oo_persisted_state) == 1064u,
                      "hft_oo_persisted_state must be 1064 bytes with zero implicit padding");
@@ -313,45 +295,45 @@ static inline HftDecodeResult hft_oo_decode_wire_frame(const struct hft_wire_fra
 }
 
 // ===========================================================================
-// Step 2: `HftOrderBook` — `@final` Class Owning Capacity & `vblocklist`
+// `HftOrderBook` — Single `@final` Class Owning `vblocklist` & `vtimer_wheel`
+// (`B1`, `B3`, `B4`, `B5`)
 // ===========================================================================
 
 __attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface HftOrderBook {
 @private
-    HftOoOrderBlocklist orders;
-    uint32_t            timer_to_order_idx[HFT_OO_MAX_ORDERS];
-    uint64_t            traded_notional;
-    uint32_t            rejected_adds;
-    uint16_t            expired_count;
+    struct veriobjc_stack *backing_arena;
+    HftOoOrderBlocklist    orders;
+    HftOoQuoteTimerWheel   timers;
+    uint64_t               traded_notional;
+    uint32_t               rejected_adds;
+    uint16_t               expired_count;
 }
-- (bool)initWithArena:(struct veriobjc_stack *)arena veriObjC(cold);
+- (bool)initWithArena:(struct veriobjc_stack *)arena
+            startTick:(vticks)start_tick veriObjC(cold);
 
-- (HftBookAddResult)addOrderId:(uint64_t)order_id
-                          side:(uint16_t)side
-                    priceTicks:(uint32_t)price_ticks
-                       qtyLots:(uint32_t)qty_lots
-                      ttlTicks:(uint64_t)ttl_ticks
-                           now:(vticks)now
-                        timers:(HftOoQuoteTimerWheel *)timers veriObjC(nolatency);
+- (struct hft_book_order *)findActiveOrderId:(uint64_t)order_id veriObjC(nolatency);
 
-- (bool)modifyOrderId:(uint64_t)order_id
-           priceTicks:(uint32_t)price_ticks
-              qtyLots:(uint32_t)qty_lots veriObjC(nolatency);
+- (HftBookAddResult)addOrder:(struct hft_ev_add_payload)add
+                        side:(uint16_t)side
+                          at:(vticks)now veriObjC(nolatency);
+- (bool)modifyOrder:(struct hft_ev_mod_payload)mod veriObjC(nolatency);
+- (bool)cancelOrder:(struct hft_ev_cancel_payload)cancel veriObjC(nolatency);
+- (uint32_t)tradeOrder:(struct hft_ev_mod_payload)trade veriObjC(nolatency);
 
-- (bool)cancelOrderId:(uint64_t)order_id
-               timers:(HftOoQuoteTimerWheel *)timers veriObjC(nolatency);
+- (HftBookApplyResult)applyDecodedEvent:(HftDecodedEvent)ev
+                                     at:(vticks)now veriObjC(nolatency);
 
-- (uint32_t)tradeOrderId:(uint64_t)order_id
-          execPriceTicks:(uint32_t)price_ticks
-             maxFillLots:(uint32_t)qty_lots
-                  timers:(HftOoQuoteTimerWheel *)timers veriObjC(nolatency);
-
-- (bool)expireTimerSlot:(uint32_t)tslot
-             outOrderId:(uint64_t *)out_order_id veriObjC(nolatency);
+- (uint32_t)pollExpiredAt:(vticks)now
+              outOrderIds:(uint64_t *)out_ids
+               maxExpired:(uint32_t)cap veriObjC(nolatency);
+- (bool)expireOrderId:(uint64_t)order_id veriObjC(nolatency);
 
 - (uint32_t)rejectedAddCount veriObjC(pure, nolatency);
+- (uint32_t)slotCountUsed veriObjC(nolatency);
+- (bool)readOrderSlotAt:(uint32_t)idx
+               outOrder:(struct hft_book_order *)out_order veriObjC(nolatency);
 
 - (void)computeSnapshot:(struct hft_book_snapshot_v1 *)out_snap
                lastTick:(uint64_t)last_tick
@@ -361,37 +343,46 @@ veriObjC(sealed, final)
                    lastTick:(uint64_t)last_tick
                ackedBatches:(uint16_t)acked_batches veriObjC(nolatency);
 
-- (bool)buildCompatV1PersistedState:(struct hft_persisted_state_v1 *)out_state
-                           lastTick:(uint64_t)last_tick
-                       ackedBatches:(uint16_t)acked_batches veriObjC(nolatency);
+- (bool)restoreFromPersistedState:(const struct hft_oo_persisted_state *)state
+                           atTick:(vticks)tick veriObjC(cold);
+- (bool)restoreRawOrderSlot:(struct hft_book_order)ord
+             tradedNotional:(uint64_t)notional
+               expiredCount:(uint16_t)expired veriObjC(cold);
 @end
 
 @implementation HftOrderBook
 
-- (bool)initWithArena:(struct veriobjc_stack *)arena veriObjC(cold) {
+- (bool)initWithArena:(struct veriobjc_stack *)arena
+            startTick:(vticks)start_tick veriObjC(cold) {
     if (!arena) {
         return false;
     }
     if (vblocklist_init(&self->orders, arena) != VBLOCKLIST_OK) {
         return false;
     }
+    vtimer_wheel_init(&self->timers, start_tick);
+    self->backing_arena   = arena;
     self->traded_notional = 0ULL;
     self->rejected_adds   = 0u;
     self->expired_count   = 0u;
-    for (uint32_t i = 0u; i < HFT_OO_MAX_ORDERS; ++i) {
-        self->timer_to_order_idx[i] = HFT_TIMER_NONE;
-    }
     return true;
 }
 
-- (HftBookAddResult)addOrderId:(uint64_t)order_id
-                          side:(uint16_t)side
-                    priceTicks:(uint32_t)price_ticks
-                       qtyLots:(uint32_t)qty_lots
-                      ttlTicks:(uint64_t)ttl_ticks
-                           now:(vticks)now
-                        timers:(HftOoQuoteTimerWheel *)timers veriObjC(nolatency) {
-    if (order_id == 0ULL || price_ticks == 0u || qty_lots == 0u ||
+- (struct hft_book_order *)findActiveOrderId:(uint64_t)order_id veriObjC(nolatency) {
+    uint32_t total = vblocklist_len(&self->orders);
+    for (uint32_t i = 0u; i < total; ++i) {
+        struct hft_book_order *ord = (struct hft_book_order *)vblocklist_at(&self->orders, i);
+        if (ord && ord->active != 0u && ord->order_id == order_id) {
+            return ord;
+        }
+    }
+    return (struct hft_book_order *)NULL;
+}
+
+- (HftBookAddResult)addOrder:(struct hft_ev_add_payload)add
+                        side:(uint16_t)side
+                          at:(vticks)now veriObjC(nolatency) {
+    if (add.order_id == 0ULL || add.price_ticks == 0u || add.qty_lots == 0u ||
         (side != HFT_SIDE_BID && side != HFT_SIDE_ASK)) {
         return (HftBookAddResult){ .is_ok = false, .value = 0u, .err = HFT_BOOK_ERR_INVALID_ARG };
     }
@@ -407,17 +398,16 @@ veriObjC(sealed, final)
     }
 
     uint32_t tslot = HFT_TIMER_NONE;
-    if (ttl_ticks > 0ULL && timers != NULL) {
-        vdeadline dl = vdeadline_after(now, (vticks){ .raw = ttl_ticks });
-        if (vtimer_wheel_schedule(timers, new_idx, dl) == VTIMER_OK) {
+    if (add.ttl_ticks > 0ULL) {
+        vdeadline dl = vdeadline_after(now, (vticks){ .raw = add.ttl_ticks });
+        if (vtimer_wheel_schedule(&self->timers, new_idx, dl) == VTIMER_OK) {
             tslot = new_idx;
-            self->timer_to_order_idx[new_idx] = new_idx;
         }
     }
 
-    slot->order_id    = order_id;
-    slot->price_ticks = price_ticks;
-    slot->qty_lots    = qty_lots;
+    slot->order_id    = add.order_id;
+    slot->price_ticks = add.price_ticks;
+    slot->qty_lots    = add.qty_lots;
     slot->side        = side;
     slot->active      = 1u;
     slot->timer_slot  = tslot;
@@ -425,88 +415,145 @@ veriObjC(sealed, final)
     return (HftBookAddResult){ .is_ok = true, .value = new_idx, .err = 0u };
 }
 
-- (bool)modifyOrderId:(uint64_t)order_id
-           priceTicks:(uint32_t)price_ticks
-              qtyLots:(uint32_t)qty_lots veriObjC(nolatency) {
-    uint32_t total = vblocklist_len(&self->orders);
-    for (uint32_t i = 0u; i < total; ++i) {
-        struct hft_book_order *ord = (struct hft_book_order *)vblocklist_at(&self->orders, i);
-        if (ord && ord->active != 0u && ord->order_id == order_id) {
-            ord->qty_lots = qty_lots;
-            if (price_ticks != 0u) {
-                ord->price_ticks = price_ticks;
-            }
-            return true;
-        }
-    }
-    return false;
-}
-
-- (bool)cancelOrderId:(uint64_t)order_id
-               timers:(HftOoQuoteTimerWheel *)timers veriObjC(nolatency) {
-    uint32_t total = vblocklist_len(&self->orders);
-    for (uint32_t i = 0u; i < total; ++i) {
-        struct hft_book_order *ord = (struct hft_book_order *)vblocklist_at(&self->orders, i);
-        if (ord && ord->active != 0u && ord->order_id == order_id) {
-            if (ord->timer_slot != HFT_TIMER_NONE && timers != NULL) {
-                (void)vtimer_wheel_cancel(timers, ord->timer_slot);
-                ord->timer_slot = HFT_TIMER_NONE;
-            }
-            ord->active = 0u;
-            return true;
-        }
-    }
-    return false;
-}
-
-- (uint32_t)tradeOrderId:(uint64_t)order_id
-          execPriceTicks:(uint32_t)price_ticks
-             maxFillLots:(uint32_t)qty_lots
-                  timers:(HftOoQuoteTimerWheel *)timers veriObjC(nolatency) {
-    uint32_t total = vblocklist_len(&self->orders);
-    for (uint32_t i = 0u; i < total; ++i) {
-        struct hft_book_order *ord = (struct hft_book_order *)vblocklist_at(&self->orders, i);
-        if (ord && ord->active != 0u && ord->order_id == order_id) {
-            uint32_t fill = (qty_lots < ord->qty_lots) ? qty_lots : ord->qty_lots;
-            ord->qty_lots -= fill;
-            if (ord->qty_lots == 0u) {
-                if (ord->timer_slot != HFT_TIMER_NONE && timers != NULL) {
-                    (void)vtimer_wheel_cancel(timers, ord->timer_slot);
-                    ord->timer_slot = HFT_TIMER_NONE;
-                }
-                ord->active = 0u;
-            }
-            self->traded_notional += (uint64_t)price_ticks * (uint64_t)fill;
-            return fill;
-        }
-    }
-    return 0u;
-}
-
-- (bool)expireTimerSlot:(uint32_t)tslot
-             outOrderId:(uint64_t *)out_order_id veriObjC(nolatency) {
-    if (tslot >= HFT_OO_MAX_ORDERS) {
+- (bool)modifyOrder:(struct hft_ev_mod_payload)mod veriObjC(nolatency) {
+    struct hft_book_order *ord = [self findActiveOrderId:mod.order_id];
+    if (!ord) {
         return false;
     }
-    uint32_t oidx = self->timer_to_order_idx[tslot];
-    if (oidx >= HFT_OO_MAX_ORDERS) {
+    ord->qty_lots = mod.qty_lots;
+    if (mod.price_ticks != 0u) {
+        ord->price_ticks = mod.price_ticks;
+    }
+    return true;
+}
+
+- (bool)cancelOrder:(struct hft_ev_cancel_payload)cancel veriObjC(nolatency) {
+    struct hft_book_order *ord = [self findActiveOrderId:cancel.order_id];
+    if (!ord) {
         return false;
     }
-    struct hft_book_order *ord = (struct hft_book_order *)vblocklist_at(&self->orders, oidx);
-    if (!ord || ord->active == 0u) {
-        return false;
+    if (ord->timer_slot != HFT_TIMER_NONE) {
+        (void)vtimer_wheel_cancel(&self->timers, ord->timer_slot);
+        ord->timer_slot = HFT_TIMER_NONE;
     }
     ord->active = 0u;
-    ord->timer_slot = HFT_TIMER_NONE;
-    self->expired_count++;
-    if (out_order_id) {
-        *out_order_id = ord->order_id;
+    return true;
+}
+
+- (uint32_t)tradeOrder:(struct hft_ev_mod_payload)trade veriObjC(nolatency) {
+    struct hft_book_order *ord = [self findActiveOrderId:trade.order_id];
+    if (!ord) {
+        return 0u;
     }
+    uint32_t fill = (trade.qty_lots < ord->qty_lots) ? trade.qty_lots : ord->qty_lots;
+    ord->qty_lots -= fill;
+    if (ord->qty_lots == 0u) {
+        if (ord->timer_slot != HFT_TIMER_NONE) {
+            (void)vtimer_wheel_cancel(&self->timers, ord->timer_slot);
+            ord->timer_slot = HFT_TIMER_NONE;
+        }
+        ord->active = 0u;
+    }
+    self->traded_notional += (uint64_t)trade.price_ticks * (uint64_t)fill;
+    return fill;
+}
+
+- (HftBookApplyResult)applyDecodedEvent:(HftDecodedEvent)ev
+                                     at:(vticks)now veriObjC(nolatency) {
+    struct hft_book_apply_outcome out = { 0ULL, 0u, 0u };
+    vmatch(ev) {
+        case HFT_EV_ADD_BID:
+        case HFT_EV_ADD_ASK: {
+            uint16_t side = (ev.tag == HFT_EV_ADD_BID) ? HFT_SIDE_BID : HFT_SIDE_ASK;
+            HftBookAddResult add_res = [self addOrder:ev.payload.add side:side at:now];
+            if (vresult_is_ok(add_res)) {
+                (void)vresult_unwrap_checked(add_res);
+                return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
+            }
+            return (HftBookApplyResult){ .is_ok = false, .value = out, .err = add_res.err };
+        }
+        case HFT_EV_MODIFY_QTY: {
+            (void)[self modifyOrder:ev.payload.mod];
+            return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
+        }
+        case HFT_EV_CANCEL: {
+            (void)[self cancelOrder:ev.payload.cancel];
+            return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
+        }
+        case HFT_EV_TRADE: {
+            uint32_t fill = [self tradeOrder:ev.payload.mod];
+            out.traded_order_id    = ev.payload.mod.order_id;
+            out.traded_price_ticks = ev.payload.mod.price_ticks;
+            out.fill_lots          = fill;
+            return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
+        }
+    }
+    return (HftBookApplyResult){ .is_ok = false, .value = out, .err = HFT_BOOK_ERR_INVALID_ARG };
+}
+
+- (uint32_t)pollExpiredAt:(vticks)now
+              outOrderIds:(uint64_t *)out_ids
+               maxExpired:(uint32_t)cap veriObjC(nolatency) {
+    if (!out_ids || cap == 0u) {
+        return 0u;
+    }
+    uint32_t expired_slots[16];
+    uint32_t max_n = (cap <= 16u) ? cap : 16u;
+    uint32_t fired = 0u;
+    if (vrunloop_poll_timers(&self->timers, now, expired_slots, max_n, &fired) != VRUNLOOP_OK) {
+        return 0u;
+    }
+    uint32_t expired_orders = 0u;
+    for (uint32_t i = 0u; i < fired; ++i) {
+        uint32_t slot_idx = expired_slots[i];
+        if (slot_idx < HFT_OO_MAX_ORDERS) {
+            struct hft_book_order *ord =
+                (struct hft_book_order *)vblocklist_at(&self->orders, slot_idx);
+            if (ord && ord->active != 0u) {
+                ord->active     = 0u;
+                ord->timer_slot = HFT_TIMER_NONE;
+                self->expired_count++;
+                out_ids[expired_orders++] = ord->order_id;
+            }
+        }
+    }
+    return expired_orders;
+}
+
+- (bool)expireOrderId:(uint64_t)order_id veriObjC(nolatency) {
+    struct hft_book_order *ord = [self findActiveOrderId:order_id];
+    if (!ord) {
+        return false;
+    }
+    if (ord->timer_slot != HFT_TIMER_NONE) {
+        (void)vtimer_wheel_cancel(&self->timers, ord->timer_slot);
+        ord->timer_slot = HFT_TIMER_NONE;
+    }
+    ord->active = 0u;
+    self->expired_count++;
     return true;
 }
 
 - (uint32_t)rejectedAddCount veriObjC(pure, nolatency) {
     return self->rejected_adds;
+}
+
+- (uint32_t)slotCountUsed veriObjC(nolatency) {
+    return vblocklist_len(&self->orders);
+}
+
+- (bool)readOrderSlotAt:(uint32_t)idx
+               outOrder:(struct hft_book_order *)out_order veriObjC(nolatency) {
+    if (!out_order || idx >= vblocklist_len(&self->orders)) {
+        return false;
+    }
+    const struct hft_book_order *ord =
+        (const struct hft_book_order *)vblocklist_at(&self->orders, idx);
+    if (!ord) {
+        return false;
+    }
+    *out_order = *ord;
+    return true;
 }
 
 - (void)computeSnapshot:(struct hft_book_snapshot_v1 *)out_snap
@@ -585,37 +632,251 @@ veriObjC(sealed, final)
     return true;
 }
 
-- (bool)buildCompatV1PersistedState:(struct hft_persisted_state_v1 *)out_state
-                           lastTick:(uint64_t)last_tick
-                       ackedBatches:(uint16_t)acked_batches veriObjC(nolatency) {
-    if (!out_state) {
+- (bool)restoreFromPersistedState:(const struct hft_oo_persisted_state *)state
+                           atTick:(vticks)tick veriObjC(cold) {
+    if (!state || !self->backing_arena) {
         return false;
     }
-    uint32_t total = vblocklist_len(&self->orders);
-    // Fail closed instead of silently truncating orders beyond the 8-slot V1 frame.
-    if (total > HFT_SNAPSHOT_MAX_ORDERS) {
+    if (vblocklist_init(&self->orders, self->backing_arena) != VBLOCKLIST_OK) {
         return false;
     }
-    __builtin_memset(out_state, 0, sizeof(*out_state));
-    [self computeSnapshot:&out_state->summary lastTick:last_tick ackedBatches:acked_batches];
-    for (uint32_t i = 0u; i < total; ++i) {
-        const struct hft_book_order *ord =
-            (const struct hft_book_order *)vblocklist_at(&self->orders, i);
-        if (ord) {
-            out_state->slots[i].order_id_lo = (uint32_t)ord->order_id;
-            out_state->slots[i].price_ticks = ord->price_ticks;
-            out_state->slots[i].qty_lots    = ord->qty_lots;
-            out_state->slots[i].side        = ord->side;
-            out_state->slots[i].active      = ord->active;
+    vtimer_wheel_init(&self->timers, tick);
+    self->traded_notional = state->summary.traded_notional;
+    self->expired_count   = state->summary.expired_count;
+    self->rejected_adds   = 0u;
+
+    for (uint32_t i = 0u; i < HFT_OO_MAX_ORDERS; ++i) {
+        if (state->slots[i].order_id_lo == 0u) {
+            break;
         }
+        struct hft_book_order *slot = vblocklist_push_slot(&self->orders);
+        if (!slot) {
+            return false;
+        }
+        slot->order_id    = (uint64_t)state->slots[i].order_id_lo;
+        slot->price_ticks = state->slots[i].price_ticks;
+        slot->qty_lots    = state->slots[i].qty_lots;
+        slot->side        = state->slots[i].side;
+        slot->active      = state->slots[i].active;
+        slot->timer_slot  = HFT_TIMER_NONE;
+        slot->_pad        = 0ULL;
     }
+    return true;
+}
+
+- (bool)restoreRawOrderSlot:(struct hft_book_order)ord
+             tradedNotional:(uint64_t)notional
+               expiredCount:(uint16_t)expired veriObjC(cold) {
+    struct hft_book_order *slot = vblocklist_push_slot(&self->orders);
+    if (!slot) {
+        return false;
+    }
+    *slot = ord;
+    slot->timer_slot = HFT_TIMER_NONE;
+    self->traded_notional = notional;
+    self->expired_count   = expired;
     return true;
 }
 
 @end
 
 // ===========================================================================
-// Step 1: `HftPollable` `@sealed` Hierarchy & Base-Pointer Runloop Adapter
+// `HftLedger` & `HftAuditChannel` — First-Class Collaborator Objects (`B2`)
+// ===========================================================================
+
+__attribute__((objc_root_class))
+veriObjC(sealed, final)
+@interface HftLedger {
+@private
+    HftOoTrafficJournal journal;
+    uint64_t            last_event_tick;
+    uint16_t            acked_batches;
+}
+- (void)initAtTick:(vticks)start_tick veriObjC(cold);
+- (uint64_t)lastEventTick veriObjC(pure, nolatency);
+- (uint16_t)ackedBatches veriObjC(pure, nolatency);
+- (bool)hasRoomForRecords:(uint32_t)needed veriObjC(pure, nolatency);
+- (bool)recordWireFrame:(const struct hft_wire_frame *)frame at:(vticks)now veriObjC(nolatency);
+- (bool)recordTimerExpiry:(uint64_t)order_id at:(vticks)now veriObjC(nolatency);
+- (bool)recordBatchAcks:(uint32_t)ack_count at:(vticks)now veriObjC(nolatency);
+- (bool)submitTobTick:(const struct hft_tob_tick *)tob
+               toRing:(HftOoOutboundDmaRing *)tx_ring
+                   at:(vticks)now veriObjC(nolatency);
+- (bool)markCheckpointPayload:(const void *)payload
+                 payloadBytes:(uint32_t)payload_bytes
+                      typeTag:(uint16_t)tag
+                           at:(vticks)now
+                       outBuf:(void *)out_vobj
+                          cap:(size_t)out_cap
+                      written:(size_t *)out_written
+                          seq:(uint64_t *)out_seq veriObjC(nolatency);
+- (size_t)exportJournalVobj:(void *)out_buf cap:(size_t)out_cap veriObjC(nolatency);
+@end
+
+@implementation HftLedger
+
+- (void)initAtTick:(vticks)start_tick veriObjC(cold) {
+    vjournal_init(&self->journal, start_tick);
+    self->last_event_tick = start_tick.raw;
+    self->acked_batches   = 0u;
+}
+
+- (uint64_t)lastEventTick veriObjC(pure, nolatency) {
+    return self->last_event_tick;
+}
+
+- (uint16_t)ackedBatches veriObjC(pure, nolatency) {
+    return self->acked_batches;
+}
+
+- (bool)hasRoomForRecords:(uint32_t)needed veriObjC(pure, nolatency) {
+    return (self->journal.core.count + needed) <= self->journal.core.capacity;
+}
+
+- (bool)recordWireFrame:(const struct hft_wire_frame *)frame at:(vticks)now veriObjC(nolatency) {
+    if (!frame) {
+        return false;
+    }
+    if (vjournal_append_raw(
+            &self->journal, now, VJOURNAL_SRC_DMA_RING,
+            HFT_JSRC_WIRE_RX, frame, sizeof(*frame)) != VJOURNAL_OK) {
+        return false;
+    }
+    self->last_event_tick = now.raw;
+    return true;
+}
+
+- (bool)recordTimerExpiry:(uint64_t)order_id at:(vticks)now veriObjC(nolatency) {
+    struct hft_timer_expire_jrec jrec = { .order_id = order_id };
+    if (vjournal_append_raw(
+            &self->journal, now, VJOURNAL_SRC_SPSC,
+            HFT_JSRC_TIMER_EXPIRE, &jrec, sizeof(jrec)) != VJOURNAL_OK) {
+        return false;
+    }
+    self->last_event_tick = now.raw;
+    return true;
+}
+
+- (bool)recordBatchAcks:(uint32_t)ack_count at:(vticks)now veriObjC(nolatency) {
+    struct hft_batch_ack_jrec jrec = { .ack_count = ack_count, ._pad = 0u };
+    if (vjournal_append_raw(
+            &self->journal, now, VJOURNAL_SRC_SPSC,
+            HFT_JSRC_BATCH_ACK, &jrec, sizeof(jrec)) != VJOURNAL_OK) {
+        return false;
+    }
+    self->acked_batches   = (uint16_t)(self->acked_batches + (uint16_t)ack_count);
+    self->last_event_tick = now.raw;
+    return true;
+}
+
+- (bool)submitTobTick:(const struct hft_tob_tick *)tob
+               toRing:(HftOoOutboundDmaRing *)tx_ring
+                   at:(vticks)now veriObjC(nolatency) {
+    if (!tob || !tx_ring) {
+        return false;
+    }
+    if ((tx_ring->head - tx_ring->tail) >= tx_ring->ring_cap) {
+        uint8_t discard[32];
+        uint32_t dlen = 0u;
+        (void)vdma_ring_poll(tx_ring, discard, sizeof(discard), &dlen);
+    }
+    return vjournal_submit_dma(
+               &self->journal, now, HFT_JSRC_TOB_DMA_TX,
+               tx_ring, tob, sizeof(*tob)) == VJOURNAL_OK;
+}
+
+- (bool)markCheckpointPayload:(const void *)payload
+                 payloadBytes:(uint32_t)payload_bytes
+                      typeTag:(uint16_t)tag
+                           at:(vticks)now
+                       outBuf:(void *)out_vobj
+                          cap:(size_t)out_cap
+                      written:(size_t *)out_written
+                          seq:(uint64_t *)out_seq veriObjC(nolatency) {
+    if (!payload || !out_vobj) {
+        return false;
+    }
+    struct veriobjc_journal_checkpoint_v1 desc;
+    if (vjournal_mark_checkpoint(
+            &self->journal, now, HFT_JSRC_CHECKPOINT,
+            payload, payload_bytes, 1u, tag,
+            out_vobj, out_cap, out_written, &desc) != VJOURNAL_OK) {
+        return false;
+    }
+    if (out_seq) {
+        *out_seq = desc.journal_seq;
+    }
+    return true;
+}
+
+- (size_t)exportJournalVobj:(void *)out_buf cap:(size_t)out_cap veriObjC(nolatency) {
+    if (!out_buf) {
+        return 0u;
+    }
+    size_t written = 0u;
+    if (vjournal_to_bytes(&self->journal, out_buf, out_cap, &written) != VJOURNAL_OK) {
+        return 0u;
+    }
+    return written;
+}
+
+@end
+
+static inline bool hft_oo_cold_audit_handler_(const void *req_raw, void *resp_raw, void *ctx) {
+    const struct hft_audit_req *req = (const struct hft_audit_req *)req_raw;
+    struct hft_audit_ack *ack = (struct hft_audit_ack *)resp_raw;
+    uint64_t *persisted_lots = (uint64_t *)ctx;
+    if (persisted_lots) {
+        *persisted_lots += (uint64_t)req->fill_lots;
+    }
+    ack->order_id  = req->order_id;
+    ack->status_ok = 1u;
+    ack->fill_lots = req->fill_lots;
+    return true;
+}
+
+__attribute__((objc_root_class))
+veriObjC(sealed, final)
+@interface HftAuditChannel {
+@private
+    HftOoAuditBatchEx exchange;
+    uint64_t          cold_persisted_lots;
+}
+- (bool)initChannel veriObjC(cold);
+- (bool)submitSteadyFill:(struct hft_audit_req)req veriObjC(nolatency);
+- (bool)pollSteadyCompletions:(struct hft_audit_ack *)out_acks
+                     maxItems:(uint32_t)cap
+                   outDrained:(uint32_t *)out_drained veriObjC(nolatency);
+- (bool)drainColdOnce:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking);
+@end
+
+@implementation HftAuditChannel
+
+- (bool)initChannel veriObjC(cold) {
+    self->cold_persisted_lots = 0ULL;
+    return vbatch_exchange_init(&self->exchange) == VBATCH_OK;
+}
+
+- (bool)submitSteadyFill:(struct hft_audit_req)req veriObjC(nolatency) {
+    return vbatch_submit_steady(&self->exchange, req) == VBATCH_OK;
+}
+
+- (bool)pollSteadyCompletions:(struct hft_audit_ack *)out_acks
+                     maxItems:(uint32_t)cap
+                   outDrained:(uint32_t *)out_drained veriObjC(nolatency) {
+    return vbatch_poll_completions_steady(&self->exchange, out_acks, cap, out_drained) == VBATCH_OK;
+}
+
+- (bool)drainColdOnce:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking) {
+    return vbatch_cold_drain_batch(
+               &self->exchange, 16u, hft_oo_cold_audit_handler_,
+               &self->cold_persisted_lots, NULL, NULL, out_drained) == VBATCH_OK;
+}
+
+@end
+
+// ===========================================================================
+// `HftPollable` `@sealed` Hierarchy (`0` Pointers Into Pipeline Fields — `B2`)
 // ===========================================================================
 
 __attribute__((objc_root_class))
@@ -638,56 +899,33 @@ veriObjC(sealed)
 veriObjC(sealed, final)
 @interface HftQuoteTimerPollable : HftPollable {
 @private
-    HftOoQuoteTimerWheel *timers;
-    HftOrderBook         *book;
-    HftOoTrafficJournal  *journal;
-    uint64_t             *last_event_tick;
+    HftOrderBook *book;
+    HftLedger    *ledger;
 }
-- (void)initWithTimers:(HftOoQuoteTimerWheel *)timers_ptr
-                  book:(HftOrderBook *)book_ptr
-               journal:(HftOoTrafficJournal *)journal_ptr
-              lastTick:(uint64_t *)last_tick_ptr veriObjC(cold);
+- (void)initWithBook:(HftOrderBook *)book_obj ledger:(HftLedger *)ledger_obj veriObjC(cold);
 - (HftPollResult)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency);
 @end
 
 @implementation HftQuoteTimerPollable
 
-- (void)initWithTimers:(HftOoQuoteTimerWheel *)timers_ptr
-                  book:(HftOrderBook *)book_ptr
-               journal:(HftOoTrafficJournal *)journal_ptr
-              lastTick:(uint64_t *)last_tick_ptr veriObjC(cold) {
-    self->timers          = timers_ptr;
-    self->book            = book_ptr;
-    self->journal         = journal_ptr;
-    self->last_event_tick = last_tick_ptr;
+- (void)initWithBook:(HftOrderBook *)book_obj ledger:(HftLedger *)ledger_obj veriObjC(cold) {
+    self->book   = book_obj;
+    self->ledger = ledger_obj;
 }
 
 - (HftPollResult)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency) {
-    if (!self->timers || !self->book || !self->journal || !self->last_event_tick) {
+    if (!self->book || !self->ledger) {
         return (HftPollResult){ .is_ok = false, .value = 0u, .err = HFT_POLL_ERR_INVALID_STATE };
     }
-    uint32_t expired_ids[16];
+    uint64_t expired_order_ids[16];
     uint32_t cap = (budget <= 16u) ? budget : 16u;
-    uint32_t fired = 0u;
-    if (vrunloop_poll_timers(self->timers, now, expired_ids, cap, &fired) != VRUNLOOP_OK) {
-        return (HftPollResult){ .is_ok = true, .value = 0u, .err = 0u };
-    }
-    for (uint32_t i = 0u; i < fired; ++i) {
-        if (self->journal->core.count >= self->journal->core.capacity) {
+    uint32_t expired_n = [self->book pollExpiredAt:now outOrderIds:expired_order_ids maxExpired:cap];
+    for (uint32_t i = 0u; i < expired_n; ++i) {
+        if (![self->ledger recordTimerExpiry:expired_order_ids[i] at:now]) {
             return (HftPollResult){ .is_ok = false, .value = i, .err = HFT_POLL_ERR_JOURNAL_FULL };
         }
-        uint64_t expired_order_id = 0ULL;
-        if ([self->book expireTimerSlot:expired_ids[i] outOrderId:&expired_order_id]) {
-            *self->last_event_tick = now.raw;
-            struct hft_timer_expire_jrec jrec = { .order_id = expired_order_id };
-            if (vjournal_append_raw(
-                    self->journal, now, VJOURNAL_SRC_SPSC,
-                    HFT_JSRC_TIMER_EXPIRE, &jrec, sizeof(jrec)) != VJOURNAL_OK) {
-                return (HftPollResult){ .is_ok = false, .value = i, .err = HFT_POLL_ERR_JOURNAL_FULL };
-            }
-        }
     }
-    return (HftPollResult){ .is_ok = true, .value = fired, .err = 0u };
+    return (HftPollResult){ .is_ok = true, .value = expired_n, .err = 0u };
 }
 
 @end
@@ -697,51 +935,39 @@ veriObjC(sealed, final)
 veriObjC(sealed, final)
 @interface HftMarketDataRxPollable : HftPollable {
 @private
-    HftOoInboundDmaRing  *rx_ring;
-    HftOoOutboundDmaRing *tx_ring;
-    HftOrderBook         *book;
-    HftOoQuoteTimerWheel *timers;
-    HftOoTrafficJournal  *journal;
-    HftOoAuditBatchEx    *audit_batch;
-    uint64_t             *last_event_tick;
-    uint16_t             *acked_batches;
-    uint32_t              rejected_wire_adds;
+    HftOoInboundDmaRing  rx_ring;
+    HftOoOutboundDmaRing tx_ring;
+    HftOrderBook        *book;
+    HftLedger           *ledger;
+    HftAuditChannel     *audit;
+    uint32_t             rejected_wire_adds;
 }
-- (void)initWithRxRing:(HftOoInboundDmaRing *)rx_ptr
-                txRing:(HftOoOutboundDmaRing *)tx_ptr
-                  book:(HftOrderBook *)book_ptr
-                timers:(HftOoQuoteTimerWheel *)timers_ptr
-               journal:(HftOoTrafficJournal *)journal_ptr
-            auditBatch:(HftOoAuditBatchEx *)batch_ptr
-              lastTick:(uint64_t *)last_tick_ptr
-          ackedBatches:(uint16_t *)acked_ptr veriObjC(cold);
+- (void)initWithBook:(HftOrderBook *)book_obj
+              ledger:(HftLedger *)ledger_obj
+               audit:(HftAuditChannel *)audit_obj veriObjC(cold);
+- (bool)enqueueWireFrame:(struct hft_wire_frame)frame veriObjC(nolatency);
 - (HftPollResult)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency);
 @end
 
 @implementation HftMarketDataRxPollable
 
-- (void)initWithRxRing:(HftOoInboundDmaRing *)rx_ptr
-                txRing:(HftOoOutboundDmaRing *)tx_ptr
-                  book:(HftOrderBook *)book_ptr
-                timers:(HftOoQuoteTimerWheel *)timers_ptr
-               journal:(HftOoTrafficJournal *)journal_ptr
-            auditBatch:(HftOoAuditBatchEx *)batch_ptr
-              lastTick:(uint64_t *)last_tick_ptr
-          ackedBatches:(uint16_t *)acked_ptr veriObjC(cold) {
-    self->rx_ring            = rx_ptr;
-    self->tx_ring            = tx_ptr;
-    self->book               = book_ptr;
-    self->timers             = timers_ptr;
-    self->journal            = journal_ptr;
-    self->audit_batch        = batch_ptr;
-    self->last_event_tick    = last_tick_ptr;
-    self->acked_batches      = acked_ptr;
+- (void)initWithBook:(HftOrderBook *)book_obj
+              ledger:(HftLedger *)ledger_obj
+               audit:(HftAuditChannel *)audit_obj veriObjC(cold) {
+    vdma_ring_init(&self->rx_ring);
+    vdma_ring_init(&self->tx_ring);
+    self->book               = book_obj;
+    self->ledger             = ledger_obj;
+    self->audit              = audit_obj;
     self->rejected_wire_adds = 0u;
 }
 
+- (bool)enqueueWireFrame:(struct hft_wire_frame)frame veriObjC(nolatency) {
+    return vdma_ring_submit(&self->rx_ring, &frame, sizeof(frame));
+}
+
 - (HftPollResult)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency) {
-    if (!self->rx_ring || !self->tx_ring || !self->book || !self->timers ||
-        !self->journal || !self->audit_batch || !self->last_event_tick || !self->acked_batches) {
+    if (!self->book || !self->ledger || !self->audit) {
         return (HftPollResult){ .is_ok = false, .value = 0u, .err = HFT_POLL_ERR_INVALID_STATE };
     }
     struct hft_wire_frame rx_frames[8];
@@ -750,7 +976,7 @@ veriObjC(sealed, final)
     uint32_t drained = 0u;
 
     if (vrunloop_drain_dma_ring(
-            self->rx_ring, rx_frames, sizeof(struct hft_wire_frame),
+            &self->rx_ring, rx_frames, sizeof(struct hft_wire_frame),
             max_rx, rx_lens, &drained) != VRUNLOOP_OK || drained == 0u) {
         return (HftPollResult){ .is_ok = true, .value = 0u, .err = 0u };
     }
@@ -764,112 +990,39 @@ veriObjC(sealed, final)
         if (vresult_is_ok(dec)) {
             HftDecodedEvent ev = vresult_unwrap_checked(dec);
 
-            // Fail closed BEFORE mutating OrderBook if the journal cannot record
-            // both this wire event and the trailing TOB DMA tick.
-            if (self->journal->core.count + 1u >= self->journal->core.capacity) {
+            uint32_t needed_records = book_changed ? 1u : 2u;
+            if (![self->ledger hasRoomForRecords:needed_records]) {
                 return (HftPollResult){ .is_ok = false, .value = i, .err = HFT_POLL_ERR_JOURNAL_FULL };
             }
 
-            vmatch(ev) {
-                case HFT_EV_ADD_BID:
-                case HFT_EV_ADD_ASK: {
-                    uint16_t side = (ev.tag == HFT_EV_ADD_BID) ? HFT_SIDE_BID : HFT_SIDE_ASK;
-                    // Capacity check runs BEFORE journal append: rejected full-book
-                    // adds never produce phantom WIRE_RX mutations in the journal.
-                    HftBookAddResult add_res = [self->book addOrderId:ev.payload.add.order_id
-                                                                 side:side
-                                                           priceTicks:ev.payload.add.price_ticks
-                                                              qtyLots:ev.payload.add.qty_lots
-                                                             ttlTicks:ev.payload.add.ttl_ticks
-                                                                  now:now
-                                                               timers:self->timers];
-                    if (vresult_is_ok(add_res)) {
-                        (void)vresult_unwrap_checked(add_res);
-                        if (vjournal_append_raw(
-                                self->journal, now, VJOURNAL_SRC_DMA_RING,
-                                HFT_JSRC_WIRE_RX, &rx_frames[i],
-                                sizeof(struct hft_wire_frame)) != VJOURNAL_OK) {
-                            return (HftPollResult){
-                                .is_ok = false, .value = i, .err = HFT_POLL_ERR_JOURNAL_FULL
-                            };
-                        }
-                        *self->last_event_tick = now.raw;
-                        book_changed = true;
-                    } else {
-                        self->rejected_wire_adds++;
-                    }
-                    break;
+            HftBookApplyResult app = [self->book applyDecodedEvent:ev at:now];
+            if (vresult_is_ok(app)) {
+                struct hft_book_apply_outcome out = vresult_unwrap_checked(app);
+                if (![self->ledger recordWireFrame:&rx_frames[i] at:now]) {
+                    return (HftPollResult){
+                        .is_ok = false, .value = i, .err = HFT_POLL_ERR_JOURNAL_FULL
+                    };
                 }
-                case HFT_EV_MODIFY_QTY: {
-                    if (vjournal_append_raw(
-                            self->journal, now, VJOURNAL_SRC_DMA_RING,
-                            HFT_JSRC_WIRE_RX, &rx_frames[i],
-                            sizeof(struct hft_wire_frame)) != VJOURNAL_OK) {
-                        return (HftPollResult){
-                            .is_ok = false, .value = i, .err = HFT_POLL_ERR_JOURNAL_FULL
-                        };
-                    }
-                    *self->last_event_tick = now.raw;
-                    book_changed = true;
-                    (void)[self->book modifyOrderId:ev.payload.mod.order_id
-                                         priceTicks:ev.payload.mod.price_ticks
-                                            qtyLots:ev.payload.mod.qty_lots];
-                    break;
+                book_changed = true;
+                if (out.fill_lots > 0u) {
+                    struct hft_audit_req req = {
+                        .order_id    = out.traded_order_id,
+                        .price_ticks = out.traded_price_ticks,
+                        .fill_lots   = out.fill_lots
+                    };
+                    (void)[self->audit submitSteadyFill:req];
                 }
-                case HFT_EV_CANCEL: {
-                    if (vjournal_append_raw(
-                            self->journal, now, VJOURNAL_SRC_DMA_RING,
-                            HFT_JSRC_WIRE_RX, &rx_frames[i],
-                            sizeof(struct hft_wire_frame)) != VJOURNAL_OK) {
-                        return (HftPollResult){
-                            .is_ok = false, .value = i, .err = HFT_POLL_ERR_JOURNAL_FULL
-                        };
-                    }
-                    *self->last_event_tick = now.raw;
-                    book_changed = true;
-                    (void)[self->book cancelOrderId:ev.payload.cancel.order_id
-                                             timers:self->timers];
-                    break;
-                }
-                case HFT_EV_TRADE: {
-                    if (vjournal_append_raw(
-                            self->journal, now, VJOURNAL_SRC_DMA_RING,
-                            HFT_JSRC_WIRE_RX, &rx_frames[i],
-                            sizeof(struct hft_wire_frame)) != VJOURNAL_OK) {
-                        return (HftPollResult){
-                            .is_ok = false, .value = i, .err = HFT_POLL_ERR_JOURNAL_FULL
-                        };
-                    }
-                    *self->last_event_tick = now.raw;
-                    book_changed = true;
-                    uint32_t fill = [self->book tradeOrderId:ev.payload.mod.order_id
-                                              execPriceTicks:ev.payload.mod.price_ticks
-                                                 maxFillLots:ev.payload.mod.qty_lots
-                                                      timers:self->timers];
-                    if (fill > 0u) {
-                        struct hft_audit_req req = {
-                            .order_id    = ev.payload.mod.order_id,
-                            .price_ticks = ev.payload.mod.price_ticks,
-                            .fill_lots   = fill
-                        };
-                        (void)vbatch_submit_steady(self->audit_batch, req);
-                    }
-                    break;
-                }
+            } else {
+                self->rejected_wire_adds++;
             }
         }
     }
 
     if (book_changed) {
-        if ((self->tx_ring->head - self->tx_ring->tail) >= self->tx_ring->ring_cap) {
-            uint8_t discard[32];
-            uint32_t dlen = 0u;
-            (void)vdma_ring_poll(self->tx_ring, discard, sizeof(discard), &dlen);
-        }
         struct hft_book_snapshot_v1 snap;
         [self->book computeSnapshot:&snap
-                           lastTick:*self->last_event_tick
-                       ackedBatches:*self->acked_batches];
+                           lastTick:[self->ledger lastEventTick]
+                       ackedBatches:[self->ledger ackedBatches]];
         struct hft_tob_tick tob = {
             .emit_ticks     = now.raw,
             .best_bid_ticks = snap.best_bid_ticks,
@@ -877,9 +1030,7 @@ veriObjC(sealed, final)
             .best_bid_lots  = snap.best_bid_lots,
             .best_ask_lots  = snap.best_ask_lots
         };
-        if (vjournal_submit_dma(
-                self->journal, now, HFT_JSRC_TOB_DMA_TX,
-                self->tx_ring, &tob, sizeof(tob)) != VJOURNAL_OK) {
+        if (![self->ledger submitTobTick:&tob toRing:&self->tx_ring at:now]) {
             return (HftPollResult){ .is_ok = false, .value = drained, .err = HFT_POLL_ERR_JOURNAL_FULL };
         }
     }
@@ -894,49 +1045,34 @@ veriObjC(sealed, final)
 veriObjC(sealed, final)
 @interface HftBatchAckPollable : HftPollable {
 @private
-    HftOoAuditBatchEx   *audit_batch;
-    HftOoTrafficJournal *journal;
-    uint16_t            *acked_batches;
-    uint64_t            *last_event_tick;
+    HftAuditChannel *audit;
+    HftLedger       *ledger;
 }
-- (void)initWithBatch:(HftOoAuditBatchEx *)batch_ptr
-              journal:(HftOoTrafficJournal *)journal_ptr
-         ackedBatches:(uint16_t *)acked_ptr
-             lastTick:(uint64_t *)last_tick_ptr veriObjC(cold);
+- (void)initWithAudit:(HftAuditChannel *)audit_obj ledger:(HftLedger *)ledger_obj veriObjC(cold);
 - (HftPollResult)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency);
 @end
 
 @implementation HftBatchAckPollable
 
-- (void)initWithBatch:(HftOoAuditBatchEx *)batch_ptr
-              journal:(HftOoTrafficJournal *)journal_ptr
-         ackedBatches:(uint16_t *)acked_ptr
-             lastTick:(uint64_t *)last_tick_ptr veriObjC(cold) {
-    self->audit_batch     = batch_ptr;
-    self->journal         = journal_ptr;
-    self->acked_batches   = acked_ptr;
-    self->last_event_tick = last_tick_ptr;
+- (void)initWithAudit:(HftAuditChannel *)audit_obj ledger:(HftLedger *)ledger_obj veriObjC(cold) {
+    self->audit  = audit_obj;
+    self->ledger = ledger_obj;
 }
 
 - (HftPollResult)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency) {
-    if (!self->audit_batch || !self->journal || !self->acked_batches || !self->last_event_tick) {
+    if (!self->audit || !self->ledger) {
         return (HftPollResult){ .is_ok = false, .value = 0u, .err = HFT_POLL_ERR_INVALID_STATE };
     }
     struct hft_audit_ack acks[8];
     uint32_t cap = (budget <= 8u) ? budget : 8u;
     uint32_t drained = 0u;
-    if (vbatch_poll_completions_steady(self->audit_batch, acks, cap, &drained) != VBATCH_OK) {
+    if (![self->audit pollSteadyCompletions:acks maxItems:cap outDrained:&drained]) {
         return (HftPollResult){ .is_ok = true, .value = 0u, .err = 0u };
     }
     if (drained > 0u) {
-        struct hft_batch_ack_jrec jrec = { .ack_count = drained, ._pad = 0u };
-        if (vjournal_append_raw(
-                self->journal, now, VJOURNAL_SRC_SPSC,
-                HFT_JSRC_BATCH_ACK, &jrec, sizeof(jrec)) != VJOURNAL_OK) {
+        if (![self->ledger recordBatchAcks:drained at:now]) {
             return (HftPollResult){ .is_ok = false, .value = drained, .err = HFT_POLL_ERR_JOURNAL_FULL };
         }
-        *self->acked_batches = (uint16_t)(*self->acked_batches + (uint16_t)drained);
-        *self->last_event_tick = now.raw;
     }
     return (HftPollResult){ .is_ok = true, .value = drained, .err = 0u };
 }
@@ -1025,26 +1161,12 @@ veriObjC(sealed, final)
 
 @end
 
-// --- `HftFeedPipeline` (`@final` Class Owning Boot, Steady & Cold Lifecycle)
-
-static inline bool hft_oo_cold_audit_handler_(const void *req_raw, void *resp_raw, void *ctx) {
-    const struct hft_audit_req *req = (const struct hft_audit_req *)req_raw;
-    struct hft_audit_ack *ack = (struct hft_audit_ack *)resp_raw;
-    uint64_t *persisted_lots = (uint64_t *)ctx;
-    if (persisted_lots) {
-        *persisted_lots += (uint64_t)req->fill_lots;
-    }
-    ack->order_id  = req->order_id;
-    ack->status_ok = 1u;
-    ack->fill_lots = req->fill_lots;
-    return true;
-}
+// --- `HftFeedPipeline` (`@final` Class Orchestrating Object Collaborators) -
 
 __attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface HftFeedPipeline {
 @private
-    // Boot-time calibrated & capability-sealed resources (7a.1 + 7a.2)
     uint64_t                   vclock_ticks;
     struct sys0_virtual_clock *vclock;
     struct sys0_clock_cal      clock_cal;
@@ -1052,38 +1174,32 @@ veriObjC(sealed, final)
     varena_cap                 arena_cap;
     vmap_cap                   map_cap;
 
-    // Kit rings/wheels/journal/batch + boot-bound @sealed objects
-    HftOoInboundDmaRing        rx_ring;
-    HftOoOutboundDmaRing       tx_ring;
-    HftOoQuoteTimerWheel       timers;
-    HftOoTrafficJournal        journal;
-    HftOoAuditBatchEx          audit_batch;
-
     HftOrderBook              *book;
+    HftLedger                 *ledger;
+    HftAuditChannel           *audit;
     HftPollableRunloop        *runloop;
-
-    uint64_t                   last_event_tick;
-    uint64_t                   cold_persisted_lots;
-    uint16_t                   acked_batches;
+    HftMarketDataRxPollable   *rx_poll;
 }
-// Per LG-011 (`docs/veriobjc-lowlatency-frictions.md`), the owning `@cold` frame
-// allocates `HftFeedPipeline`, `HftOrderBook`, `HftPollableRunloop`, and the three
-// `HftPollable` subclasses on `steady_arena` at one shared lexical depth and binds
-// them into `HftFeedPipeline` here.
 - (bool)bootWithClock:(struct sys0_virtual_clock *)vclock_ptr
              arenaCap:(varena_cap)boot_arena_cap
           steadyArena:(struct veriobjc_stack *)steady_arena
          initialTicks:(uint64_t)initial_ticks
                  book:(HftOrderBook *)book_obj
+               ledger:(HftLedger *)ledger_obj
+                audit:(HftAuditChannel *)audit_obj
               runloop:(HftPollableRunloop *)runloop_obj
             timerPoll:(HftQuoteTimerPollable *)timer_poll
-               rxPoll:(HftMarketDataRxPollable *)rx_poll
+               rxPoll:(HftMarketDataRxPollable *)rx_poll_obj
               ackPoll:(HftBatchAckPollable *)ack_poll veriObjC(cold, effect_io);
 
 - (bool)enqueueWireFrame:(struct hft_wire_frame)frame veriObjC(nolatency);
 - (bool)stepSteady veriObjC(nolatency);
 - (bool)hotStep:(struct hft_wire_frame)wire_msg veriObjC(nolatency);
+
 - (uint32_t)rejectedAddCount veriObjC(nolatency);
+- (HftOrderBook *)orderBook veriObjC(pure, nolatency);
+- (HftLedger *)eventLedger veriObjC(pure, nolatency);
+- (vticks)currentClockTicks veriObjC(nolatency);
 
 - (void)computeSnapshot:(struct hft_book_snapshot_v1 *)out_snap veriObjC(nolatency);
 - (size_t)serializeStateVobj:(void *)out_buf cap:(size_t)out_cap veriObjC(nolatency);
@@ -1091,12 +1207,6 @@ veriObjC(sealed, final)
                          cap:(size_t)out_cap
                      written:(size_t *)out_written
                          seq:(uint64_t *)out_checkpoint_seq veriObjC(nolatency);
-
-- (size_t)serializeCompatV1StateVobj:(void *)out_buf cap:(size_t)out_cap veriObjC(nolatency);
-- (bool)markCompatV1CheckpointSteady:(void *)out_state_vobj
-                                 cap:(size_t)out_cap
-                             written:(size_t *)out_written
-                                 seq:(uint64_t *)out_checkpoint_seq veriObjC(nolatency);
 
 - (size_t)exportJournalVobj:(void *)out_buf cap:(size_t)out_cap veriObjC(nolatency);
 - (bool)drainColdAuditOnce:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking);
@@ -1109,22 +1219,21 @@ veriObjC(sealed, final)
           steadyArena:(struct veriobjc_stack *)steady_arena
          initialTicks:(uint64_t)initial_ticks
                  book:(HftOrderBook *)book_obj
+               ledger:(HftLedger *)ledger_obj
+                audit:(HftAuditChannel *)audit_obj
               runloop:(HftPollableRunloop *)runloop_obj
             timerPoll:(HftQuoteTimerPollable *)timer_poll
-               rxPoll:(HftMarketDataRxPollable *)rx_poll
+               rxPoll:(HftMarketDataRxPollable *)rx_poll_obj
               ackPoll:(HftBatchAckPollable *)ack_poll veriObjC(cold, effect_io) {
-    if (!vclock_ptr || !steady_arena || !book_obj || !runloop_obj ||
-        !timer_poll || !rx_poll || !ack_poll) {
+    if (!vclock_ptr || !steady_arena || !book_obj || !ledger_obj ||
+        !audit_obj || !runloop_obj || !timer_poll || !rx_poll_obj || !ack_poll) {
         return false;
     }
 
-    self->vclock_ticks        = initial_ticks;
-    self->last_event_tick     = initial_ticks;
-    self->cold_persisted_lots = 0ULL;
-    self->acked_batches       = 0u;
-    vclock_ptr->read_fn       = hft_oo_vclock_read_cb_;
-    vclock_ptr->ctx           = &self->vclock_ticks;
-    self->vclock              = vclock_ptr;
+    self->vclock_ticks  = initial_ticks;
+    vclock_ptr->read_fn = hft_oo_vclock_read_cb_;
+    vclock_ptr->ctx     = &self->vclock_ticks;
+    self->vclock        = vclock_ptr;
 
     vticks start_vt = { .raw = initial_ticks };
     if (!sys0_clock_cal_init(&self->clock_cal, 1000000000ULL, start_vt)) {
@@ -1142,40 +1251,25 @@ veriObjC(sealed, final)
         return false;
     }
 
-    vdma_ring_init(&self->rx_ring);
-    vdma_ring_init(&self->tx_ring);
-    vtimer_wheel_init(&self->timers, start_vt);
-    vjournal_init(&self->journal, start_vt);
-    if (vbatch_exchange_init(&self->audit_batch) != VBATCH_OK) {
+    if (![book_obj initWithArena:steady_arena startTick:start_vt] ||
+        ![audit_obj initChannel]) {
         return false;
     }
+    [ledger_obj initAtTick:start_vt];
+    [runloop_obj initAtTick:start_vt];
 
-    if (![book_obj initWithArena:steady_arena]) {
-        return false;
-    }
     self->book    = book_obj;
+    self->ledger  = ledger_obj;
+    self->audit   = audit_obj;
     self->runloop = runloop_obj;
-    [self->runloop initAtTick:start_vt];
+    self->rx_poll = rx_poll_obj;
 
-    [timer_poll initWithTimers:&self->timers
-                          book:self->book
-                       journal:&self->journal
-                      lastTick:&self->last_event_tick];
-    [rx_poll initWithRxRing:&self->rx_ring
-                     txRing:&self->tx_ring
-                       book:self->book
-                     timers:&self->timers
-                    journal:&self->journal
-                 auditBatch:&self->audit_batch
-                   lastTick:&self->last_event_tick
-               ackedBatches:&self->acked_batches];
-    [ack_poll initWithBatch:&self->audit_batch
-                    journal:&self->journal
-               ackedBatches:&self->acked_batches
-                   lastTick:&self->last_event_tick];
+    [timer_poll initWithBook:book_obj ledger:ledger_obj];
+    [rx_poll_obj initWithBook:book_obj ledger:ledger_obj audit:audit_obj];
+    [ack_poll initWithAudit:audit_obj ledger:ledger_obj];
 
     if (![self->runloop registerPollable:timer_poll budget:16u] ||
-        ![self->runloop registerPollable:rx_poll budget:8u] ||
+        ![self->runloop registerPollable:rx_poll_obj budget:8u] ||
         ![self->runloop registerPollable:ack_poll budget:8u]) {
         return false;
     }
@@ -1183,7 +1277,10 @@ veriObjC(sealed, final)
 }
 
 - (bool)enqueueWireFrame:(struct hft_wire_frame)frame veriObjC(nolatency) {
-    return vdma_ring_submit(&self->rx_ring, &frame, sizeof(frame));
+    if (!self->rx_poll) {
+        return false;
+    }
+    return [self->rx_poll enqueueWireFrame:frame];
 }
 
 - (bool)stepSteady veriObjC(nolatency) {
@@ -1209,23 +1306,38 @@ veriObjC(sealed, final)
     return [self->book rejectedAddCount];
 }
 
+- (HftOrderBook *)orderBook veriObjC(pure, nolatency) {
+    return self->book;
+}
+
+- (HftLedger *)eventLedger veriObjC(pure, nolatency) {
+    return self->ledger;
+}
+
+- (vticks)currentClockTicks veriObjC(nolatency) {
+    if (!self->vclock) {
+        return (vticks){ .raw = 0ULL };
+    }
+    return sys0_virtual_clock_read(self->vclock);
+}
+
 - (void)computeSnapshot:(struct hft_book_snapshot_v1 *)out_snap veriObjC(nolatency) {
-    if (!self->book || !out_snap) {
+    if (!self->book || !self->ledger || !out_snap) {
         return;
     }
     [self->book computeSnapshot:out_snap
-                       lastTick:self->last_event_tick
-                   ackedBatches:self->acked_batches];
+                       lastTick:[self->ledger lastEventTick]
+                   ackedBatches:[self->ledger ackedBatches]];
 }
 
 - (size_t)serializeStateVobj:(void *)out_buf cap:(size_t)out_cap veriObjC(nolatency) {
-    if (!self->book || !out_buf) {
+    if (!self->book || !self->ledger || !out_buf) {
         return 0u;
     }
     struct hft_oo_persisted_state st;
     if (![self->book buildPersistedState:&st
-                                lastTick:self->last_event_tick
-                            ackedBatches:self->acked_batches]) {
+                                lastTick:[self->ledger lastEventTick]
+                            ackedBatches:[self->ledger ackedBatches]]) {
         return 0u;
     }
     return veriobjc_to_bytes(
@@ -1236,156 +1348,105 @@ veriObjC(sealed, final)
                          cap:(size_t)out_cap
                      written:(size_t *)out_written
                          seq:(uint64_t *)out_checkpoint_seq veriObjC(nolatency) {
-    if (!self->book || !self->vclock || !out_state_vobj) {
+    if (!self->book || !self->ledger || !self->vclock || !out_state_vobj) {
         return false;
     }
     vticks now = sys0_virtual_clock_read(self->vclock);
     struct hft_oo_persisted_state st;
     if (![self->book buildPersistedState:&st
-                                lastTick:self->last_event_tick
-                            ackedBatches:self->acked_batches]) {
+                                lastTick:[self->ledger lastEventTick]
+                            ackedBatches:[self->ledger ackedBatches]]) {
         return false;
     }
-    struct veriobjc_journal_checkpoint_v1 desc;
-    if (vjournal_mark_checkpoint(
-            &self->journal, now, HFT_JSRC_CHECKPOINT,
-            &st, sizeof(st), 1u, HFT_OO_BOOK_SNAPSHOT_TAG,
-            out_state_vobj, out_cap, out_written, &desc) != VJOURNAL_OK) {
-        return false;
-    }
-    if (out_checkpoint_seq) {
-        *out_checkpoint_seq = desc.journal_seq;
-    }
-    return true;
-}
-
-- (size_t)serializeCompatV1StateVobj:(void *)out_buf cap:(size_t)out_cap veriObjC(nolatency) {
-    if (!self->book || !out_buf) {
-        return 0u;
-    }
-    struct hft_persisted_state_v1 st;
-    if (![self->book buildCompatV1PersistedState:&st
-                                        lastTick:self->last_event_tick
-                                    ackedBatches:self->acked_batches]) {
-        return 0u;
-    }
-    return veriobjc_to_bytes(
-        &st, (uint32_t)sizeof(st), 1u, HFT_BOOK_SNAPSHOT_V1_TAG, out_buf, out_cap);
-}
-
-- (bool)markCompatV1CheckpointSteady:(void *)out_state_vobj
-                                 cap:(size_t)out_cap
-                             written:(size_t *)out_written
-                                 seq:(uint64_t *)out_checkpoint_seq veriObjC(nolatency) {
-    if (!self->book || !self->vclock || !out_state_vobj) {
-        return false;
-    }
-    vticks now = sys0_virtual_clock_read(self->vclock);
-    struct hft_persisted_state_v1 st;
-    if (![self->book buildCompatV1PersistedState:&st
-                                        lastTick:self->last_event_tick
-                                    ackedBatches:self->acked_batches]) {
-        return false;
-    }
-    struct veriobjc_journal_checkpoint_v1 desc;
-    if (vjournal_mark_checkpoint(
-            &self->journal, now, HFT_JSRC_CHECKPOINT,
-            &st, sizeof(st), 1u, HFT_BOOK_SNAPSHOT_V1_TAG,
-            out_state_vobj, out_cap, out_written, &desc) != VJOURNAL_OK) {
-        return false;
-    }
-    if (out_checkpoint_seq) {
-        *out_checkpoint_seq = desc.journal_seq;
-    }
-    return true;
+    return [self->ledger markCheckpointPayload:&st
+                                  payloadBytes:(uint32_t)sizeof(st)
+                                       typeTag:HFT_OO_BOOK_SNAPSHOT_TAG
+                                            at:now
+                                        outBuf:out_state_vobj
+                                           cap:out_cap
+                                       written:out_written
+                                           seq:out_checkpoint_seq];
 }
 
 - (size_t)exportJournalVobj:(void *)out_buf cap:(size_t)out_cap veriObjC(nolatency) {
-    if (!out_buf) {
+    if (!self->ledger) {
         return 0u;
     }
-    size_t written = 0u;
-    if (vjournal_to_bytes(&self->journal, out_buf, out_cap, &written) != VJOURNAL_OK) {
-        return 0u;
-    }
-    return written;
+    return [self->ledger exportJournalVobj:out_buf cap:out_cap];
 }
 
 - (bool)drainColdAuditOnce:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking) {
-    return vbatch_cold_drain_batch(
-               &self->audit_batch, 16u, hft_oo_cold_audit_handler_,
-               &self->cold_persisted_lots, NULL, NULL, out_drained) == VBATCH_OK;
+    if (!self->audit) {
+        return false;
+    }
+    return [self->audit drainColdOnce:out_drained];
 }
 
 @end
 
 // ===========================================================================
-// Offline Deterministic Replay State Machine (Shared `HFT_OO_MAX_ORDERS = 64`)
+// Single-OrderBook Deterministic Journal Replay Adapter (`B1`)
 // ===========================================================================
+// Replay drives a real `HftOrderBook` instance (zero duplicate free-function
+// order-book implementation). For checkpointed replay, `working_state` has
+// already been populated by `rt_journal_replay_from_checkpoint_vobj`, so the
+// first post-checkpoint callback hydrates `rctx->book` from `working_state`
+// via `-[HftOrderBook restoreFromPersistedState:atTick:]`.
 
-static inline void hft_oo_replay_recompute_slots_(
-    struct hft_book_snapshot_v1 *summary,
-    const struct hft_compact_order_v1 *slots,
-    uint32_t max_slots
+struct hft_oo_book_replay_ctx {
+    HftOrderBook                  *book;
+    struct hft_oo_persisted_state *working_state;
+    uint64_t                       last_tick;
+    uint16_t                       acked_batches;
+    bool                           hydrate_from_working_state;
+};
+
+veriObjC(cold)
+static inline bool hft_oo_book_replay_init(
+    struct hft_oo_book_replay_ctx *rctx,
+    HftOrderBook *book,
+    struct veriobjc_stack *replay_arena,
+    struct hft_oo_persisted_state *working_state,
+    uint64_t initial_ticks,
+    bool from_checkpoint
 ) {
-    uint32_t best_bid = 0u;
-    uint32_t best_bid_qty = 0u;
-    uint32_t best_ask = 0u;
-    uint32_t best_ask_qty = 0u;
-    uint32_t active_n = 0u;
-
-    for (uint32_t i = 0u; i < max_slots; ++i) {
-        const struct hft_compact_order_v1 *ord = &slots[i];
-        if (ord->order_id_lo == 0u || ord->active == 0u || ord->qty_lots == 0u) {
-            continue;
-        }
-        active_n++;
-        if (ord->side == HFT_SIDE_BID) {
-            if (ord->price_ticks > best_bid) {
-                best_bid = ord->price_ticks;
-                best_bid_qty = ord->qty_lots;
-            } else if (ord->price_ticks == best_bid) {
-                best_bid_qty += ord->qty_lots;
-            }
-        } else if (ord->side == HFT_SIDE_ASK) {
-            if (best_ask == 0u || ord->price_ticks < best_ask) {
-                best_ask = ord->price_ticks;
-                best_ask_qty = ord->qty_lots;
-            } else if (ord->price_ticks == best_ask) {
-                best_ask_qty += ord->qty_lots;
-            }
-        }
-    }
-
-    summary->best_bid_ticks     = best_bid;
-    summary->best_bid_lots      = best_bid_qty;
-    summary->best_ask_ticks     = best_ask;
-    summary->best_ask_lots      = best_ask_qty;
-    summary->active_order_count = active_n;
-}
-
-static inline struct hft_compact_order_v1 *hft_oo_replay_find_active_slot_(
-    struct hft_compact_order_v1 *slots,
-    uint32_t max_slots,
-    uint32_t order_id_lo
-) {
-    for (uint32_t i = 0u; i < max_slots; ++i) {
-        if (slots[i].active != 0u && slots[i].order_id_lo == order_id_lo) {
-            return &slots[i];
-        }
-    }
-    return (struct hft_compact_order_v1 *)NULL;
-}
-
-static inline bool hft_oo_replay_apply_to_slots_(
-    const struct veriobjc_journal_record_v1 *rec,
-    struct hft_book_snapshot_v1 *summary,
-    struct hft_compact_order_v1 *slots,
-    uint32_t max_slots
-) {
-    if (!summary || !slots || !rec) {
+    if (!rctx || !book || !replay_arena || !working_state) {
         return false;
     }
+    vticks start_vt = { .raw = initial_ticks };
+    if (![book initWithArena:replay_arena startTick:start_vt]) {
+        return false;
+    }
+    __builtin_memset(working_state, 0, sizeof(*working_state));
+    working_state->summary.last_tick = initial_ticks;
+
+    rctx->book                       = book;
+    rctx->working_state              = working_state;
+    rctx->last_tick                  = initial_ticks;
+    rctx->acked_batches              = 0u;
+    rctx->hydrate_from_working_state = from_checkpoint;
+    return true;
+}
+
+veriObjC(cold)
+static inline bool hft_oo_replay_apply_journal_record(
+    const struct veriobjc_journal_record_v1 *rec,
+    void *ctx
+) {
+    struct hft_oo_book_replay_ctx *rctx = (struct hft_oo_book_replay_ctx *)ctx;
+    if (!rctx || !rctx->book || !rctx->working_state || !rec) {
+        return false;
+    }
+    if (rctx->hydrate_from_working_state) {
+        rctx->last_tick     = rctx->working_state->summary.last_tick;
+        rctx->acked_batches = rctx->working_state->summary.acked_batches;
+        if (![rctx->book restoreFromPersistedState:rctx->working_state
+                                            atTick:(vticks){ .raw = rctx->last_tick }]) {
+            return false;
+        }
+        rctx->hydrate_from_working_state = false;
+    }
+
     if (rec->source_kind == VJOURNAL_SRC_CHECKPOINT) {
         return true;
     }
@@ -1398,15 +1459,12 @@ static inline bool hft_oo_replay_apply_to_slots_(
         }
         struct hft_timer_expire_jrec jrec;
         __builtin_memcpy(&jrec, rec->payload, sizeof(jrec));
-        struct hft_compact_order_v1 *ord =
-            hft_oo_replay_find_active_slot_(slots, max_slots, (uint32_t)jrec.order_id);
-        if (ord) {
-            ord->active = 0u;
-            summary->expired_count++;
-            summary->last_tick = rec->tick_raw;
-            hft_oo_replay_recompute_slots_(summary, slots, max_slots);
+        if ([rctx->book expireOrderId:jrec.order_id]) {
+            rctx->last_tick = rec->tick_raw;
         }
-        return true;
+        return [rctx->book buildPersistedState:rctx->working_state
+                                      lastTick:rctx->last_tick
+                                  ackedBatches:rctx->acked_batches];
     }
     if (rec->source_id == HFT_JSRC_BATCH_ACK) {
         if (rec->payload_len != sizeof(struct hft_batch_ack_jrec)) {
@@ -1414,10 +1472,12 @@ static inline bool hft_oo_replay_apply_to_slots_(
         }
         struct hft_batch_ack_jrec jrec;
         __builtin_memcpy(&jrec, rec->payload, sizeof(jrec));
-        summary->acked_batches =
-            (uint16_t)(summary->acked_batches + (uint16_t)jrec.ack_count);
-        summary->last_tick = rec->tick_raw;
-        return true;
+        rctx->acked_batches =
+            (uint16_t)(rctx->acked_batches + (uint16_t)jrec.ack_count);
+        rctx->last_tick = rec->tick_raw;
+        return [rctx->book buildPersistedState:rctx->working_state
+                                      lastTick:rctx->last_tick
+                                  ackedBatches:rctx->acked_batches];
     }
     if (rec->source_id == HFT_JSRC_WIRE_RX) {
         if (rec->payload_len != sizeof(struct hft_wire_frame)) {
@@ -1428,116 +1488,17 @@ static inline bool hft_oo_replay_apply_to_slots_(
         HftDecodeResult dec = hft_oo_decode_wire_frame(&wf);
         if (vresult_is_ok(dec)) {
             HftDecodedEvent ev = vresult_unwrap_checked(dec);
-            summary->last_tick = rec->tick_raw;
-
-            vmatch(ev) {
-                case HFT_EV_ADD_BID:
-                case HFT_EV_ADD_ASK: {
-                    uint32_t free_idx = max_slots;
-                    for (uint32_t i = 0u; i < max_slots; ++i) {
-                        if (slots[i].order_id_lo == 0u) {
-                            free_idx = i;
-                            break;
-                        }
-                    }
-                    if (free_idx >= max_slots) {
-                        return false;
-                    }
-                    struct hft_compact_order_v1 *slot = &slots[free_idx];
-                    slot->order_id_lo = (uint32_t)ev.payload.add.order_id;
-                    slot->price_ticks = ev.payload.add.price_ticks;
-                    slot->qty_lots    = ev.payload.add.qty_lots;
-                    slot->side = (ev.tag == HFT_EV_ADD_BID) ? HFT_SIDE_BID : HFT_SIDE_ASK;
-                    slot->active      = 1u;
-                    break;
-                }
-                case HFT_EV_MODIFY_QTY: {
-                    struct hft_compact_order_v1 *ord =
-                        hft_oo_replay_find_active_slot_(
-                            slots, max_slots, (uint32_t)ev.payload.mod.order_id);
-                    if (ord) {
-                        ord->qty_lots = ev.payload.mod.qty_lots;
-                        if (ev.payload.mod.price_ticks != 0u) {
-                            ord->price_ticks = ev.payload.mod.price_ticks;
-                        }
-                    }
-                    break;
-                }
-                case HFT_EV_CANCEL: {
-                    struct hft_compact_order_v1 *ord =
-                        hft_oo_replay_find_active_slot_(
-                            slots, max_slots, (uint32_t)ev.payload.cancel.order_id);
-                    if (ord) {
-                        ord->active = 0u;
-                    }
-                    break;
-                }
-                case HFT_EV_TRADE: {
-                    struct hft_compact_order_v1 *ord =
-                        hft_oo_replay_find_active_slot_(
-                            slots, max_slots, (uint32_t)ev.payload.mod.order_id);
-                    if (ord) {
-                        uint32_t fill = (ev.payload.mod.qty_lots < ord->qty_lots)
-                                            ? ev.payload.mod.qty_lots
-                                            : ord->qty_lots;
-                        ord->qty_lots -= fill;
-                        if (ord->qty_lots == 0u) {
-                            ord->active = 0u;
-                        }
-                        summary->traded_notional +=
-                            (uint64_t)ev.payload.mod.price_ticks * (uint64_t)fill;
-                    }
-                    break;
-                }
+            vticks ev_tick = { .raw = rec->tick_raw };
+            HftBookApplyResult app = [rctx->book applyDecodedEvent:ev at:ev_tick];
+            rctx->last_tick = rec->tick_raw;
+            if (vresult_is_ok(app)) {
+                (void)vresult_unwrap_checked(app);
             }
-            hft_oo_replay_recompute_slots_(summary, slots, max_slots);
-            return true;
+            return [rctx->book buildPersistedState:rctx->working_state
+                                          lastTick:rctx->last_tick
+                                      ackedBatches:rctx->acked_batches];
         }
         return false;
     }
     return false;
-}
-
-static inline void hft_oo_replay_state_init(
-    struct hft_oo_persisted_state *st,
-    uint64_t initial_ticks
-) {
-    if (!st) {
-        return;
-    }
-    __builtin_memset(st, 0, sizeof(*st));
-    st->summary.last_tick = initial_ticks;
-}
-
-static inline bool hft_oo_replay_apply_journal_record(
-    const struct veriobjc_journal_record_v1 *rec,
-    void *ctx
-) {
-    struct hft_oo_persisted_state *st = (struct hft_oo_persisted_state *)ctx;
-    if (!st) {
-        return false;
-    }
-    return hft_oo_replay_apply_to_slots_(rec, &st->summary, st->slots, HFT_OO_MAX_ORDERS);
-}
-
-static inline void hft_oo_compat_v1_replay_state_init(
-    struct hft_persisted_state_v1 *st,
-    uint64_t initial_ticks
-) {
-    if (!st) {
-        return;
-    }
-    __builtin_memset(st, 0, sizeof(*st));
-    st->summary.last_tick = initial_ticks;
-}
-
-static inline bool hft_oo_compat_v1_replay_apply_journal_record(
-    const struct veriobjc_journal_record_v1 *rec,
-    void *ctx
-) {
-    struct hft_persisted_state_v1 *st = (struct hft_persisted_state_v1 *)ctx;
-    if (!st) {
-        return false;
-    }
-    return hft_oo_replay_apply_to_slots_(rec, &st->summary, st->slots, HFT_SNAPSHOT_MAX_ORDERS);
 }
