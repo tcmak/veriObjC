@@ -205,6 +205,7 @@ if(BUILD_TESTING)
         tests/unit_rt/HftOoPipelineProbe.m
         PROPERTIES
             LANGUAGE C
+            OBJECT_DEPENDS "${CMAKE_BINARY_DIR}/libVeriObjCPlugin.so"
             COMPILE_OPTIONS "-x;objective-c;-Wno-objc-root-class;-fblocks;-Xclang;-load;-Xclang;$<TARGET_FILE:VeriObjCPlugin>;-Xclang;-add-plugin;-Xclang;veriobjc-check;-fpass-plugin=$<TARGET_FILE:VeriObjCPlugin>"
     )
 
@@ -329,7 +330,7 @@ set_target_properties(VeriObjCPlugin PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
 )
 
-if(VERIOBJC_BUILD_TESTS)
+if(TARGET unit_rt_tests)
     add_dependencies(unit_rt_tests VeriObjCPlugin)
 endif()
 
