@@ -373,3 +373,15 @@ TEST(LowLatencyPipelineTests, ObjectStyleOrderBookNineOrdersFullBookRejectionAnd
     CHECK_TRUE(cap_rep.full_book_replay_ok);
     CHECK_TRUE(cap_rep.step_failed_closed_on_journal_full);
 }
+
+TEST(LowLatencyPipelineTests, UnoverriddenBasePollableFailsClosed) {
+    bool poll_returned_err = false;
+    uint32_t poll_err_code = 0u;
+    bool runloop_rejected  = false;
+
+    CHECK_TRUE(hft_oo_probe_unoverridden_pollable_fails_closed(
+        &poll_returned_err, &poll_err_code, &runloop_rejected));
+    CHECK_TRUE(poll_returned_err);
+    CHECK_EQUAL(1u, poll_err_code);
+    CHECK_TRUE(runloop_rejected);
+}

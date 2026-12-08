@@ -2,6 +2,58 @@
 #include "../../examples/lowlatency/feed_book_pipeline_oo.h"
 #include <host/journal_replay.h>
 
+// Sweep A5 probe subclass: forgets to override `-poll:budget:`.
+veriObjC(sealed, final)
+@interface HftUnoverriddenProbePollable : HftPollable {
+@private
+    uint32_t dummy_tag;
+}
+- (void)initProbe:(uint32_t)tag veriObjC(cold);
+@end
+
+@implementation HftUnoverriddenProbePollable
+- (void)initProbe:(uint32_t)tag veriObjC(cold) {
+    self->dummy_tag = tag;
+}
+@end
+
+veriObjC(cold, effect_io, effect_blocking)
+bool hft_oo_probe_unoverridden_pollable_fails_closed(
+    bool *out_poll_returned_err,
+    uint32_t *out_poll_err_code,
+    bool *out_runloop_step_rejected
+) {
+    if (!out_poll_returned_err || !out_poll_err_code || !out_runloop_step_rejected) {
+        return false;
+    }
+    static uint8_t arena_mem[1024] veriObjC(aligned(64));
+    struct veriobjc_stack arena;
+    veriobjc_stack_init(&arena, arena_mem, sizeof(arena_mem));
+
+    HftUnoverriddenProbePollable *sub =
+        veriobjc_alloc_sealed(HftUnoverriddenProbePollable, &arena);
+    HftPollableRunloop *rl =
+        veriobjc_alloc_sealed(HftPollableRunloop, &arena);
+    if (!sub || !rl) {
+        return false;
+    }
+    [sub initProbe:7u];
+    [rl initAtTick:(vticks){ .raw = 100ULL }];
+    if (![rl registerPollable:sub budget:4u]) {
+        return false;
+    }
+
+    HftPollable *base_ptr = sub;
+    HftPollResult poll_res = [base_ptr poll:(vticks){ .raw = 105ULL } budget:4u];
+    *out_poll_returned_err = !vresult_is_ok(poll_res);
+    *out_poll_err_code     = poll_res.err;
+
+    struct vrunloop_step_result tr;
+    vrunloop_status_t step_rc = [rl stepAt:(vticks){ .raw = 105ULL } trace:&tr];
+    *out_runloop_step_rejected = (step_rc != VRUNLOOP_OK);
+    return true;
+}
+
 veriObjC(cold, effect_io, effect_blocking)
 bool hft_oo_probe_run_reference_feed(
     uint8_t *out_jnl,

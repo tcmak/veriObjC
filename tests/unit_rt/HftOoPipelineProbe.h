@@ -51,6 +51,12 @@ bool hft_oo_probe_run_full_book_and_journal_error_checks(
     struct hft_oo_probe_capacity_report *out_rep
 );
 
+bool hft_oo_probe_unoverridden_pollable_fails_closed(
+    bool *out_poll_returned_err,
+    uint32_t *out_poll_err_code,
+    bool *out_runloop_step_rejected
+);
+
 #ifdef __cplusplus
 }
 #endif
