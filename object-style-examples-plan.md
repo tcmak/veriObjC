@@ -22,11 +22,11 @@ Work the steps in order. Step 0 is about an hour and decides how much the rest i
 
 Everything after this step assumes the plugin checks effects across a message send to a sealed class. That is unverified, so test it first.
 
-- [ ] Confirm a method can carry `veriobjc_nolatency` at all, and that the annotation allow-list accepts it on methods.
-- [ ] Write a negative test: a sealed base with `-poll`, one subclass whose `-poll` calls a blocking function, sent through a base-typed pointer from a `veriobjc_nolatency` function. It must be rejected.
-- [ ] Write the positive twin: every subclass `-poll` is clean, and it compiles.
-- [ ] Add a second negative where only the base method is annotated and a subclass override is not. An unannotated override must not pass silently. *This test forces the inheritance-semantics decision: fail closed says an override must restate the annotation. Write that rule down regardless of the slice's outcome.*
-- [ ] If any negative is accepted, log it in `docs/veriobjc-lowlatency-frictions.md` and fix the plugin before step 1.
+- [x] Confirm a method can carry `veriObjC(nolatency)` at all, and that the annotation allow-list accepts it on methods.
+- [x] Write a negative test: a sealed base with `-poll`, one subclass whose `-poll` calls a blocking function, sent through a base-typed pointer from a `veriObjC(nolatency)` function. It must be rejected (`tests/plugin/negative/test_banned_sealed_dispatch_effects.m`, `examples/banned/valid_objc_sealed_dispatch_blocking_in_nolatency.m`, `VOBJC-MEM-031`).
+- [x] Write the positive twin: every subclass `-poll` is clean, and it compiles (`tests/plugin/positive/test_valid_sealed_method_effects.m`, `examples/sealed_pollable_effect_dispatch.m`).
+- [x] Add a second negative where only the base method is annotated and a subclass override is not. An unannotated override must not pass silently. *This test forces the inheritance-semantics decision: fail closed says an override must restate the annotation. Write that rule down regardless of the slice's outcome.* (`tests/plugin/negative/test_banned_override_missing_effect_annotation.m`, `examples/banned/valid_objc_override_missing_effect_annotation.m`, `VOBJC-DYN-019`, normative rule recorded in `docs/spec/dialect-v0/README.md` §2 & §4.)
+- [x] If any negative is accepted, log it in `docs/veriobjc-lowlatency-frictions.md` and fix the plugin before step 1 (`LG-010`, `resolved-by 7f.4 (Step 0: VOBJC-DYN-019, VOBJC-MEM-031)`).
 
 Done when: both negatives and the positive are in the plugin suite with the expected verdicts.
 

@@ -65,7 +65,7 @@ Grading at **per-symbol granularity** allows `<hw/loopback.h>` (`Stable`) to `#i
 
 ### 3.2 Dialect Checks (`docs/spec/dialect-v0/checks.json`)
 
-- **`Stable` (`61` descriptors):** `VOBJC-DYN-001`..`018` (closed-world object/dispatch bans), `VOBJC-MEM-001`..`030` (stack/pool/CFG escape/move/effect/capability-field/clock-domain/`vblocklist`/`@partitioned` gates), `VOBJC-META-001`..`013` (`vgeneric`, `vconstexpr`, exhaustive `vmatch`, Z3 `QF_BV` contracts, annotation allowlist, and canonical `veriObjC(...)` surface spelling gate).
+- **`Stable` (`63` descriptors):** `VOBJC-DYN-001`..`019` (closed-world object/dispatch bans & fail-closed override restatement), `VOBJC-MEM-001`..`031` (stack/pool/CFG escape/move/effect/capability-field/clock-domain/`vblocklist`/`@partitioned`/closed-world `@sealed` message-send effect gates), `VOBJC-META-001`..`013` (`vgeneric`, `vconstexpr`, exhaustive `vmatch`, Z3 `QF_BV` contracts, annotation allowlist, and canonical `veriObjC(...)` surface spelling gate).
 - **`Experimental` (`4` descriptors):** `VOBJC-HW-001`..`004` (`veriStream` width/`ContextCap` & `objc_hw_kernel` zero-DSP call-graph checks).
 
 ### 3.3 Compiler Driver Flags (`veriobjc-cc`)

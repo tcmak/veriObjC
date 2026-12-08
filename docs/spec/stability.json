@@ -307,6 +307,7 @@
     "VOBJC-DYN-016": "Stable",
     "VOBJC-DYN-017": "Stable",
     "VOBJC-DYN-018": "Stable",
+    "VOBJC-DYN-019": "Stable",
     "VOBJC-MEM-001": "Stable",
     "VOBJC-MEM-002": "Stable",
     "VOBJC-MEM-003": "Stable",
@@ -337,6 +338,7 @@
     "VOBJC-MEM-028": "Stable",
     "VOBJC-MEM-029": "Stable",
     "VOBJC-MEM-030": "Stable",
+    "VOBJC-MEM-031": "Stable",
     "VOBJC-META-001": "Stable",
     "VOBJC-META-002": "Stable",
     "VOBJC-META-003": "Stable",
@@ -392,7 +394,7 @@
         "canonical_spelling": "veriObjC(cold)",
         "conceptual_doc_spelling": "@cold",
         "plugin_tag": "objc_cold",
-        "checks_json_refs": ["VOBJC-MEM-007", "VOBJC-MEM-008", "VOBJC-MEM-025", "VOBJC-MEM-026", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": ["VOBJC-MEM-007", "VOBJC-MEM-008", "VOBJC-MEM-025", "VOBJC-MEM-026", "VOBJC-MEM-031", "VOBJC-DYN-019", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "nolatency",
@@ -400,7 +402,7 @@
         "canonical_spelling": "veriObjC(nolatency)",
         "conceptual_doc_spelling": "@nolatency",
         "plugin_tag": "objc_nolatency",
-        "checks_json_refs": ["VOBJC-DYN-012", "VOBJC-MEM-002", "VOBJC-MEM-007", "VOBJC-MEM-008", "VOBJC-MEM-023", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": ["VOBJC-DYN-012", "VOBJC-DYN-019", "VOBJC-MEM-002", "VOBJC-MEM-007", "VOBJC-MEM-008", "VOBJC-MEM-023", "VOBJC-MEM-031", "VOBJC-META-012", "VOBJC-META-013"]
       },
       {
         "id": "pure",

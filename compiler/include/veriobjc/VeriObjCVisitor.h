@@ -121,6 +121,10 @@ private:
     llvm::StringMap<clang::VarDecl *> CompiledDFADecls;
     std::vector<clang::Decl *> SynthesizedVarDefs;
     llvm::DenseMap<const clang::VarDecl *, std::string> SPSCChannelProducer;
+    std::vector<const clang::ObjCInterfaceDecl *> KnownInterfaces;
+    llvm::DenseSet<const clang::ObjCInterfaceDecl *> KnownInterfaceSet;
+    llvm::DenseMap<const clang::ObjCInterfaceDecl *, const clang::ObjCImplementationDecl *> KnownImplementations;
+    std::vector<const clang::Decl *> AuditedCallables;
     unsigned DFACounter = 0;
 
     // -----------------------------------------------------------------------
@@ -177,6 +181,28 @@ private:
         if (!D) return false;
         for (const auto *A : D->specific_attrs<clang::AnnotateAttr>()) {
             if (A->getAnnotation() == Tag) return true;
+        }
+        return false;
+    }
+
+    static bool hasExplicitVeriObjCAnnotation(const clang::Decl *D, llvm::StringRef Tag) {
+        if (!D) return false;
+        for (const auto *A : D->specific_attrs<clang::AnnotateAttr>()) {
+            if (!A->isInherited() && A->getAnnotation() == Tag) return true;
+        }
+        return false;
+    }
+
+    static bool hasEffectiveCallableAnnotation(const clang::Decl *Callable, llvm::StringRef Tag) {
+        if (!Callable) return false;
+        if (hasVeriObjCAnnotation(Callable, Tag)) return true;
+        if (const auto *MD = llvm::dyn_cast<clang::ObjCMethodDecl>(Callable)) {
+            if (const clang::ObjCInterfaceDecl *ID = MD->getClassInterface()) {
+                if (const clang::ObjCMethodDecl *IfaceMD =
+                        ID->getMethod(MD->getSelector(), MD->isInstanceMethod())) {
+                    return hasVeriObjCAnnotation(IfaceMD, Tag);
+                }
+            }
         }
         return false;
     }
@@ -305,11 +331,14 @@ private:
     void verifyStreamZipCall(clang::CallExpr *E);
     void verifyReduceLatencyCall(clang::CallExpr *E);
     static llvm::StringRef classifyCallEffect(const clang::FunctionDecl *CalleeFD);
-    void inspectCallSiteEffects(const clang::CallExpr *CE, const clang::FunctionDecl *CallerFD, std::vector<std::string> &Survivors);
-    void walkFunctionEffects(const clang::Stmt *S, const clang::FunctionDecl *CallerFD, std::vector<std::string> &Survivors);
+    void inspectCallSiteEffects(const clang::CallExpr *CE, const clang::Decl *CallerDecl, std::vector<std::string> &Survivors);
+    void inspectMessageSendEffects(const clang::ObjCMessageExpr *OME, const clang::Decl *CallerDecl, std::vector<std::string> &Survivors);
+    void walkCallableEffects(const clang::Stmt *S, const clang::Decl *CallerDecl, std::vector<std::string> &Survivors);
     static bool exprContainsBuiltinExpect(const clang::Stmt *S);
     void walkFunctionBranches(const clang::Stmt *S, unsigned &Proven, unsigned &Hinted, unsigned &Unproven);
-    void auditFunctionEffectsAndReport(const clang::FunctionDecl *FD);
+    void auditCallableEffectsAndReport(const clang::Decl *Callable);
+    void verifyAllObjCMethodOverrideContracts();
+    void verifyAllCallableEffectsAndReport();
     bool isAllowedFFIBoundaryType(clang::QualType T) const;
     void verifyExportFunctionAndEmitHeader(const clang::FunctionDecl *D);
     void checkPartitionedRecord(const clang::RecordDecl *D);

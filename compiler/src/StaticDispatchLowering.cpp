@@ -686,6 +686,9 @@ bool VeriObjCVisitor::VisitObjCInterfaceDecl(ObjCInterfaceDecl *D) {
     }
 
     // Record closed-world @interface hierarchy metadata & verify 16-bit tag uniqueness
+    if (!D->isImplicit() && KnownInterfaceSet.insert(D->getCanonicalDecl()).second) {
+        KnownInterfaces.push_back(D);
+    }
     StaticDispatchModuleState &State = getGlobalDispatchState();
     SealedClassRecord &Rec = State.Classes[D->getName()];
     Rec.Name = D->getNameAsString();
@@ -1019,11 +1022,21 @@ void VeriObjCVisitor::rewriteStmtTree(Stmt *S, DeclContext *DC) {
 bool VeriObjCVisitor::analyzeAndRewriteBody(Stmt *Body, DeclContext *DC) {
     analyzeFunctionCFGDataflow(Body, DC);
 
+    std::string FnNameStorage;
     llvm::StringRef FnName;
     bool IsNoLatencyFn = false;
     if (const auto *FD = dyn_cast_or_null<FunctionDecl>(DC)) {
         FnName = FD->getName();
         IsNoLatencyFn = hasVeriObjCAnnotation(FD, "objc_nolatency") || hasVeriObjCAnnotation(FD, "objc_pure");
+    } else if (const auto *MD = dyn_cast_or_null<ObjCMethodDecl>(DC)) {
+        if (const ObjCInterfaceDecl *ID = MD->getClassInterface()) {
+            FnNameStorage = (ID->getName() + "::" + MD->getSelector().getAsString()).str();
+        } else {
+            FnNameStorage = MD->getSelector().getAsString();
+        }
+        FnName = FnNameStorage;
+        IsNoLatencyFn = hasEffectiveCallableAnnotation(MD, "objc_nolatency") ||
+                        hasEffectiveCallableAnnotation(MD, "objc_pure");
     }
     llvm::DenseSet<const VarDecl *> ProvenOkVars;
     llvm::DenseMap<const VarDecl *, const VarDecl *> ActiveStackArray;
@@ -1048,7 +1061,7 @@ void VeriObjCVisitor::lowerTopLevelDecl(Decl *D) {
 
     if (auto *FD = dyn_cast<FunctionDecl>(D)) {
         if (!FD->hasBody()) return;
-        auditFunctionEffectsAndReport(FD);
+        AuditedCallables.push_back(FD);
         if (hasContractAnnotations(FD)) {
             ContractedFunctions.push_back(FD);
         }
@@ -1069,6 +1082,11 @@ void VeriObjCVisitor::lowerTopLevelDecl(Decl *D) {
     auto *ImplD = dyn_cast<ObjCImplementationDecl>(D);
     ObjCInterfaceDecl *ID = ImplD ? ImplD->getClassInterface() : nullptr;
     if (!ID) return;
+
+    if (KnownInterfaceSet.insert(ID->getCanonicalDecl()).second) {
+        KnownInterfaces.push_back(ID);
+    }
+    KnownImplementations[ID->getCanonicalDecl()] = ImplD;
 
     SealedClassRecord &Rec = getGlobalDispatchState().Classes[ID->getName()];
     if (Rec.Name.empty()) Rec.Name = ID->getNameAsString();
@@ -1091,6 +1109,7 @@ void VeriObjCVisitor::lowerTopLevelDecl(Decl *D) {
         }
 
         Stmt *OrigBody = MD->getBody();
+        AuditedCallables.push_back(MD);
         recordDspGraphForBody(MD, OrigBody);
         const ObjCMethodDecl *IfaceMD = ID->lookupMethod(MD->getSelector(), MD->isInstanceMethod());
         if (hasVeriObjCAnnotation(MD, "objc_hw_kernel") ||
@@ -1104,6 +1123,8 @@ void VeriObjCVisitor::lowerTopLevelDecl(Decl *D) {
 }
 
 void VeriObjCVisitor::finalizeTranslationUnitAudits() {
+    verifyAllObjCMethodOverrideContracts();
+    verifyAllCallableEffectsAndReport();
     verifyMultiFrameErrorReturns();
     verifyAllHwKernelsZeroDsp();
     verifyAllContractedFunctions();

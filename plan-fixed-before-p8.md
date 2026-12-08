@@ -151,7 +151,7 @@ Done when: one spelling appears in code and docs, and a gate keeps it that way. 
 
 The examples read as C with macros. This step rewrites one slice of the flagship with classes to find out whether the object model earns its place. The tasks live in **veriObjC — object-style examples plan** (separate document).
 
-- [ ] Step 0 there: check that effect checks follow sealed dispatch. Do this even if the rest waits; step 7f.5 needs the answer.
+- [x] Step 0 there: check that effect checks follow sealed dispatch (`VOBJC-DYN-019` override restatement + `VOBJC-MEM-031` closed-world `@sealed` message-send effect verification, `LG-010`). Do this even if the rest waits; step 7f.5 needs the answer.
 - [ ] Step 1 there: Pollable as a sealed hierarchy.
 - [ ] Step 2 there: OrderBook as a `@final` class that owns its capacity rule. This also fixes the ninth-order finding: replay returns false while the live path reports nothing.
 - [ ] Step 3 there: compare the object version against the callback version.

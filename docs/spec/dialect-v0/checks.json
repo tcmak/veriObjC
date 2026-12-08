@@ -271,6 +271,21 @@
       "replacement": "veriobjc_alloc_sealed(Cls, stack) and safe derived-to-base upcasts"
     },
     {
+      "id": "VOBJC-DYN-019",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Require overriding subclass/protocol methods to explicitly restate base effect/phase constraints (veriObjC(nolatency), veriObjC(pure), veriObjC(cold), veriObjC(hw_kernel)) and forbid overrides or @implementation definitions from widening effects or @cold quarantine.",
+      "diagnostic_substring": "VeriObjC Violation: Method override contract mismatch",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_override_missing_effect_annotation.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_override_missing_effect_annotation.m"
+      ],
+      "replacement": "Explicitly restate base/protocol veriObjC(...) constraints on every subclass override without widening effects"
+    },
+    {
       "id": "VOBJC-MEM-001",
       "category": "memory_ownership",
       "stage": "CFG",
@@ -746,6 +761,21 @@
       "replacement": "Wrap per-worker state in vcacheline_slot_def or annotate per-worker fields valign_cacheline (<vstd/pad.h>)"
     },
     {
+      "id": "VOBJC-MEM-031",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject Objective-C message sends whose closed-world @sealed/@final receiver hierarchy can dispatch to any implementation performing an effect or @cold call forbidden in the caller's context.",
+      "diagnostic_substring": "VeriObjC Violation: Sealed message send",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_sealed_dispatch_effects.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_sealed_dispatch_blocking_in_nolatency.m"
+      ],
+      "replacement": "Keep all @sealed overrides effect-compatible with steady callers and quarantine @cold/@blocking methods to veriObjC(cold)"
+    },
+    {
       "id": "VOBJC-META-001",
       "category": "metaprogramming_contracts",
       "stage": "AST",
@@ -771,7 +801,7 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_vvector_unsealed_arg.m"
       ],
-      "replacement": "Annotate concrete type arguments with __attribute__((objc_sealed))"
+      "replacement": "Annotate concrete type arguments with veriObjC(sealed)"
     },
     {
       "id": "VOBJC-META-003",

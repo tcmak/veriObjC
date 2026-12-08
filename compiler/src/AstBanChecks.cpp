@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <bitset>
+#include <functional>
 #include <set>
 
 using namespace clang;
@@ -954,7 +955,57 @@ llvm::StringRef VeriObjCVisitor::classifyCallEffect(const FunctionDecl *CalleeFD
     return "";
 }
 
-void VeriObjCVisitor::inspectCallSiteEffects(const CallExpr *CE, const FunctionDecl *CallerFD, std::vector<std::string> &Survivors) {
+namespace {
+
+std::string formatCallableDisplayName(const Decl *Callable) {
+    if (const auto *FD = dyn_cast_or_null<FunctionDecl>(Callable)) {
+        return FD->getNameAsString();
+    }
+    if (const auto *MD = dyn_cast_or_null<ObjCMethodDecl>(Callable)) {
+        std::string Prefix = MD->isInstanceMethod() ? "-[" : "+[";
+        std::string Owner = "<unknown>";
+        if (const ObjCInterfaceDecl *ID = MD->getClassInterface()) {
+            Owner = ID->getNameAsString();
+        } else if (const auto *PD = dyn_cast_or_null<ObjCProtocolDecl>(MD->getDeclContext())) {
+            Owner = PD->getNameAsString();
+        }
+        return Prefix + Owner + " " + MD->getSelector().getAsString() + "]";
+    }
+    return "<anonymous>";
+}
+
+bool isSubclassOfInterface(const ObjCInterfaceDecl *Cand, const ObjCInterfaceDecl *Base) {
+    if (!Cand || !Base) return false;
+    const ObjCInterfaceDecl *BaseCanon = Base->getCanonicalDecl();
+    for (const ObjCInterfaceDecl *Cur = Cand->getSuperClass(); Cur; Cur = Cur->getSuperClass()) {
+        if (Cur->getCanonicalDecl() == BaseCanon) return true;
+    }
+    return false;
+}
+
+void collectReferencedProtocolsRecursive(
+    const ObjCProtocolDecl *Proto,
+    llvm::SmallVectorImpl<const ObjCProtocolDecl *> &Out,
+    llvm::DenseSet<const ObjCProtocolDecl *> &Seen
+) {
+    if (!Proto) return;
+    const ObjCProtocolDecl *Canon = Proto->getCanonicalDecl();
+    if (!Seen.insert(Canon).second) return;
+    const ObjCProtocolDecl *Def = Proto->getDefinition() ? Proto->getDefinition() : Proto;
+    Out.push_back(Def);
+    for (const ObjCProtocolDecl *Parent : Def->protocols()) {
+        collectReferencedProtocolsRecursive(Parent, Out, Seen);
+    }
+}
+
+struct MethodHazardSite {
+    std::string Kind;    // "@alloc", "@blocking", "@shared-retain", "@io", "@fence", "@cold", "@unannotated-extern"
+    std::string Detail;  // Callee or method name triggering the hazard
+};
+
+} // namespace
+
+void VeriObjCVisitor::inspectCallSiteEffects(const CallExpr *CE, const Decl *CallerDecl, std::vector<std::string> &Survivors) {
     const FunctionDecl *CalleeFD = CE->getDirectCallee();
     if (!CalleeFD) return;
 
@@ -965,9 +1016,10 @@ void VeriObjCVisitor::inspectCallSiteEffects(const CallExpr *CE, const FunctionD
         Survivors.push_back("Line " + std::to_string(Line) + ": " + Eff.str() + " (" + Name.str() + ")");
     }
 
-    bool IsColdCaller = hasVeriObjCAnnotation(CallerFD, "objc_cold");
-    bool IsNolatency  = hasVeriObjCAnnotation(CallerFD, "objc_nolatency");
-    bool IsPure       = hasVeriObjCAnnotation(CallerFD, "objc_pure");
+    bool IsColdCaller = hasEffectiveCallableAnnotation(CallerDecl, "objc_cold");
+    bool IsNolatency  = hasEffectiveCallableAnnotation(CallerDecl, "objc_nolatency");
+    bool IsPure       = hasEffectiveCallableAnnotation(CallerDecl, "objc_pure");
+    std::string CallerName = formatCallableDisplayName(CallerDecl);
 
     if (Eff == "@shared-retain" && !IsColdCaller) {
         reportError(CE->getExprLoc(), "VeriObjC Violation: @shared retain permitted only in @cold quarantine context (called '%0' outside @cold).")
@@ -978,13 +1030,16 @@ void VeriObjCVisitor::inspectCallSiteEffects(const CallExpr *CE, const FunctionD
         reportError(
             CE->getExprLoc(),
             "VeriObjC Violation: @cold function '%0' cannot be called from non-@cold function '%1'; mark the caller 'veriObjC(cold)'."
-        ) << Name << CallerFD->getName();
+        ) << Name << CallerName;
         return;
     }
     if (!IsNolatency && !IsPure) return;
 
     if (Eff == "@blocking") {
         reportError(CE->getExprLoc(), "VeriObjC Violation: Banned blocking I/O in @nolatency context: '%0' disrupts deterministic execution.")
+            << Name;
+    } else if (IsNolatency && Eff == "@alloc") {
+        reportError(CE->getExprLoc(), "VeriObjC Violation: @alloc not permitted in @nolatency context: heap allocation '%0' is banned.")
             << Name;
     } else if (IsPure && !Eff.empty()) {
         reportError(CE->getExprLoc(), "VeriObjC Violation: Effectful call '%0' (%1) is not permitted in a @pure context.")
@@ -999,13 +1054,245 @@ void VeriObjCVisitor::inspectCallSiteEffects(const CallExpr *CE, const FunctionD
     }
 }
 
-void VeriObjCVisitor::walkFunctionEffects(const Stmt *S, const FunctionDecl *CallerFD, std::vector<std::string> &Survivors) {
+void VeriObjCVisitor::inspectMessageSendEffects(const ObjCMessageExpr *OME, const Decl *CallerDecl, std::vector<std::string> &Survivors) {
+    if (!OME) return;
+    const ObjCInterfaceDecl *RecvCls = OME->getReceiverInterface();
+    if (!RecvCls || !OME->getMethodDecl()) return;
+
+    Selector Sel = OME->getSelector();
+    bool IsInst = OME->isInstanceMessage();
+    bool IsSuperSend = (OME->getReceiverKind() == ObjCMessageExpr::SuperInstance ||
+                        OME->getReceiverKind() == ObjCMessageExpr::SuperClass);
+
+    auto resolveTargetOnClass = [&](const ObjCInterfaceDecl *StartCls,
+                                    const ObjCInterfaceDecl *&OutOwner,
+                                    const ObjCMethodDecl *&OutIfaceMD,
+                                    const ObjCMethodDecl *&OutImplMD) -> bool {
+        for (const ObjCInterfaceDecl *Cur = StartCls; Cur; Cur = Cur->getSuperClass()) {
+            const ObjCInterfaceDecl *Def = Cur->getDefinition() ? Cur->getDefinition() : Cur;
+            const ObjCImplementationDecl *Impl = KnownImplementations.lookup(Def->getCanonicalDecl());
+            const ObjCMethodDecl *ImplMD = Impl ? Impl->getMethod(Sel, IsInst) : nullptr;
+            const ObjCMethodDecl *IfaceMD = Def->getMethod(Sel, IsInst);
+            if (ImplMD || IfaceMD) {
+                OutOwner = Def;
+                OutIfaceMD = IfaceMD;
+                OutImplMD = ImplMD;
+                return true;
+            }
+        }
+        return false;
+    };
+
+    struct ResolvedMethodTarget {
+        const ObjCInterfaceDecl *Owner = nullptr;
+        const ObjCMethodDecl *IfaceMD = nullptr;
+        const ObjCMethodDecl *ImplMD = nullptr;
+    };
+
+    auto collectTargetsForSend = [&](const ObjCMessageExpr *SendExpr,
+                                     llvm::SmallVectorImpl<ResolvedMethodTarget> &OutTargets) {
+        const ObjCInterfaceDecl *SendRecv = SendExpr->getReceiverInterface();
+        if (!SendRecv) return;
+        bool SendSuper = (SendExpr->getReceiverKind() == ObjCMessageExpr::SuperInstance ||
+                          SendExpr->getReceiverKind() == ObjCMessageExpr::SuperClass);
+        llvm::SmallVector<const ObjCInterfaceDecl *, 8> CandClasses;
+        CandClasses.push_back(SendRecv);
+        if (!SendSuper && !isFinalClass(SendRecv)) {
+            for (const ObjCInterfaceDecl *KnownID : KnownInterfaces) {
+                if (isSubclassOfInterface(KnownID, SendRecv)) {
+                    CandClasses.push_back(KnownID);
+                }
+            }
+        }
+
+        llvm::DenseSet<const ObjCInterfaceDecl *> SeenOwners;
+        for (const ObjCInterfaceDecl *Cand : CandClasses) {
+            const ObjCInterfaceDecl *Owner = nullptr;
+            const ObjCMethodDecl *IfaceMD = nullptr;
+            const ObjCMethodDecl *ImplMD = nullptr;
+            if (!resolveTargetOnClass(Cand, Owner, IfaceMD, ImplMD)) continue;
+            if (!SeenOwners.insert(Owner->getCanonicalDecl()).second) continue;
+            OutTargets.push_back({Owner, IfaceMD, ImplMD});
+        }
+    };
+
+    llvm::SmallVector<ResolvedMethodTarget, 8> Targets;
+    if (IsSuperSend) {
+        const ObjCInterfaceDecl *Owner = nullptr;
+        const ObjCMethodDecl *IfaceMD = nullptr;
+        const ObjCMethodDecl *ImplMD = nullptr;
+        if (resolveTargetOnClass(RecvCls, Owner, IfaceMD, ImplMD)) {
+            Targets.push_back({Owner, IfaceMD, ImplMD});
+        }
+    } else {
+        collectTargetsForSend(OME, Targets);
+    }
+
+    auto collectTargetHazards = [&](const ResolvedMethodTarget &Tgt,
+                                    llvm::SmallVectorImpl<MethodHazardSite> &Hazards) {
+        auto addHazard = [&](llvm::StringRef Kind, llvm::StringRef Detail) {
+            for (const MethodHazardSite &Existing : Hazards) {
+                if (Existing.Kind == Kind) return;
+            }
+            Hazards.push_back({Kind.str(), Detail.str()});
+        };
+
+        const ObjCMethodDecl *PrimaryMD = Tgt.ImplMD ? Tgt.ImplMD : Tgt.IfaceMD;
+        if (!PrimaryMD) return;
+        if (isInRuntimeHeader(PrimaryMD->getLocation()) ||
+            (Tgt.IfaceMD && isInRuntimeHeader(Tgt.IfaceMD->getLocation()))) {
+            return;
+        }
+
+        std::string TargetDisp = (IsInst ? "-[" : "+[") + Tgt.Owner->getNameAsString() +
+                                 " " + Sel.getAsString() + "]";
+
+        if (hasEffectiveCallableAnnotation(PrimaryMD, "objc_cold")) {
+            addHazard("@cold", TargetDisp);
+        }
+        if (hasEffectiveCallableAnnotation(PrimaryMD, "objc_effect_alloc")) {
+            addHazard("@alloc", TargetDisp);
+        }
+        if (hasEffectiveCallableAnnotation(PrimaryMD, "objc_effect_blocking")) {
+            addHazard("@blocking", TargetDisp);
+        }
+        if (hasEffectiveCallableAnnotation(PrimaryMD, "objc_effect_shared_retain")) {
+            addHazard("@shared-retain", TargetDisp);
+        }
+        if (hasEffectiveCallableAnnotation(PrimaryMD, "objc_effect_io")) {
+            addHazard("@io", TargetDisp);
+        }
+        if (hasEffectiveCallableAnnotation(PrimaryMD, "objc_effect_fence")) {
+            addHazard("@fence", TargetDisp);
+        }
+
+        if (!Tgt.ImplMD || !Tgt.ImplMD->hasBody()) {
+            if (!hasEffectiveCallableAnnotation(PrimaryMD, "objc_nolatency") &&
+                !hasEffectiveCallableAnnotation(PrimaryMD, "objc_pure")) {
+                addHazard("@unannotated-extern", TargetDisp);
+            }
+            return;
+        }
+
+        llvm::DenseSet<const Decl *> Visited;
+        Visited.insert(Tgt.ImplMD->getCanonicalDecl());
+
+        std::function<void(const Stmt *)> walkTransitiveStmt = [&](const Stmt *S) {
+            if (!S) return;
+            if (const auto *CE = dyn_cast<CallExpr>(S)) {
+                if (const FunctionDecl *CalleeFD = CE->getDirectCallee()) {
+                    llvm::StringRef Eff = classifyCallEffect(CalleeFD);
+                    if (!Eff.empty()) {
+                        addHazard(Eff, CalleeFD->getName());
+                    }
+                    if (hasVeriObjCAnnotation(CalleeFD, "objc_cold")) {
+                        addHazard("@cold", CalleeFD->getName());
+                    }
+                    if (Eff.empty() && !CalleeFD->hasBody() && CalleeFD->getBuiltinID() == 0 &&
+                        !isInRuntimeHeader(CalleeFD->getLocation()) &&
+                        !hasVeriObjCAnnotation(CalleeFD, "objc_nolatency") &&
+                        !hasVeriObjCAnnotation(CalleeFD, "objc_pure") &&
+                        !hasVeriObjCAnnotation(CalleeFD, "objc_vconstexpr")) {
+                        addHazard("@unannotated-extern", CalleeFD->getName());
+                    }
+                    const FunctionDecl *BodyFD = nullptr;
+                    if (CalleeFD->hasBody(BodyFD) && BodyFD &&
+                        !isInRuntimeHeader(BodyFD->getLocation()) &&
+                        Visited.insert(BodyFD->getCanonicalDecl()).second) {
+                        walkTransitiveStmt(BodyFD->getBody());
+                    }
+                }
+            } else if (const auto *InnerOME = dyn_cast<ObjCMessageExpr>(S)) {
+                llvm::SmallVector<ResolvedMethodTarget, 4> InnerTargets;
+                collectTargetsForSend(InnerOME, InnerTargets);
+                for (const ResolvedMethodTarget &IT : InnerTargets) {
+                    const ObjCMethodDecl *IP = IT.ImplMD ? IT.ImplMD : IT.IfaceMD;
+                    if (!IP || isInRuntimeHeader(IP->getLocation())) continue;
+                    std::string IDisp = formatCallableDisplayName(IP);
+                    if (hasEffectiveCallableAnnotation(IP, "objc_cold")) addHazard("@cold", IDisp);
+                    if (hasEffectiveCallableAnnotation(IP, "objc_effect_alloc")) addHazard("@alloc", IDisp);
+                    if (hasEffectiveCallableAnnotation(IP, "objc_effect_blocking")) addHazard("@blocking", IDisp);
+                    if (hasEffectiveCallableAnnotation(IP, "objc_effect_shared_retain")) addHazard("@shared-retain", IDisp);
+                    if (hasEffectiveCallableAnnotation(IP, "objc_effect_io")) addHazard("@io", IDisp);
+                    if (hasEffectiveCallableAnnotation(IP, "objc_effect_fence")) addHazard("@fence", IDisp);
+                    if (IT.ImplMD && IT.ImplMD->hasBody()) {
+                        if (Visited.insert(IT.ImplMD->getCanonicalDecl()).second) {
+                            walkTransitiveStmt(IT.ImplMD->getBody());
+                        }
+                    } else if (!hasEffectiveCallableAnnotation(IP, "objc_nolatency") &&
+                               !hasEffectiveCallableAnnotation(IP, "objc_pure")) {
+                        addHazard("@unannotated-extern", IDisp);
+                    }
+                }
+            }
+            for (const Stmt *Child : S->children()) {
+                walkTransitiveStmt(Child);
+            }
+        };
+
+        walkTransitiveStmt(Tgt.ImplMD->getBody());
+    };
+
+    const SourceManager &SM = Context->getSourceManager();
+    SourceLocation SendLoc = OME->getExprLoc();
+    unsigned Line = SM.getSpellingLineNumber(SendLoc);
+    unsigned Col = SM.getSpellingColumnNumber(SendLoc);
+
+    bool IsColdCaller = hasEffectiveCallableAnnotation(CallerDecl, "objc_cold");
+    bool IsNolatency  = hasEffectiveCallableAnnotation(CallerDecl, "objc_nolatency");
+    bool IsPure       = hasEffectiveCallableAnnotation(CallerDecl, "objc_pure");
+
+    std::string CallerName = formatCallableDisplayName(CallerDecl);
+    llvm::StringRef CallerKind = isa<ObjCMethodDecl>(CallerDecl) ? "method" : "function";
+    std::string CallerCtx = IsPure ? ("@pure " + CallerKind.str())
+                          : (IsNolatency ? ("@nolatency " + CallerKind.str())
+                                         : ("non-@cold " + CallerKind.str()));
+    llvm::StringRef SignPrefix = IsInst ? "-" : "+";
+    std::string SelStr = Sel.getAsString();
+
+    for (const ResolvedMethodTarget &Tgt : Targets) {
+        llvm::SmallVector<MethodHazardSite, 4> Hazards;
+        collectTargetHazards(Tgt, Hazards);
+        std::string TgtDisp = (IsInst ? "-[" : "+[") + Tgt.Owner->getNameAsString() + " " + SelStr + "]";
+
+        for (const MethodHazardSite &H : Hazards) {
+            if (H.Kind == "@alloc" || H.Kind == "@blocking" || H.Kind == "@shared-retain" ||
+                H.Kind == "@io" || H.Kind == "@fence") {
+                Survivors.push_back("Line " + std::to_string(Line) + ": " + H.Kind + " (" + TgtDisp + ")");
+            }
+
+            bool Violated = false;
+            if (!IsColdCaller && (H.Kind == "@shared-retain" || H.Kind == "@cold")) {
+                Violated = true;
+            } else if (IsNolatency &&
+                       (H.Kind == "@blocking" || H.Kind == "@alloc" || H.Kind == "@unannotated-extern")) {
+                Violated = true;
+            } else if (IsPure &&
+                       (H.Kind == "@blocking" || H.Kind == "@alloc" || H.Kind == "@shared-retain" ||
+                        H.Kind == "@io" || H.Kind == "@fence" || H.Kind == "@unannotated-extern")) {
+                Violated = true;
+            }
+
+            if (Violated) {
+                reportError(
+                    SendLoc,
+                    "VeriObjC Violation: Sealed message send '[%0 %1]' in %2 '%3' at %4:%5 can dispatch to '%6[%7 %1]', which performs %8 ('%9')."
+                ) << RecvCls->getName() << SelStr << CallerCtx << CallerName
+                  << Line << Col << SignPrefix << Tgt.Owner->getName() << H.Kind << H.Detail;
+            }
+        }
+    }
+}
+
+void VeriObjCVisitor::walkCallableEffects(const Stmt *S, const Decl *CallerDecl, std::vector<std::string> &Survivors) {
     if (!S) return;
     if (const auto *CE = dyn_cast<CallExpr>(S)) {
-        inspectCallSiteEffects(CE, CallerFD, Survivors);
+        inspectCallSiteEffects(CE, CallerDecl, Survivors);
+    } else if (const auto *OME = dyn_cast<ObjCMessageExpr>(S)) {
+        inspectMessageSendEffects(OME, CallerDecl, Survivors);
     }
     for (const Stmt *Child : S->children()) {
-        walkFunctionEffects(Child, CallerFD, Survivors);
+        walkCallableEffects(Child, CallerDecl, Survivors);
     }
 }
 
@@ -1040,32 +1327,167 @@ void VeriObjCVisitor::walkFunctionBranches(const Stmt *S, unsigned &Proven, unsi
     }
 }
 
-void VeriObjCVisitor::auditFunctionEffectsAndReport(const FunctionDecl *FD) {
-    if (!FD || !FD->hasBody()) return;
-    std::vector<std::string> Survivors;
-    walkFunctionEffects(FD->getBody(), FD, Survivors);
-    if (Context->getDiagnostics().hasErrorOccurred()) return;
+void VeriObjCVisitor::auditCallableEffectsAndReport(const Decl *Callable) {
+    if (!Callable) return;
+    const Stmt *Body = Callable->getBody();
+    if (!Body) return;
 
+    bool HadPriorError = Context->getDiagnostics().hasErrorOccurred();
+    std::vector<std::string> Survivors;
+    walkCallableEffects(Body, Callable, Survivors);
+    if (Context->getDiagnostics().hasErrorOccurred() || HadPriorError) return;
+
+    std::string DisplayName = formatCallableDisplayName(Callable);
     if (Opts.EmitEffectsReport) {
         if (Survivors.empty()) {
-            llvm::errs() << "[VeriObjC --effects-report] Function: " << FD->getName()
+            llvm::errs() << "[VeriObjC --effects-report] Function: " << DisplayName
                          << " | Survivors: 0 (effect-free)\n";
         } else {
             for (const std::string &Entry : Survivors) {
-                llvm::errs() << "[VeriObjC --effects-report] Function: " << FD->getName()
+                llvm::errs() << "[VeriObjC --effects-report] Function: " << DisplayName
                              << " | " << Entry << "\n";
             }
         }
     }
 
     if (Opts.EmitBranchReport &&
-        (hasVeriObjCAnnotation(FD, "objc_nolatency") || hasVeriObjCAnnotation(FD, "objc_pure"))) {
+        (hasEffectiveCallableAnnotation(Callable, "objc_nolatency") ||
+         hasEffectiveCallableAnnotation(Callable, "objc_pure"))) {
         unsigned Proven = 0, Hinted = 0, Unproven = 0;
-        walkFunctionBranches(FD->getBody(), Proven, Hinted, Unproven);
-        llvm::errs() << "[VeriObjC --branch-report] Function: " << FD->getName()
+        walkFunctionBranches(Body, Proven, Hinted, Unproven);
+        llvm::errs() << "[VeriObjC --branch-report] Function: " << DisplayName
                      << " | Proven: " << Proven
                      << " | Hinted: " << Hinted
                      << " | Unproven: " << Unproven << "\n";
+    }
+}
+
+void VeriObjCVisitor::verifyAllObjCMethodOverrideContracts() {
+    static constexpr std::pair<llvm::StringRef, llvm::StringRef> kRequiredRestateTags[] = {
+        {"objc_nolatency", "veriObjC(nolatency)"},
+        {"objc_pure",      "veriObjC(pure)"},
+        {"objc_cold",      "veriObjC(cold)"},
+        {"objc_hw_kernel", "veriObjC(hw_kernel)"}
+    };
+    static constexpr std::pair<llvm::StringRef, llvm::StringRef> kNoWidenTags[] = {
+        {"objc_cold",                 "veriObjC(cold)"},
+        {"objc_effect_alloc",         "veriObjC(effect_alloc)"},
+        {"objc_effect_io",            "veriObjC(effect_io)"},
+        {"objc_effect_blocking",      "veriObjC(effect_blocking)"},
+        {"objc_effect_fence",         "veriObjC(effect_fence)"},
+        {"objc_effect_shared_retain", "veriObjC(effect_shared_retain)"}
+    };
+
+    const SourceManager &SM = Context->getSourceManager();
+
+    for (const ObjCInterfaceDecl *RawID : KnownInterfaces) {
+        const ObjCInterfaceDecl *ID = RawID->getDefinition() ? RawID->getDefinition() : RawID;
+        if (!ID || isInRuntimeHeader(ID->getLocation()) || SM.isInSystemHeader(ID->getLocation())) {
+            continue;
+        }
+        const ObjCImplementationDecl *ImplD = KnownImplementations.lookup(ID->getCanonicalDecl());
+
+        // Collect all (Selector, IsInstance) pairs declared or defined directly on `ID`
+        std::vector<std::pair<Selector, bool>> OwnSelectors;
+        std::set<std::pair<std::string, bool>> SeenSels;
+        auto recordSel = [&](const ObjCMethodDecl *M) {
+            if (!M || M->isImplicit()) return;
+            if (SeenSels.insert({M->getSelector().getAsString(), M->isInstanceMethod()}).second) {
+                OwnSelectors.push_back({M->getSelector(), M->isInstanceMethod()});
+            }
+        };
+        for (const ObjCMethodDecl *M : ID->methods()) recordSel(M);
+        if (ImplD) {
+            for (const ObjCMethodDecl *M : ImplD->methods()) recordSel(M);
+        }
+
+        llvm::SmallVector<const ObjCProtocolDecl *, 8> AllProtos;
+        llvm::DenseSet<const ObjCProtocolDecl *> SeenProtos;
+        for (const ObjCProtocolDecl *P : ID->all_referenced_protocols()) {
+            collectReferencedProtocolsRecursive(P, AllProtos, SeenProtos);
+        }
+
+        for (const auto &[Sel, IsInst] : OwnSelectors) {
+            const ObjCMethodDecl *OwnIfaceMD = ID->getMethod(Sel, IsInst);
+            const ObjCMethodDecl *OwnImplMD  = ImplD ? ImplD->getMethod(Sel, IsInst) : nullptr;
+            const ObjCMethodDecl *PrimarySubMD = OwnIfaceMD ? OwnIfaceMD : OwnImplMD;
+            if (!PrimarySubMD) continue;
+
+            llvm::StringRef Sign = IsInst ? "-" : "+";
+            std::string SelStr = Sel.getAsString();
+
+            // 1. Same-class @implementation cannot add hidden @cold or @effect_* absent on @interface
+            if (OwnIfaceMD && OwnImplMD) {
+                for (const auto &[Tag, Canon] : kNoWidenTags) {
+                    if (hasExplicitVeriObjCAnnotation(OwnImplMD, Tag) &&
+                        !hasExplicitVeriObjCAnnotation(OwnIfaceMD, Tag)) {
+                        SourceLocation Loc = OwnImplMD->getLocation();
+                        unsigned Line = SM.getSpellingLineNumber(Loc);
+                        unsigned Col  = SM.getSpellingColumnNumber(Loc);
+                        reportError(
+                            Loc,
+                            "VeriObjC Violation: Method override contract mismatch: '%0[%1 %2]' at %3:%4 adds '%5' not declared on '@interface %6'; @implementation definitions cannot widen effects or @cold quarantine."
+                        ) << Sign << ID->getName() << SelStr << Line << Col << Canon << ID->getName();
+                    }
+                }
+            }
+
+            auto checkAgainstContract = [&](const ObjCMethodDecl *BaseMD, llvm::StringRef BaseOwnerName) {
+                for (const auto &[Tag, Canon] : kRequiredRestateTags) {
+                    if (hasEffectiveCallableAnnotation(BaseMD, Tag) &&
+                        !hasExplicitVeriObjCAnnotation(PrimarySubMD, Tag)) {
+                        SourceLocation Loc = PrimarySubMD->getLocation();
+                        unsigned Line = SM.getSpellingLineNumber(Loc);
+                        unsigned Col  = SM.getSpellingColumnNumber(Loc);
+                        reportError(
+                            Loc,
+                            "VeriObjC Violation: Method override contract mismatch: '%0[%1 %2]' at %3:%4 omits required '%5' from '%0[%6 %2]'; overrides must explicitly restate base/protocol annotations."
+                        ) << Sign << ID->getName() << SelStr << Line << Col << Canon << BaseOwnerName;
+                    }
+                }
+                for (const auto &[Tag, Canon] : kNoWidenTags) {
+                    bool SubHasOnIface = hasExplicitVeriObjCAnnotation(OwnIfaceMD, Tag);
+                    bool SubHasOnImpl  = hasExplicitVeriObjCAnnotation(OwnImplMD, Tag);
+                    if ((SubHasOnIface || SubHasOnImpl) &&
+                        !hasEffectiveCallableAnnotation(BaseMD, Tag)) {
+                        const ObjCMethodDecl *BlameMD = SubHasOnIface ? OwnIfaceMD : OwnImplMD;
+                        SourceLocation Loc = BlameMD->getLocation();
+                        unsigned Line = SM.getSpellingLineNumber(Loc);
+                        unsigned Col  = SM.getSpellingColumnNumber(Loc);
+                        reportError(
+                            Loc,
+                            "VeriObjC Violation: Method override contract mismatch: '%0[%1 %2]' at %3:%4 adds '%5' not declared on '%0[%6 %2]'; overrides cannot widen effects or @cold quarantine."
+                        ) << Sign << ID->getName() << SelStr << Line << Col << Canon << BaseOwnerName;
+                    }
+                }
+            };
+
+            // 2. Check against nearest ancestor @interface / @implementation defining (Sel, IsInst)
+            for (const ObjCInterfaceDecl *Sup = ID->getSuperClass(); Sup; Sup = Sup->getSuperClass()) {
+                const ObjCInterfaceDecl *SupDef = Sup->getDefinition() ? Sup->getDefinition() : Sup;
+                const ObjCImplementationDecl *SupImpl = KnownImplementations.lookup(SupDef->getCanonicalDecl());
+                const ObjCMethodDecl *SupIfaceMD = SupDef->getMethod(Sel, IsInst);
+                const ObjCMethodDecl *SupImplMD  = SupImpl ? SupImpl->getMethod(Sel, IsInst) : nullptr;
+                const ObjCMethodDecl *BaseMD = SupIfaceMD ? SupIfaceMD : SupImplMD;
+                if (BaseMD) {
+                    checkAgainstContract(BaseMD, SupDef->getName());
+                    break;
+                }
+            }
+
+            // 3. Check against all conformed @protocols (including inherited parent protocols)
+            for (const ObjCProtocolDecl *Proto : AllProtos) {
+                if (const ObjCMethodDecl *ProtoMD = Proto->getMethod(Sel, IsInst)) {
+                    checkAgainstContract(ProtoMD, Proto->getName());
+                }
+            }
+        }
+    }
+}
+
+void VeriObjCVisitor::verifyAllCallableEffectsAndReport() {
+    for (const Decl *Callable : AuditedCallables) {
+        auditCallableEffectsAndReport(Callable);
     }
 }
 
