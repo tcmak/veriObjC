@@ -99,6 +99,25 @@ for pos_file in "$REPO_ROOT"/tests/plugin/positive/*.m; do
             exit 1
         fi
     fi
+    if [[ "$(basename "$pos_file")" == "test_valid_sealed_method_effects.m" ]]; then
+        METH_EFF_OUT=$(clang-23 -std=gnu23 -fblocks -Xclang -load -Xclang "$PLUGIN_PATH" -Xclang -add-plugin -Xclang veriobjc-check -Xclang -plugin-arg-veriobjc-check -Xclang --effects-report -I"$REPO_ROOT/rt/include" -I"$REPO_ROOT/vstd/include" -fsyntax-only "$pos_file" 2>&1)
+        for clean_entry in \
+            "Function: step0_run_steady_poll_slice | Survivors: 0 (effect-free)" \
+            "Function: -[Step0QuoteTimerPollable pollAtTick:budget:] | Survivors: 0 (effect-free)" \
+            "Function: -[Step0PureAckPollable pollAtTick:budget:] | Survivors: 0 (effect-free)"; do
+            if ! echo "$METH_EFF_OUT" | grep -qF "$clean_entry"; then
+                echo "[FAIL] Expected --effects-report to contain '$clean_entry' in test_valid_sealed_method_effects.m!"
+                echo "$METH_EFF_OUT"
+                exit 1
+            fi
+        done
+        if ! echo "$METH_EFF_OUT" | grep -qF "Function: -[Step0QuoteTimerPollable configureCold:] | " || \
+           ! echo "$METH_EFF_OUT" | grep -qF "@io (step0_cold_log_seed)"; then
+            echo "[FAIL] Expected --effects-report to report surviving @io in -[Step0QuoteTimerPollable configureCold:]!"
+            echo "$METH_EFF_OUT"
+            exit 1
+        fi
+    fi
     if [[ "$(basename "$pos_file")" == "test_valid_ffi_export.m" ]]; then
         HDR_OUT=$(clang-23 -std=gnu23 -fblocks -Xclang -load -Xclang "$PLUGIN_PATH" -Xclang -add-plugin -Xclang veriobjc-check -Xclang -plugin-arg-veriobjc-check -Xclang --export-header-stdout -I"$REPO_ROOT/rt/include" -fsyntax-only "$pos_file" 2>&1)
         if ! echo "$HDR_OUT" | grep -q "@pre(hdr.msg_len <= 1400)"; then
@@ -376,6 +395,10 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="Banned runtime scheduling on constrained paths"
     elif [[ "$base_name" == test_banned_pipeline_cold_drain_in_steady* ]]; then
         EXPECTED_MSG="@cold function 'pipeline_cold_audit_drain' cannot be called from non-@cold function"
+    elif [[ "$base_name" == test_banned_sealed_dispatch_effects* ]]; then
+        EXPECTED_MSG="VeriObjC Violation: Sealed message send"
+    elif [[ "$base_name" == test_banned_override_missing_effect_annotation* ]]; then
+        EXPECTED_MSG="VeriObjC Violation: Method override contract mismatch"
     fi
 
     EXTRA_PLUGIN_ARGS=()
@@ -419,6 +442,24 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
             for req_tok in "RawSealedClass" "veriObjC(sealed)" "raw_annotate_hot_fn" "veriObjC(nolatency)" "direct_private_plumbing_fn" "_VERIOBJC_ATTR_pure" "veriObjC(pure)" "local_alias_cold_fn" "veriObjC(cold)" "raw_type_attr_cb_t" "priv_type_attr_cb_t" "veriObjC(fn_effect("; do
                 if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
                     echo "[FAIL] Missing non-canonical spelling rejection token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_sealed_dispatch_effects* ]]; then
+            for req_tok in "run_steady_base_poll" "BlockingSocketPollable" "read" "run_default_event_dispatch" "ColdDiagPollable" "cold_boot_audit_trace" "run_pure_metric_fold" "FenceMetricPollable" "fence_mmio_doorbell" "Banned blocking I/O in @nolatency context: 'usleep'"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing sealed-dispatch effect rejection token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_override_missing_effect_annotation* ]]; then
+            for req_tok in "SilentUnannotatedOverride" "ImplOnlyUnannotatedOverride" "veriObjC(nolatency)" "WidenedEffectOverride" "veriObjC(effect_io)" "veriObjC(cold)" "UnannotatedProtocolNode" "PureMetricProtocol" "veriObjC(pure)"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing override-restatement rejection token '$req_tok' in $base_name!"
                     echo "$OUTPUT"
                     exit 1
                 fi

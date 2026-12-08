@@ -204,6 +204,12 @@ for corpus_file in "$REPO_ROOT"/examples/banned/valid_objc_*.m; do
         valid_objc_pipeline_cold_drain_in_steady.m)
             EXPECTED_DIAG="@cold function 'corpus_pipeline_cold_drain' cannot be called from non-@cold function"
             ;;
+        valid_objc_sealed_dispatch_blocking_in_nolatency.m)
+            EXPECTED_DIAG="Sealed message send"
+            ;;
+        valid_objc_override_missing_effect_annotation.m)
+            EXPECTED_DIAG="Method override contract mismatch"
+            ;;
         *)
             echo "[FAIL] Unmapped corpus file $base_name in Ban Registry!"
             exit 1
