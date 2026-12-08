@@ -53,7 +53,9 @@ static inline bool hft_oo_compat_v1_build_state(
         return false;
     }
     __builtin_memset(out_state, 0, sizeof(*out_state));
-    [book computeSnapshot:&out_state->summary lastTick:last_tick ackedBatches:acked_batches];
+    if (![book computeSnapshot:&out_state->summary lastTick:last_tick ackedBatches:acked_batches]) {
+        return false;
+    }
     for (uint32_t i = 0u; i < total; ++i) {
         struct hft_book_order ord;
         if ([book readOrderSlotAt:i outOrder:&ord]) {
@@ -207,7 +209,7 @@ static inline bool hft_oo_compat_v1_replay_apply_journal_record(
         }
         struct hft_timer_expire_jrec jrec;
         __builtin_memcpy(&jrec, rec->payload, sizeof(jrec));
-        if ([rctx->book expireOrderId:jrec.order_id]) {
+        if (vresult_is_ok([rctx->book expireOrderId:jrec.order_id])) {
             rctx->last_tick = rec->tick_raw;
         }
         return hft_oo_compat_v1_build_state(

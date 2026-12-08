@@ -179,7 +179,7 @@ The **Valid-ObjC Rejection Corpus** (`examples/banned/`) is dual-direction gated
 | [`docs/veriobjc-proof-of-concept.md`](docs/veriobjc-proof-of-concept.md) | Proof-of-concept design and baseline verification targets |
 | [`docs/veriobjc-language-comparison.md`](docs/veriobjc-language-comparison.md) | Honest dimension-by-dimension comparison vs ObjC/C++/Rust/Zig/Go |
 | [`docs/veriobjc-vgeneric-frictions.md`](docs/veriobjc-vgeneric-frictions.md) | Constrained `vgeneric` dogfooding friction log (`VG-001`–`VG-006`) |
-| [`docs/veriobjc-lowlatency-frictions.md`](docs/veriobjc-lowlatency-frictions.md) | Phase 7 low-latency library kit friction log (`LG-001`, `LG-002`, feeding Block 7c) |
+| [`docs/veriobjc-lowlatency-frictions.md`](docs/veriobjc-lowlatency-frictions.md) | Phase 7 low-latency library kit & object-style friction log (`LG-001`–`LG-014`, feeding Blocks 7c & 7f) |
 | [`docs/phase-3-review-audit.md`](docs/phase-3-review-audit.md) | Phase 3 `vstd` wave-boundary Audit Trifecta record |
 | [`docs/phase-7a-review-audit.md`](docs/phase-7a-review-audit.md) | Block 7a (`7a.1`–`7a.5`) wave-boundary Audit Trifecta, `--effects-report`, & replay corpus record |
 | [`phase-7-tracks-7d-7e-7b-execution-guide.md`](phase-7-tracks-7d-7e-7b-execution-guide.md) | Execution guide & wave map for Track 2 (Block `7d` Governance/Spec) and Track 1 (Block `7e` ➔ Block `7b` HFT Reference Pipeline) |

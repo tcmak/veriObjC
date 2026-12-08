@@ -436,5 +436,10 @@ TEST(LowLatencyPipelineTests, SweepB8StandardizedErrorProtocolPropagatesDistinct
     CHECK_TRUE(hft_oo_probe_sweep_b8_error_protocol(&rep));
     CHECK_EQUAL(1u, rep.invalid_state_step_err);
     CHECK_EQUAL(2u, rep.journal_full_step_err);
+    CHECK_EQUAL(3u, rep.clock_regression_step_err);
+    CHECK_EQUAL(5u, rep.unknown_trade_err);
+    CHECK_EQUAL(7u, rep.matched_trade_lots);
+    CHECK_TRUE(rep.null_snapshot_returned_false);
+    CHECK_TRUE(rep.valid_snapshot_returned_true);
     CHECK_TRUE(rep.errors_are_distinct);
 }

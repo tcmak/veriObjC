@@ -96,6 +96,10 @@ struct hft_oo_probe_b8_report {
     uint32_t invalid_state_step_err;
     uint32_t journal_full_step_err;
     uint32_t clock_regression_step_err;
+    uint32_t unknown_trade_err;
+    uint32_t matched_trade_lots;
+    bool     null_snapshot_returned_false;
+    bool     valid_snapshot_returned_true;
     bool     errors_are_distinct;
 };
 

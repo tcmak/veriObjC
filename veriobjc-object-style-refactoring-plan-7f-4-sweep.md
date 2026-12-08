@@ -99,8 +99,8 @@ The scan (`vblocklist_len` loop matching `active && order_id`) is copied verbati
 
 `bootWithClock:…:` takes nine arguments, requires the caller to pre-create six objects, and that setup appears twice in the driver. This shape is partly the LG-011 workaround (owning `@cold` frame allocates, boot binds), so the factory must respect it.
 
-- [ ] One cold factory function in the driver's stead: allocates the six `@sealed` objects on the passed arena and returns a ready pipeline (or NULL). The pipeline's `bootWith…` stays the single wiring point; the duplication disappears.
-- [ ] Record the LG-011 ergonomic cost in the friction-log entry, not in prose apologies.
+- [x] One cold factory (`hft_oo_create_pipeline` + `hft_oo_wire_pipeline_`) in the driver's stead: allocates the eight `@sealed` objects on the passed arena in the caller's `@cold` frame and returns a ready `HftFeedPipeline *` (or `NULL`). The pipeline's `bootWithClock:…` stays the single wiring point; the 10-site duplication across `pipeline_oo.m` and `HftOoPipelineProbe.m` disappears.
+- [x] Record the LG-011 ergonomic cost in the friction-log entry (`docs/veriobjc-lowlatency-frictions.md`), not in prose apologies.
 
 ### B7. Split the Compat-V1 scaffolding into its own file
 
@@ -112,8 +112,8 @@ Every state method has a compat-V1 twin (`buildCompatV1PersistedState`, `seriali
 
 One class currently mixes `vresult` (add), `bool` (modify/cancel/expire/build…), a `uint32_t` with 0-as-sentinel (trade) and void-with-silent-return (null snapshot out). The runloop collapses every pollable failure, including `HFT_POLL_ERR_JOURNAL_FULL`, into `VRUNLOOP_ERR_INVALID_ARG`, discarding the error the pollable produced.
 
-- [ ] Mutations return `vresult`; queries return values; output-param methods return bool. Document the rule in `examples/README.md`.
-- [ ] `stepAt:trace:` maps or propagates the pollable's error code instead of overwriting it.
+- [x] Mutations return `vresult` (`HftBookAddResult`, `HftBookOpResult`, `HftBookApplyResult`, `HftLedgerResult`, `HftAuditResult`, `HftPollResult`, `HftStepResult`); queries return values; output-param methods return `bool`. Documented in `examples/README.md`.
+- [x] `stepAt:trace:` (and `HftFeedPipeline -stepSteady` / `-hotStep:`) propagates the pollable's error code (`HFT_POLL_ERR_INVALID_STATE` vs `HFT_POLL_ERR_JOURNAL_FULL` vs `HFT_STEP_ERR_CLOCK_REGRESSION`) instead of overwriting it (`SweepB8StandardizedErrorProtocolPropagatesDistinctPollableErrors`).
 
 ### B9. Dead code and polish
 
@@ -124,8 +124,8 @@ One class currently mixes `vresult` (add), `bool` (modify/cancel/expire/build…
 
 NULL-check prologues open every hot-path method (`poll:` checks eight of its own ivars; `stepSteady` re-checks what boot set). B2 and B6 shrink the surface, but the underlying gap is the language's: there is no way to say "non-null after boot".
 
-- [ ] After B2/B6 land, delete the per-call guards that construction now rules out, and keep exactly one cheap precondition per public method.
-- [ ] Log **LG-013** *(note: `LG-012` is already assigned in `docs/veriobjc-lowlatency-frictions.md` to `ObjCIvarRefExpr` `self->ivar` escape sinks)* in `docs/veriobjc-lowlatency-frictions.md`: no construction-time non-null/invariant guarantee, so every method defends at runtime; candidate language feature (construction contract or `@wired` annotation) for the 7c/Phase 8 backlog.
+- [x] After B2/B6 landed, committed collaborator ivars atomically at the end of `-initWith...` / `-bootWithClock:...`, deleted the redundant multi-ivar per-call guards that construction now rules out, and kept one cheap witness precondition per public entry point.
+- [x] Logged **LG-013** *(note: `LG-012` was already assigned in `docs/veriobjc-lowlatency-frictions.md` to `ObjCIvarRefExpr` `self->ivar` escape sinks)* in `docs/veriobjc-lowlatency-frictions.md`: no construction-time non-null/invariant guarantee, so every method defends at runtime; candidate language feature (`veriObjC(wired)` or Phase 8 class invariant) for the 7c/Phase 8 backlog.
 
 ## Part C · Decision inputs for step 4 and 7f.5 (not refactorings)
 
@@ -190,7 +190,7 @@ Cross-checking the initial `all-A-then-B` order against `feed_book_pipeline_oo.h
   - [x] **`A1`** *(Red `a2872d5` → Green)*: Reclaim inactive/cancelled/expired slots inside `HftOrderBook` (cancelling/clearing any prior timer slot on reuse); verify **65 add/cancel cycles** on distinct IDs succeed on the 65th add with bit-exact live-vs-replay parity.
 
 - **Phase 4 — Error Protocol, Boot Factory, Guard Shrinking & Post-Sweep Comparison (`B8` → `B6` → `B10` → Step 3 Table):**
-  - [ ] **`B8`**: Standardize error protocol (mutations return `vresult`, queries return values, output-param methods return `bool`; `HftPollableRunloop -stepAt:trace:` propagates pollable error codes instead of collapsing to `VRUNLOOP_ERR_INVALID_ARG`; rule documented in `examples/README.md`).
-  - [ ] **`B6`**: Add caller-frame `@cold` boot factory `HFT_OO_BOOT_PIPELINE(...)` eliminating duplicated 6+ object boot boilerplate across `pipeline_oo.m` and `HftOoPipelineProbe.m`; record ergonomic cost in `LG-011`.
-  - [ ] **`B10`**: Delete redundant inner NULL-check prologues now ruled out by `B2`/`B6`, keeping one cheap precondition per public entry point, and log **`LG-013`** (`@wired` / construction-time non-null invariant).
-  - [ ] **Post-Sweep Evidence Regeneration**: Re-run golden replay, 9-order + 65-cycle + `2^32` ID + wheel-refusal + journal-failure tests, survivor baseline, and bare-metal gate, and regenerate [`docs/phase-7f4-object-vs-callback-comparison.md`](./docs/phase-7f4-object-vs-callback-comparison.md) from the post-sweep tree.
+  - [x] **`B8`** *(Red `006adf7` → Green)*: Standardize error protocol (mutations return `vresult`, queries return values, output-param methods return `bool`; `HftPollableRunloop -stepAt:trace:` propagates pollable error codes instead of collapsing to `VRUNLOOP_ERR_INVALID_ARG`; rule documented in `examples/README.md`).
+  - [x] **`B6`**: Add caller-frame `@cold` boot factory `hft_oo_create_pipeline(...)` eliminating duplicated 8-object boot boilerplate across `pipeline_oo.m` and `HftOoPipelineProbe.m`; record ergonomic cost in `LG-011`.
+  - [x] **`B10`**: Delete redundant inner NULL-check prologues now ruled out by `B2`/`B6`, keeping one cheap precondition per public entry point, and log **`LG-013`** (`@wired` / construction-time non-null invariant).
+  - [x] **Post-Sweep Evidence Regeneration**: Re-ran golden replay, 9-order + 65-cycle + `2^32` ID + wheel-refusal + journal-failure + error-protocol tests, survivor baseline, and bare-metal gate, and regenerated [`docs/phase-7f4-object-vs-callback-comparison.md`](./docs/phase-7f4-object-vs-callback-comparison.md) from the post-sweep tree.

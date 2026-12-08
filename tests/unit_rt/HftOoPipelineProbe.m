@@ -50,8 +50,8 @@ bool hft_oo_probe_unoverridden_pollable_fails_closed(
     *out_poll_err_code     = poll_res.err;
 
     struct vrunloop_step_result tr;
-    vrunloop_status_t step_rc = [rl stepAt:(vticks){ .raw = 105ULL } trace:&tr];
-    *out_runloop_step_rejected = (step_rc != VRUNLOOP_OK);
+    HftStepResult step_res = [rl stepAt:(vticks){ .raw = 105ULL } trace:&tr];
+    *out_runloop_step_rejected = !vresult_is_ok(step_res);
     return true;
 }
 
@@ -81,69 +81,53 @@ bool hft_oo_probe_run_reference_feed(
         return false;
     }
 
-    HftFeedPipeline         *pipeline   = veriobjc_alloc_sealed(HftFeedPipeline, &boot_arena);
-    HftOrderBook            *book       = veriobjc_alloc_sealed(HftOrderBook, &boot_arena);
-    HftLedger               *ledger     = veriobjc_alloc_sealed(HftLedger, &boot_arena);
-    HftAuditChannel         *audit      = veriobjc_alloc_sealed(HftAuditChannel, &boot_arena);
-    HftPollableRunloop      *runloop    = veriobjc_alloc_sealed(HftPollableRunloop, &boot_arena);
-    HftQuoteTimerPollable   *timer_poll = veriobjc_alloc_sealed(HftQuoteTimerPollable, &boot_arena);
-    HftMarketDataRxPollable *rx_poll    = veriobjc_alloc_sealed(HftMarketDataRxPollable, &boot_arena);
-    HftBatchAckPollable     *ack_poll   = veriobjc_alloc_sealed(HftBatchAckPollable, &boot_arena);
-    if (!pipeline || ![pipeline bootWithClock:&vclk
-                                     arenaCap:boot_cap
-                                  steadyArena:&boot_arena
-                                 initialTicks:1000ULL
-                                         book:book
-                                       ledger:ledger
-                                        audit:audit
-                                      runloop:runloop
-                                    timerPoll:timer_poll
-                                       rxPoll:rx_poll
-                                      ackPoll:ack_poll]) {
+    HftFeedPipeline *pipeline =
+        hft_oo_create_pipeline(&boot_arena, boot_cap, &vclk, 1000ULL);
+    if (!pipeline) {
         return false;
     }
 
     // Tick 1010: Bid #101 (TTL 40 -> expires 1050) + Ask #102 (TTL 200)
     sys0_virtual_clock_advance(&vclk, 10ULL);
-    if (![pipeline enqueueWireFrame:(struct hft_wire_frame){
+    if (!vresult_is_ok(([pipeline enqueueWireFrame:(struct hft_wire_frame){
             .order_id      = 101ULL,
             .ttl_ticks     = 40ULL,
             .price_ticks   = 10000u,
             .qty_lots      = 50u,
             .msg_kind      = HFT_MSG_ADD_BID,
             .instrument_id = 1u,
-            .wire_seq      = 1u }] ||
-        ![pipeline enqueueWireFrame:(struct hft_wire_frame){
+            .wire_seq      = 1u }])) ||
+        !vresult_is_ok(([pipeline enqueueWireFrame:(struct hft_wire_frame){
             .order_id      = 102ULL,
             .ttl_ticks     = 200ULL,
             .price_ticks   = 10005u,
             .qty_lots      = 40u,
             .msg_kind      = HFT_MSG_ADD_ASK,
             .instrument_id = 1u,
-            .wire_seq      = 2u }] ||
-        ![pipeline stepSteady]) {
+            .wire_seq      = 2u }])) ||
+        !vresult_is_ok([pipeline stepSteady])) {
         return false;
     }
 
     // Tick 1020: Bid #103 + Modify Ask #102 -> V1-compatible checkpoint at seq = 6
     sys0_virtual_clock_advance(&vclk, 10ULL);
-    if (![pipeline enqueueWireFrame:(struct hft_wire_frame){
+    if (!vresult_is_ok(([pipeline enqueueWireFrame:(struct hft_wire_frame){
             .order_id      = 103ULL,
             .ttl_ticks     = 200ULL,
             .price_ticks   = 10002u,
             .qty_lots      = 30u,
             .msg_kind      = HFT_MSG_ADD_BID,
             .instrument_id = 1u,
-            .wire_seq      = 3u }] ||
-        ![pipeline enqueueWireFrame:(struct hft_wire_frame){
+            .wire_seq      = 3u }])) ||
+        !vresult_is_ok(([pipeline enqueueWireFrame:(struct hft_wire_frame){
             .order_id      = 102ULL,
             .ttl_ticks     = 0ULL,
             .price_ticks   = 10005u,
             .qty_lots      = 60u,
             .msg_kind      = HFT_MSG_MODIFY_QTY,
             .instrument_id = 1u,
-            .wire_seq      = 4u }] ||
-        ![pipeline stepSteady]) {
+            .wire_seq      = 4u }])) ||
+        !vresult_is_ok([pipeline stepSteady])) {
         return false;
     }
 
@@ -154,14 +138,14 @@ bool hft_oo_probe_run_reference_feed(
 
     // Tick 1030: Trade 20 lots on Bid #103 -> cold drain -> Tick 1060 expire #101 + cancel #103 + ack
     sys0_virtual_clock_advance(&vclk, 10ULL);
-    if (![pipeline hotStep:(struct hft_wire_frame){
+    if (!vresult_is_ok(([pipeline hotStep:(struct hft_wire_frame){
             .order_id      = 103ULL,
             .ttl_ticks     = 0ULL,
             .price_ticks   = 10002u,
             .qty_lots      = 20u,
             .msg_kind      = HFT_MSG_TRADE,
             .instrument_id = 1u,
-            .wire_seq      = 5u }]) {
+            .wire_seq      = 5u }]))) {
         return false;
     }
 
@@ -171,24 +155,24 @@ bool hft_oo_probe_run_reference_feed(
     }
 
     sys0_virtual_clock_advance(&vclk, 30ULL);
-    if (![pipeline hotStep:(struct hft_wire_frame){
+    if (!vresult_is_ok(([pipeline hotStep:(struct hft_wire_frame){
             .order_id      = 103ULL,
             .ttl_ticks     = 0ULL,
             .price_ticks   = 0u,
             .qty_lots      = 0u,
             .msg_kind      = HFT_MSG_CANCEL,
             .instrument_id = 1u,
-            .wire_seq      = 6u }]) {
+            .wire_seq      = 6u }]))) {
         return false;
     }
 
     *out_final_len = hft_oo_compat_v1_serialize_state(pipeline, out_final, final_cap);
-    *out_jnl_len   = [pipeline exportJournalVobj:out_jnl cap:jnl_cap];
-    if (*out_final_len == 0u || *out_jnl_len == 0u) {
+    if (*out_final_len == 0u ||
+        ![pipeline exportJournalVobj:out_jnl cap:jnl_cap written:out_jnl_len]) {
         return false;
     }
 
-    // Also verify both full and checkpointed V1 replay via HftOrderBook (`B1` + `B7`)
+    // Verify both full and checkpointed V1 replay via HftOrderBook (`B1` + `B7`)
     static uint8_t v1_mem_full[8192] veriObjC(aligned(64));
     struct veriobjc_stack v1_arena_full;
     veriobjc_stack_init(&v1_arena_full, v1_mem_full, sizeof(v1_mem_full));
@@ -247,25 +231,9 @@ bool hft_oo_probe_run_nine_orders_and_replay(
         return false;
     }
 
-    HftFeedPipeline         *pipeline   = veriobjc_alloc_sealed(HftFeedPipeline, &boot_arena);
-    HftOrderBook            *book       = veriobjc_alloc_sealed(HftOrderBook, &boot_arena);
-    HftLedger               *ledger     = veriobjc_alloc_sealed(HftLedger, &boot_arena);
-    HftAuditChannel         *audit      = veriobjc_alloc_sealed(HftAuditChannel, &boot_arena);
-    HftPollableRunloop      *runloop    = veriobjc_alloc_sealed(HftPollableRunloop, &boot_arena);
-    HftQuoteTimerPollable   *timer_poll = veriobjc_alloc_sealed(HftQuoteTimerPollable, &boot_arena);
-    HftMarketDataRxPollable *rx_poll    = veriobjc_alloc_sealed(HftMarketDataRxPollable, &boot_arena);
-    HftBatchAckPollable     *ack_poll   = veriobjc_alloc_sealed(HftBatchAckPollable, &boot_arena);
-    if (!pipeline || ![pipeline bootWithClock:&vclk
-                                     arenaCap:boot_cap
-                                  steadyArena:&boot_arena
-                                 initialTicks:4000ULL
-                                         book:book
-                                       ledger:ledger
-                                        audit:audit
-                                      runloop:runloop
-                                    timerPoll:timer_poll
-                                       rxPoll:rx_poll
-                                      ackPoll:ack_poll]) {
+    HftFeedPipeline *pipeline =
+        hft_oo_create_pipeline(&boot_arena, boot_cap, &vclk, 4000ULL);
+    if (!pipeline) {
         return false;
     }
 
@@ -274,18 +242,18 @@ bool hft_oo_probe_run_nine_orders_and_replay(
     for (uint32_t i = 0u; i < 5u; ++i) {
         uint16_t kind = ((i & 1u) == 0u) ? HFT_MSG_ADD_BID : HFT_MSG_ADD_ASK;
         uint32_t px   = ((i & 1u) == 0u) ? (10010u + i) : (10210u + i);
-        if (![pipeline enqueueWireFrame:(struct hft_wire_frame){
+        if (!vresult_is_ok(([pipeline enqueueWireFrame:(struct hft_wire_frame){
                 .order_id      = (uint64_t)(500u + i),
                 .ttl_ticks     = 1000ULL,
                 .price_ticks   = px,
                 .qty_lots      = 20u + i,
                 .msg_kind      = kind,
                 .instrument_id = 1u,
-                .wire_seq      = i + 1u }]) {
+                .wire_seq      = i + 1u }]))) {
             return false;
         }
     }
-    if (![pipeline stepSteady]) {
+    if (!vresult_is_ok([pipeline stepSteady])) {
         return false;
     }
 
@@ -304,23 +272,25 @@ bool hft_oo_probe_run_nine_orders_and_replay(
     for (uint32_t i = 5u; i < 9u; ++i) {
         uint16_t kind = (i == 8u || (i & 1u) == 0u) ? HFT_MSG_ADD_BID : HFT_MSG_ADD_ASK;
         uint32_t px   = (i == 8u) ? 10099u : (((i & 1u) == 0u) ? (10010u + i) : (10210u + i));
-        if (![pipeline enqueueWireFrame:(struct hft_wire_frame){
+        if (!vresult_is_ok(([pipeline enqueueWireFrame:(struct hft_wire_frame){
                 .order_id      = (uint64_t)(500u + i),
                 .ttl_ticks     = 1000ULL,
                 .price_ticks   = px,
                 .qty_lots      = 20u + i,
                 .msg_kind      = kind,
                 .instrument_id = 1u,
-                .wire_seq      = i + 1u }]) {
+                .wire_seq      = i + 1u }]))) {
             return false;
         }
     }
-    if (![pipeline stepSteady]) {
+    if (!vresult_is_ok([pipeline stepSteady])) {
         return false;
     }
 
     struct hft_book_snapshot_v1 live_snap;
-    [pipeline computeSnapshot:&live_snap];
+    if (![pipeline computeSnapshot:&live_snap]) {
+        return false;
+    }
     out_rep->live_active_orders  = live_snap.active_order_count;
     out_rep->live_best_bid_ticks = live_snap.best_bid_ticks;
 
@@ -329,10 +299,11 @@ bool hft_oo_probe_run_nine_orders_and_replay(
     out_rep->compat_v1_rejected_truncation = (compat_len == 0u);
 
     static uint8_t final_vobj[2048] veriObjC(aligned(8));
-    size_t final_len = [pipeline serializeStateVobj:final_vobj cap:sizeof(final_vobj)];
+    size_t final_len = 0u;
     static uint8_t jnl_vobj[8192] veriObjC(aligned(8));
-    size_t jnl_len = [pipeline exportJournalVobj:jnl_vobj cap:sizeof(jnl_vobj)];
-    if (final_len == 0u || jnl_len == 0u) {
+    size_t jnl_len = 0u;
+    if (![pipeline serializeStateVobj:final_vobj cap:sizeof(final_vobj) written:&final_len] ||
+        ![pipeline exportJournalVobj:jnl_vobj cap:sizeof(jnl_vobj) written:&jnl_len]) {
         return false;
     }
 
@@ -400,25 +371,9 @@ bool hft_oo_probe_run_full_book_and_journal_error_checks(
         return false;
     }
 
-    HftFeedPipeline         *pipeline   = veriobjc_alloc_sealed(HftFeedPipeline, &boot_arena);
-    HftOrderBook            *book       = veriobjc_alloc_sealed(HftOrderBook, &boot_arena);
-    HftLedger               *ledger     = veriobjc_alloc_sealed(HftLedger, &boot_arena);
-    HftAuditChannel         *audit      = veriobjc_alloc_sealed(HftAuditChannel, &boot_arena);
-    HftPollableRunloop      *runloop    = veriobjc_alloc_sealed(HftPollableRunloop, &boot_arena);
-    HftQuoteTimerPollable   *timer_poll = veriobjc_alloc_sealed(HftQuoteTimerPollable, &boot_arena);
-    HftMarketDataRxPollable *rx_poll    = veriobjc_alloc_sealed(HftMarketDataRxPollable, &boot_arena);
-    HftBatchAckPollable     *ack_poll   = veriobjc_alloc_sealed(HftBatchAckPollable, &boot_arena);
-    if (!pipeline || ![pipeline bootWithClock:&vclk
-                                     arenaCap:boot_cap
-                                  steadyArena:&boot_arena
-                                 initialTicks:8000ULL
-                                         book:book
-                                       ledger:ledger
-                                        audit:audit
-                                      runloop:runloop
-                                    timerPoll:timer_poll
-                                       rxPoll:rx_poll
-                                      ackPoll:ack_poll]) {
+    HftFeedPipeline *pipeline =
+        hft_oo_create_pipeline(&boot_arena, boot_cap, &vclk, 8000ULL);
+    if (!pipeline) {
         return false;
     }
 
@@ -430,53 +385,59 @@ bool hft_oo_probe_run_full_book_and_journal_error_checks(
             uint32_t idx = batch * 8u + j;
             uint16_t kind = ((idx & 1u) == 0u) ? HFT_MSG_ADD_BID : HFT_MSG_ADD_ASK;
             uint32_t px   = ((idx & 1u) == 0u) ? (9000u + idx) : (9500u + idx);
-            if (![pipeline enqueueWireFrame:(struct hft_wire_frame){
+            if (!vresult_is_ok(([pipeline enqueueWireFrame:(struct hft_wire_frame){
                     .order_id      = (uint64_t)(1000u + idx),
                     .ttl_ticks     = 0ULL,
                     .price_ticks   = px,
                     .qty_lots      = 10u,
                     .msg_kind      = kind,
                     .instrument_id = 1u,
-                    .wire_seq      = seq++ }]) {
+                    .wire_seq      = seq++ }]))) {
                 return false;
             }
         }
-        if (![pipeline stepSteady]) {
+        if (!vresult_is_ok([pipeline stepSteady])) {
             return false;
         }
     }
 
     // 1. Wire-enqueued 65th and 66th adds MUST be rejected cleanly so live & replay agree
     sys0_virtual_clock_advance(&vclk, 5ULL);
-    if (![pipeline enqueueWireFrame:(struct hft_wire_frame){
+    if (!vresult_is_ok(([pipeline enqueueWireFrame:(struct hft_wire_frame){
             .order_id      = 9999ULL,
             .ttl_ticks     = 0ULL,
             .price_ticks   = 9100u,
             .qty_lots      = 15u,
             .msg_kind      = HFT_MSG_ADD_BID,
             .instrument_id = 1u,
-            .wire_seq      = seq++ }] ||
-        ![pipeline enqueueWireFrame:(struct hft_wire_frame){
+            .wire_seq      = seq++ }])) ||
+        !vresult_is_ok(([pipeline enqueueWireFrame:(struct hft_wire_frame){
             .order_id      = 9998ULL,
             .ttl_ticks     = 0ULL,
             .price_ticks   = 9101u,
             .qty_lots      = 25u,
             .msg_kind      = HFT_MSG_ADD_BID,
             .instrument_id = 1u,
-            .wire_seq      = seq++ }] ||
-        ![pipeline stepSteady]) {
+            .wire_seq      = seq++ }])) ||
+        !vresult_is_ok([pipeline stepSteady])) {
         return false;
     }
 
     struct hft_book_snapshot_v1 live_snap;
-    [pipeline computeSnapshot:&live_snap];
+    if (![pipeline computeSnapshot:&live_snap]) {
+        return false;
+    }
     out_rep->live_active_orders = live_snap.active_order_count;
     out_rep->rejected_adds      = [pipeline rejectedAddCount];
 
     static uint8_t final_vobj[2048] veriObjC(aligned(8));
-    size_t final_len = [pipeline serializeStateVobj:final_vobj cap:sizeof(final_vobj)];
+    size_t final_len = 0u;
     static uint8_t jnl_vobj[16384] veriObjC(aligned(8));
-    size_t jnl_len = [pipeline exportJournalVobj:jnl_vobj cap:sizeof(jnl_vobj)];
+    size_t jnl_len = 0u;
+    if (![pipeline serializeStateVobj:final_vobj cap:sizeof(final_vobj) written:&final_len] ||
+        ![pipeline exportJournalVobj:jnl_vobj cap:sizeof(jnl_vobj) written:&jnl_len]) {
+        return false;
+    }
 
     static uint8_t replay_mem[8192] veriObjC(aligned(64));
     struct veriobjc_stack replay_arena;
@@ -499,6 +460,7 @@ bool hft_oo_probe_run_full_book_and_journal_error_checks(
     }
 
     // 2. Direct HftOrderBook -addOrder:side:at: on the already-verified full book returns err vresult
+    HftOrderBook *book = [pipeline orderBook];
     HftBookAddResult direct_res = [book addOrder:(struct hft_ev_add_payload){
                                                      .order_id    = 9997ULL,
                                                      .ttl_ticks   = 0ULL,
@@ -512,18 +474,19 @@ bool hft_oo_probe_run_full_book_and_journal_error_checks(
     bool saw_journal_full_failure = false;
     for (uint32_t step = 0u; step < 128u; ++step) {
         sys0_virtual_clock_advance(&vclk, 1ULL);
-        if (![pipeline enqueueWireFrame:(struct hft_wire_frame){
+        if (!vresult_is_ok(([pipeline enqueueWireFrame:(struct hft_wire_frame){
                 .order_id      = 1000ULL,
                 .ttl_ticks     = 0ULL,
                 .price_ticks   = 9000u,
                 .qty_lots      = 11u + step,
                 .msg_kind      = HFT_MSG_MODIFY_QTY,
                 .instrument_id = 1u,
-                .wire_seq      = seq++ }]) {
+                .wire_seq      = seq++ }]))) {
             return false;
         }
-        if (![pipeline stepSteady]) {
-            saw_journal_full_failure = true;
+        HftStepResult st = [pipeline stepSteady];
+        if (!vresult_is_ok(st)) {
+            saw_journal_full_failure = (st.err == HFT_POLL_ERR_JOURNAL_FULL);
             break;
         }
     }
@@ -547,25 +510,9 @@ bool hft_oo_probe_sweep_a2_64bit_order_ids(struct hft_oo_probe_a2_report *out_re
         return false;
     }
 
-    HftFeedPipeline         *pipeline   = veriobjc_alloc_sealed(HftFeedPipeline, &boot_arena);
-    HftOrderBook            *book       = veriobjc_alloc_sealed(HftOrderBook, &boot_arena);
-    HftLedger               *ledger     = veriobjc_alloc_sealed(HftLedger, &boot_arena);
-    HftAuditChannel         *audit      = veriobjc_alloc_sealed(HftAuditChannel, &boot_arena);
-    HftPollableRunloop      *runloop    = veriobjc_alloc_sealed(HftPollableRunloop, &boot_arena);
-    HftQuoteTimerPollable   *timer_poll = veriobjc_alloc_sealed(HftQuoteTimerPollable, &boot_arena);
-    HftMarketDataRxPollable *rx_poll    = veriobjc_alloc_sealed(HftMarketDataRxPollable, &boot_arena);
-    HftBatchAckPollable     *ack_poll   = veriobjc_alloc_sealed(HftBatchAckPollable, &boot_arena);
-    if (!pipeline || ![pipeline bootWithClock:&vclk
-                                     arenaCap:boot_cap
-                                  steadyArena:&boot_arena
-                                 initialTicks:10000ULL
-                                         book:book
-                                       ledger:ledger
-                                        audit:audit
-                                      runloop:runloop
-                                    timerPoll:timer_poll
-                                       rxPoll:rx_poll
-                                      ackPoll:ack_poll]) {
+    HftFeedPipeline *pipeline =
+        hft_oo_create_pipeline(&boot_arena, boot_cap, &vclk, 10000ULL);
+    if (!pipeline) {
         return false;
     }
 
@@ -573,13 +520,13 @@ bool hft_oo_probe_sweep_a2_64bit_order_ids(struct hft_oo_probe_a2_report *out_re
     const uint64_t id_a = 0x000000010000002AULL;
     const uint64_t id_b = 0x000000020000002AULL;
     sys0_virtual_clock_advance(&vclk, 10ULL);
-    if (![pipeline enqueueWireFrame:(struct hft_wire_frame){
+    if (!vresult_is_ok(([pipeline enqueueWireFrame:(struct hft_wire_frame){
             .order_id = id_a, .ttl_ticks = 500ULL, .price_ticks = 10010u,
-            .qty_lots = 30u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = 1u }] ||
-        ![pipeline enqueueWireFrame:(struct hft_wire_frame){
+            .qty_lots = 30u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = 1u }])) ||
+        !vresult_is_ok(([pipeline enqueueWireFrame:(struct hft_wire_frame){
             .order_id = id_b, .ttl_ticks = 500ULL, .price_ticks = 10020u,
-            .qty_lots = 50u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = 2u }] ||
-        ![pipeline stepSteady]) {
+            .qty_lots = 50u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = 2u }])) ||
+        !vresult_is_ok([pipeline stepSteady])) {
         return false;
     }
 
@@ -595,21 +542,27 @@ bool hft_oo_probe_sweep_a2_64bit_order_ids(struct hft_oo_probe_a2_report *out_re
 
     // Cancel ONLY id_b; id_a (px = 10010) must survive in both live and checkpoint replay
     sys0_virtual_clock_advance(&vclk, 10ULL);
-    if (![pipeline hotStep:(struct hft_wire_frame){
+    if (!vresult_is_ok(([pipeline hotStep:(struct hft_wire_frame){
             .order_id = id_b, .ttl_ticks = 0ULL, .price_ticks = 0u,
-            .qty_lots = 0u, .msg_kind = HFT_MSG_CANCEL, .instrument_id = 1u, .wire_seq = 3u }]) {
+            .qty_lots = 0u, .msg_kind = HFT_MSG_CANCEL, .instrument_id = 1u, .wire_seq = 3u }]))) {
         return false;
     }
 
     struct hft_book_snapshot_v1 snap;
-    [pipeline computeSnapshot:&snap];
+    if (![pipeline computeSnapshot:&snap]) {
+        return false;
+    }
     out_rep->live_active_orders  = snap.active_order_count;
     out_rep->live_best_bid_ticks = snap.best_bid_ticks;
 
     static uint8_t final_vobj[4096] veriObjC(aligned(8));
-    size_t final_len = [pipeline serializeStateVobj:final_vobj cap:sizeof(final_vobj)];
+    size_t final_len = 0u;
     static uint8_t jnl_vobj[16384] veriObjC(aligned(8));
-    size_t jnl_len = [pipeline exportJournalVobj:jnl_vobj cap:sizeof(jnl_vobj)];
+    size_t jnl_len = 0u;
+    if (![pipeline serializeStateVobj:final_vobj cap:sizeof(final_vobj) written:&final_len] ||
+        ![pipeline exportJournalVobj:jnl_vobj cap:sizeof(jnl_vobj) written:&jnl_len]) {
+        return false;
+    }
 
     static uint8_t mem_full[8192] veriObjC(aligned(64));
     struct veriobjc_stack arena_full;
@@ -664,17 +617,9 @@ bool hft_oo_probe_sweep_a3_journal_first_invariants(struct hft_oo_probe_a3_repor
         if (!sys0_arena_cap_bind_stack(boot_cap, &boot_arena)) {
             return false;
         }
-        HftFeedPipeline         *pipeline   = veriobjc_alloc_sealed(HftFeedPipeline, &boot_arena);
-        HftOrderBook            *book       = veriobjc_alloc_sealed(HftOrderBook, &boot_arena);
-        HftLedger               *ledger     = veriobjc_alloc_sealed(HftLedger, &boot_arena);
-        HftAuditChannel         *audit      = veriobjc_alloc_sealed(HftAuditChannel, &boot_arena);
-        HftPollableRunloop      *runloop    = veriobjc_alloc_sealed(HftPollableRunloop, &boot_arena);
-        HftQuoteTimerPollable   *timer_poll = veriobjc_alloc_sealed(HftQuoteTimerPollable, &boot_arena);
-        HftMarketDataRxPollable *rx_poll    = veriobjc_alloc_sealed(HftMarketDataRxPollable, &boot_arena);
-        HftBatchAckPollable     *ack_poll   = veriobjc_alloc_sealed(HftBatchAckPollable, &boot_arena);
-        if (!pipeline || ![pipeline bootWithClock:&vclk arenaCap:boot_cap steadyArena:&boot_arena
-                                     initialTicks:12000ULL book:book ledger:ledger audit:audit
-                                          runloop:runloop timerPoll:timer_poll rxPoll:rx_poll ackPoll:ack_poll]) {
+        HftFeedPipeline *pipeline =
+            hft_oo_create_pipeline(&boot_arena, boot_cap, &vclk, 12000ULL);
+        if (!pipeline) {
             return false;
         }
         uint32_t seq = 1u;
@@ -682,29 +627,32 @@ bool hft_oo_probe_sweep_a3_journal_first_invariants(struct hft_oo_probe_a3_repor
             sys0_virtual_clock_advance(&vclk, 5ULL);
             for (uint32_t j = 0u; j < 8u; ++j) {
                 uint32_t idx = batch * 8u + j;
-                if (![pipeline enqueueWireFrame:(struct hft_wire_frame){
+                if (!vresult_is_ok(([pipeline enqueueWireFrame:(struct hft_wire_frame){
                         .order_id = 2000ULL + idx, .ttl_ticks = 0ULL, .price_ticks = 9000u + idx,
-                        .qty_lots = 10u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = seq++ }]) {
+                        .qty_lots = 10u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = seq++ }]))) {
                     return false;
                 }
             }
-            if (![pipeline stepSteady]) {
+            if (!vresult_is_ok([pipeline stepSteady])) {
                 return false;
             }
         }
-        // 65th ADD on full book
         sys0_virtual_clock_advance(&vclk, 5ULL);
-        if (![pipeline hotStep:(struct hft_wire_frame){
+        if (!vresult_is_ok(([pipeline hotStep:(struct hft_wire_frame){
                 .order_id = 9999ULL, .ttl_ticks = 0ULL, .price_ticks = 9500u,
-                .qty_lots = 10u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = seq++ }]) {
+                .qty_lots = 10u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = seq++ }]))) {
             return false;
         }
         out_rep->live_rejected_adds = [pipeline rejectedAddCount];
 
         static uint8_t final_vobj[4096] veriObjC(aligned(8));
-        size_t final_len = [pipeline serializeStateVobj:final_vobj cap:sizeof(final_vobj)];
+        size_t final_len = 0u;
         static uint8_t jnl_vobj[32768] veriObjC(aligned(8));
-        size_t jnl_len = [pipeline exportJournalVobj:jnl_vobj cap:sizeof(jnl_vobj)];
+        size_t jnl_len = 0u;
+        if (![pipeline serializeStateVobj:final_vobj cap:sizeof(final_vobj) written:&final_len] ||
+            ![pipeline exportJournalVobj:jnl_vobj cap:sizeof(jnl_vobj) written:&jnl_len]) {
+            return false;
+        }
 
         static uint8_t mem_rb[8192] veriObjC(aligned(64));
         struct veriobjc_stack arena_rb;
@@ -724,9 +672,7 @@ bool hft_oo_probe_sweep_a3_journal_first_invariants(struct hft_oo_probe_a3_repor
         out_rep->replayed_rejected_adds = [rb rejectedAddCount];
     }
 
-    // Sub-test 2: Drive journal right up to 2 remaining slots, then enqueue a 2-ADD batch
-    // so the 2nd ADD would leave 0 room for trailing TOB_DMA_TX. Even after the failed step,
-    // replay from the journal MUST match the live book bit-exact!
+    // Sub-test 2: Failed journal append never leaves unjournaled book mutations.
     {
         static uint8_t arena_backing[65536] veriObjC(aligned(64));
         struct sys0_virtual_clock vclk;
@@ -736,51 +682,44 @@ bool hft_oo_probe_sweep_a3_journal_first_invariants(struct hft_oo_probe_a3_repor
         if (!sys0_arena_cap_bind_stack(boot_cap, &boot_arena)) {
             return false;
         }
-        HftFeedPipeline         *pipeline   = veriobjc_alloc_sealed(HftFeedPipeline, &boot_arena);
-        HftOrderBook            *book       = veriobjc_alloc_sealed(HftOrderBook, &boot_arena);
-        HftLedger               *ledger     = veriobjc_alloc_sealed(HftLedger, &boot_arena);
-        HftAuditChannel         *audit      = veriobjc_alloc_sealed(HftAuditChannel, &boot_arena);
-        HftPollableRunloop      *runloop    = veriobjc_alloc_sealed(HftPollableRunloop, &boot_arena);
-        HftQuoteTimerPollable   *timer_poll = veriobjc_alloc_sealed(HftQuoteTimerPollable, &boot_arena);
-        HftMarketDataRxPollable *rx_poll    = veriobjc_alloc_sealed(HftMarketDataRxPollable, &boot_arena);
-        HftBatchAckPollable     *ack_poll   = veriobjc_alloc_sealed(HftBatchAckPollable, &boot_arena);
-        if (!pipeline || ![pipeline bootWithClock:&vclk arenaCap:boot_cap steadyArena:&boot_arena
-                                     initialTicks:15000ULL book:book ledger:ledger audit:audit
-                                          runloop:runloop timerPoll:timer_poll rxPoll:rx_poll ackPoll:ack_poll]) {
+        HftFeedPipeline *pipeline =
+            hft_oo_create_pipeline(&boot_arena, boot_cap, &vclk, 15000ULL);
+        if (!pipeline) {
             return false;
         }
         uint32_t seq = 1u;
-        // Seed 1 resting order (2 journal records)
         sys0_virtual_clock_advance(&vclk, 1ULL);
-        if (![pipeline hotStep:(struct hft_wire_frame){
+        if (!vresult_is_ok(([pipeline hotStep:(struct hft_wire_frame){
                 .order_id = 3001ULL, .ttl_ticks = 0ULL, .price_ticks = 9000u,
-                .qty_lots = 10u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = seq++ }]) {
+                .qty_lots = 10u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = seq++ }]))) {
             return false;
         }
-        // Advance in 2-ADD batches (3 records each) or 1-MODIFY steps (2 records each) until
-        // a 2-ADD batch fails stepSteady due to journal saturation
         bool saw_fail = false;
         for (uint32_t k = 0u; k < 200u; ++k) {
             sys0_virtual_clock_advance(&vclk, 1ULL);
-            if (![pipeline enqueueWireFrame:(struct hft_wire_frame){
+            if (!vresult_is_ok(([pipeline enqueueWireFrame:(struct hft_wire_frame){
                     .order_id = 3001ULL, .ttl_ticks = 0ULL, .price_ticks = 9000u,
                     .qty_lots = 11u + (k & 31u), .msg_kind = HFT_MSG_MODIFY_QTY,
-                    .instrument_id = 1u, .wire_seq = seq++ }] ||
-                ![pipeline enqueueWireFrame:(struct hft_wire_frame){
+                    .instrument_id = 1u, .wire_seq = seq++ }])) ||
+                !vresult_is_ok(([pipeline enqueueWireFrame:(struct hft_wire_frame){
                     .order_id = 4000ULL + k, .ttl_ticks = 0ULL, .price_ticks = 9010u + (k & 31u),
                     .qty_lots = 5u, .msg_kind = HFT_MSG_ADD_ASK,
-                    .instrument_id = 1u, .wire_seq = seq++ }]) {
+                    .instrument_id = 1u, .wire_seq = seq++ }]))) {
                 return false;
             }
-            if (![pipeline stepSteady]) {
+            if (!vresult_is_ok([pipeline stepSteady])) {
                 saw_fail = true;
                 break;
             }
         }
         static uint8_t final_vobj[4096] veriObjC(aligned(8));
-        size_t final_len = [pipeline serializeStateVobj:final_vobj cap:sizeof(final_vobj)];
+        size_t final_len = 0u;
         static uint8_t jnl_vobj[32768] veriObjC(aligned(8));
-        size_t jnl_len = [pipeline exportJournalVobj:jnl_vobj cap:sizeof(jnl_vobj)];
+        size_t jnl_len = 0u;
+        if (![pipeline serializeStateVobj:final_vobj cap:sizeof(final_vobj) written:&final_len] ||
+            ![pipeline exportJournalVobj:jnl_vobj cap:sizeof(jnl_vobj) written:&jnl_len]) {
+            return false;
+        }
 
         static uint8_t mem_rb[8192] veriObjC(aligned(64));
         struct veriobjc_stack arena_rb;
@@ -817,37 +756,35 @@ bool hft_oo_probe_sweep_a4_timer_refusal_fails_add(struct hft_oo_probe_a4_report
     if (!sys0_arena_cap_bind_stack(boot_cap, &boot_arena)) {
         return false;
     }
-    HftFeedPipeline         *pipeline   = veriobjc_alloc_sealed(HftFeedPipeline, &boot_arena);
-    HftOrderBook            *book       = veriobjc_alloc_sealed(HftOrderBook, &boot_arena);
-    HftLedger               *ledger     = veriobjc_alloc_sealed(HftLedger, &boot_arena);
-    HftAuditChannel         *audit      = veriobjc_alloc_sealed(HftAuditChannel, &boot_arena);
-    HftPollableRunloop      *runloop    = veriobjc_alloc_sealed(HftPollableRunloop, &boot_arena);
-    HftQuoteTimerPollable   *timer_poll = veriobjc_alloc_sealed(HftQuoteTimerPollable, &boot_arena);
-    HftMarketDataRxPollable *rx_poll    = veriobjc_alloc_sealed(HftMarketDataRxPollable, &boot_arena);
-    HftBatchAckPollable     *ack_poll   = veriobjc_alloc_sealed(HftBatchAckPollable, &boot_arena);
-    if (!pipeline || ![pipeline bootWithClock:&vclk arenaCap:boot_cap steadyArena:&boot_arena
-                                 initialTicks:20000ULL book:book ledger:ledger audit:audit
-                                      runloop:runloop timerPoll:timer_poll rxPoll:rx_poll ackPoll:ack_poll]) {
+    HftFeedPipeline *pipeline =
+        hft_oo_create_pipeline(&boot_arena, boot_cap, &vclk, 20000ULL);
+    if (!pipeline) {
         return false;
     }
 
     // ttl_ticks = 100000ULL exceeds HftOoQuoteTimerWheel's 4096-tick horizon -> schedule refuses!
     sys0_virtual_clock_advance(&vclk, 5ULL);
-    if (![pipeline hotStep:(struct hft_wire_frame){
+    if (!vresult_is_ok(([pipeline hotStep:(struct hft_wire_frame){
             .order_id = 777ULL, .ttl_ticks = 100000ULL, .price_ticks = 10050u,
-            .qty_lots = 20u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = 1u }]) {
+            .qty_lots = 20u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = 1u }]))) {
         return false;
     }
 
     struct hft_book_snapshot_v1 snap;
-    [pipeline computeSnapshot:&snap];
+    if (![pipeline computeSnapshot:&snap]) {
+        return false;
+    }
     out_rep->live_active_orders = snap.active_order_count;
     out_rep->live_rejected_adds = [pipeline rejectedAddCount];
 
     static uint8_t final_vobj[4096] veriObjC(aligned(8));
-    size_t final_len = [pipeline serializeStateVobj:final_vobj cap:sizeof(final_vobj)];
+    size_t final_len = 0u;
     static uint8_t jnl_vobj[16384] veriObjC(aligned(8));
-    size_t jnl_len = [pipeline exportJournalVobj:jnl_vobj cap:sizeof(jnl_vobj)];
+    size_t jnl_len = 0u;
+    if (![pipeline serializeStateVobj:final_vobj cap:sizeof(final_vobj) written:&final_len] ||
+        ![pipeline exportJournalVobj:jnl_vobj cap:sizeof(jnl_vobj) written:&jnl_len]) {
+        return false;
+    }
 
     static uint8_t mem_rb[8192] veriObjC(aligned(64));
     struct veriobjc_stack arena_rb;
@@ -882,28 +819,20 @@ bool hft_oo_probe_sweep_a6_unknown_modify_and_cancel(struct hft_oo_probe_a6_repo
     if (!sys0_arena_cap_bind_stack(boot_cap, &boot_arena)) {
         return false;
     }
-    HftFeedPipeline         *pipeline   = veriobjc_alloc_sealed(HftFeedPipeline, &boot_arena);
-    HftOrderBook            *book       = veriobjc_alloc_sealed(HftOrderBook, &boot_arena);
-    HftLedger               *ledger     = veriobjc_alloc_sealed(HftLedger, &boot_arena);
-    HftAuditChannel         *audit      = veriobjc_alloc_sealed(HftAuditChannel, &boot_arena);
-    HftPollableRunloop      *runloop    = veriobjc_alloc_sealed(HftPollableRunloop, &boot_arena);
-    HftQuoteTimerPollable   *timer_poll = veriobjc_alloc_sealed(HftQuoteTimerPollable, &boot_arena);
-    HftMarketDataRxPollable *rx_poll    = veriobjc_alloc_sealed(HftMarketDataRxPollable, &boot_arena);
-    HftBatchAckPollable     *ack_poll   = veriobjc_alloc_sealed(HftBatchAckPollable, &boot_arena);
-    if (!pipeline || ![pipeline bootWithClock:&vclk arenaCap:boot_cap steadyArena:&boot_arena
-                                 initialTicks:25000ULL book:book ledger:ledger audit:audit
-                                      runloop:runloop timerPoll:timer_poll rxPoll:rx_poll ackPoll:ack_poll]) {
+    HftFeedPipeline *pipeline =
+        hft_oo_create_pipeline(&boot_arena, boot_cap, &vclk, 25000ULL);
+    if (!pipeline) {
         return false;
     }
 
     sys0_virtual_clock_advance(&vclk, 5ULL);
-    if (![pipeline enqueueWireFrame:(struct hft_wire_frame){
+    if (!vresult_is_ok(([pipeline enqueueWireFrame:(struct hft_wire_frame){
             .order_id = 77777ULL, .ttl_ticks = 0ULL, .price_ticks = 10010u,
-            .qty_lots = 25u, .msg_kind = HFT_MSG_MODIFY_QTY, .instrument_id = 1u, .wire_seq = 1u }] ||
-        ![pipeline enqueueWireFrame:(struct hft_wire_frame){
+            .qty_lots = 25u, .msg_kind = HFT_MSG_MODIFY_QTY, .instrument_id = 1u, .wire_seq = 1u }])) ||
+        !vresult_is_ok(([pipeline enqueueWireFrame:(struct hft_wire_frame){
             .order_id = 88888ULL, .ttl_ticks = 0ULL, .price_ticks = 0u,
-            .qty_lots = 0u, .msg_kind = HFT_MSG_CANCEL, .instrument_id = 1u, .wire_seq = 2u }] ||
-        ![pipeline stepSteady]) {
+            .qty_lots = 0u, .msg_kind = HFT_MSG_CANCEL, .instrument_id = 1u, .wire_seq = 2u }])) ||
+        !vresult_is_ok([pipeline stepSteady])) {
         return false;
     }
 
@@ -911,9 +840,13 @@ bool hft_oo_probe_sweep_a6_unknown_modify_and_cancel(struct hft_oo_probe_a6_repo
     out_rep->live_unknown_cancels  = [pipeline unknownCancelCount];
 
     static uint8_t final_vobj[4096] veriObjC(aligned(8));
-    size_t final_len = [pipeline serializeStateVobj:final_vobj cap:sizeof(final_vobj)];
+    size_t final_len = 0u;
     static uint8_t jnl_vobj[16384] veriObjC(aligned(8));
-    size_t jnl_len = [pipeline exportJournalVobj:jnl_vobj cap:sizeof(jnl_vobj)];
+    size_t jnl_len = 0u;
+    if (![pipeline serializeStateVobj:final_vobj cap:sizeof(final_vobj) written:&final_len] ||
+        ![pipeline exportJournalVobj:jnl_vobj cap:sizeof(jnl_vobj) written:&jnl_len]) {
+        return false;
+    }
 
     static uint8_t mem_rb[8192] veriObjC(aligned(64));
     struct veriobjc_stack arena_rb;
@@ -950,17 +883,9 @@ bool hft_oo_probe_sweep_a1_slot_reclamation_65_cycles(struct hft_oo_probe_a1_rep
     if (!sys0_arena_cap_bind_stack(boot_cap, &boot_arena)) {
         return false;
     }
-    HftFeedPipeline         *pipeline   = veriobjc_alloc_sealed(HftFeedPipeline, &boot_arena);
-    HftOrderBook            *book       = veriobjc_alloc_sealed(HftOrderBook, &boot_arena);
-    HftLedger               *ledger     = veriobjc_alloc_sealed(HftLedger, &boot_arena);
-    HftAuditChannel         *audit      = veriobjc_alloc_sealed(HftAuditChannel, &boot_arena);
-    HftPollableRunloop      *runloop    = veriobjc_alloc_sealed(HftPollableRunloop, &boot_arena);
-    HftQuoteTimerPollable   *timer_poll = veriobjc_alloc_sealed(HftQuoteTimerPollable, &boot_arena);
-    HftMarketDataRxPollable *rx_poll    = veriobjc_alloc_sealed(HftMarketDataRxPollable, &boot_arena);
-    HftBatchAckPollable     *ack_poll   = veriobjc_alloc_sealed(HftBatchAckPollable, &boot_arena);
-    if (!pipeline || ![pipeline bootWithClock:&vclk arenaCap:boot_cap steadyArena:&boot_arena
-                                 initialTicks:30000ULL book:book ledger:ledger audit:audit
-                                      runloop:runloop timerPoll:timer_poll rxPoll:rx_poll ackPoll:ack_poll]) {
+    HftFeedPipeline *pipeline =
+        hft_oo_create_pipeline(&boot_arena, boot_cap, &vclk, 30000ULL);
+    if (!pipeline) {
         return false;
     }
 
@@ -974,16 +899,16 @@ bool hft_oo_probe_sweep_a1_slot_reclamation_65_cycles(struct hft_oo_probe_a1_rep
         sys0_virtual_clock_advance(&vclk, 5ULL);
         for (uint32_t k = 0u; k < 4u; ++k) {
             uint64_t oid = 50001ULL + (uint64_t)(group * 4u + k);
-            if (![pipeline enqueueWireFrame:(struct hft_wire_frame){
+            if (!vresult_is_ok(([pipeline enqueueWireFrame:(struct hft_wire_frame){
                     .order_id = oid, .ttl_ticks = 200ULL, .price_ticks = 10100u + k,
-                    .qty_lots = 15u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = seq++ }] ||
-                ![pipeline enqueueWireFrame:(struct hft_wire_frame){
+                    .qty_lots = 15u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = seq++ }])) ||
+                !vresult_is_ok(([pipeline enqueueWireFrame:(struct hft_wire_frame){
                     .order_id = oid, .ttl_ticks = 0ULL, .price_ticks = 0u,
-                    .qty_lots = 0u, .msg_kind = HFT_MSG_CANCEL, .instrument_id = 1u, .wire_seq = seq++ }]) {
+                    .qty_lots = 0u, .msg_kind = HFT_MSG_CANCEL, .instrument_id = 1u, .wire_seq = seq++ }]))) {
                 return false;
             }
         }
-        if (![pipeline stepSteady]) {
+        if (!vresult_is_ok([pipeline stepSteady])) {
             return false;
         }
         if (group == 7u) {
@@ -998,21 +923,27 @@ bool hft_oo_probe_sweep_a1_slot_reclamation_65_cycles(struct hft_oo_probe_a1_rep
 
     // 65th add on distinct ID #50065 MUST reuse a reclaimed slot and rest at 10555
     sys0_virtual_clock_advance(&vclk, 5ULL);
-    if (![pipeline hotStep:(struct hft_wire_frame){
+    if (!vresult_is_ok(([pipeline hotStep:(struct hft_wire_frame){
             .order_id = 50065ULL, .ttl_ticks = 200ULL, .price_ticks = 10555u,
-            .qty_lots = 42u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = seq++ }]) {
+            .qty_lots = 42u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = seq++ }]))) {
         return false;
     }
 
     struct hft_book_snapshot_v1 snap;
-    [pipeline computeSnapshot:&snap];
+    if (![pipeline computeSnapshot:&snap]) {
+        return false;
+    }
     out_rep->live_active_orders  = snap.active_order_count;
     out_rep->live_best_bid_ticks = snap.best_bid_ticks;
 
     static uint8_t final_vobj[4096] veriObjC(aligned(8));
-    size_t final_len = [pipeline serializeStateVobj:final_vobj cap:sizeof(final_vobj)];
+    size_t final_len = 0u;
     static uint8_t jnl_vobj[32768] veriObjC(aligned(8));
-    size_t jnl_len = [pipeline exportJournalVobj:jnl_vobj cap:sizeof(jnl_vobj)];
+    size_t jnl_len = 0u;
+    if (![pipeline serializeStateVobj:final_vobj cap:sizeof(final_vobj) written:&final_len] ||
+        ![pipeline exportJournalVobj:jnl_vobj cap:sizeof(jnl_vobj) written:&jnl_len]) {
+        return false;
+    }
 
     static uint8_t mem_full[8192] veriObjC(aligned(64));
     struct veriobjc_stack arena_full;
@@ -1056,7 +987,7 @@ bool hft_oo_probe_sweep_b8_error_protocol(struct hft_oo_probe_b8_report *out_rep
     }
     __builtin_memset(out_rep, 0, sizeof(*out_rep));
 
-    // 1. Pollable failing with HFT_POLL_ERR_INVALID_STATE (1u) + clock regression
+    // 1. Pollable failing with HFT_POLL_ERR_INVALID_STATE (1u) + clock regression (3u)
     {
         static uint8_t arena_mem[1024] veriObjC(aligned(64));
         struct veriobjc_stack arena;
@@ -1074,57 +1005,68 @@ bool hft_oo_probe_sweep_b8_error_protocol(struct hft_oo_probe_b8_report *out_rep
             return false;
         }
         struct vrunloop_step_result tr;
-        out_rep->invalid_state_step_err =
-            (uint32_t)[rl stepAt:(vticks){ .raw = 105ULL } trace:&tr];
-        out_rep->clock_regression_step_err =
-            (uint32_t)[rl stepAt:(vticks){ .raw = 90ULL } trace:&tr];
+        HftStepResult r_inv = [rl stepAt:(vticks){ .raw = 105ULL } trace:&tr];
+        HftStepResult r_reg = [rl stepAt:(vticks){ .raw = 90ULL } trace:&tr];
+        out_rep->invalid_state_step_err    = !vresult_is_ok(r_inv) ? r_inv.err : 0u;
+        out_rep->clock_regression_step_err = !vresult_is_ok(r_reg) ? r_reg.err : 0u;
     }
 
-    // 2. Pollable failing with HFT_POLL_ERR_JOURNAL_FULL (2u)
+    // 2. Pipeline failing with HFT_POLL_ERR_JOURNAL_FULL (2u) + direct HftOrderBook B8 checks
     {
-        static uint8_t arena_mem[65536] veriObjC(aligned(64));
-        struct veriobjc_stack arena;
-        veriobjc_stack_init(&arena, arena_mem, sizeof(arena_mem));
-        HftOrderBook            *book    = veriobjc_alloc_sealed(HftOrderBook, &arena);
-        HftLedger               *ledger  = veriobjc_alloc_sealed(HftLedger, &arena);
-        HftAuditChannel         *audit   = veriobjc_alloc_sealed(HftAuditChannel, &arena);
-        HftMarketDataRxPollable *rx_poll = veriobjc_alloc_sealed(HftMarketDataRxPollable, &arena);
-        HftPollableRunloop      *rl      = veriobjc_alloc_sealed(HftPollableRunloop, &arena);
-        if (!book || !ledger || !audit || !rx_poll || !rl) {
+        static uint8_t arena_backing[65536] veriObjC(aligned(64));
+        struct sys0_virtual_clock vclk;
+        varena_cap boot_cap = sys0_boot_reserve_arena(
+            arena_backing, sizeof(arena_backing), SYS0_ARENA_FLAG_PINNED);
+        struct veriobjc_stack boot_arena;
+        if (!sys0_arena_cap_bind_stack(boot_cap, &boot_arena)) {
             return false;
         }
-        if (![book initWithArena:&arena startTick:(vticks){ .raw = 1000ULL }] ||
-            ![audit initChannel]) {
-            return false;
-        }
-        [ledger initAtTick:(vticks){ .raw = 1000ULL }];
-        [rx_poll initWithBook:book ledger:ledger audit:audit];
-        [rl initAtTick:(vticks){ .raw = 1000ULL }];
-        if (![rl registerPollable:rx_poll budget:8u]) {
+        HftFeedPipeline *pipeline =
+            hft_oo_create_pipeline(&boot_arena, boot_cap, &vclk, 1000ULL);
+        if (!pipeline) {
             return false;
         }
 
-        struct vrunloop_step_result tr;
+        HftOrderBook *book = [pipeline orderBook];
+        HftBookOpResult unk_tr = [book tradeOrder:(struct hft_ev_mod_payload){
+            .order_id = 404ULL, .price_ticks = 10000u, .qty_lots = 10u }];
+        out_rep->unknown_trade_err = !vresult_is_ok(unk_tr) ? unk_tr.err : 0u;
+
+        out_rep->null_snapshot_returned_false =
+            ![book computeSnapshot:(struct hft_book_snapshot_v1 *)NULL
+                          lastTick:1000ULL
+                      ackedBatches:0u];
+        struct hft_book_snapshot_v1 valid_snap;
+        out_rep->valid_snapshot_returned_true =
+            [book computeSnapshot:&valid_snap lastTick:1000ULL ackedBatches:0u];
+
         for (uint32_t k = 0u; k < 260u; ++k) {
-            if (![rx_poll enqueueWireFrame:(struct hft_wire_frame){
-                    .order_id = 1ULL, .ttl_ticks = 0ULL, .price_ticks = 10000u,
-                    .qty_lots = 10u + (k & 31u),
-                    .msg_kind = (k == 0u) ? HFT_MSG_ADD_BID : HFT_MSG_MODIFY_QTY,
-                    .instrument_id = 1u, .wire_seq = k + 1u }]) {
-                return false;
-            }
-            uint32_t rc = (uint32_t)[rl stepAt:(vticks){ .raw = 1001ULL + k } trace:&tr];
-            if (rc != 0u) {
-                out_rep->journal_full_step_err = rc;
+            sys0_virtual_clock_advance(&vclk, 1ULL);
+            HftStepResult st = [pipeline hotStep:(struct hft_wire_frame){
+                .order_id = 1ULL, .ttl_ticks = 0ULL, .price_ticks = 10000u,
+                .qty_lots = 15u + (k & 31u),
+                .msg_kind = (k == 0u) ? HFT_MSG_ADD_BID : HFT_MSG_MODIFY_QTY,
+                .instrument_id = 1u, .wire_seq = k + 1u }];
+            if (!vresult_is_ok(st)) {
+                out_rep->journal_full_step_err = st.err;
                 break;
             }
+        }
+
+        HftBookOpResult ok_tr = [book tradeOrder:(struct hft_ev_mod_payload){
+            .order_id = 1ULL, .price_ticks = 10000u, .qty_lots = 7u }];
+        if (vresult_is_ok(ok_tr)) {
+            out_rep->matched_trade_lots = vresult_unwrap_checked(ok_tr);
         }
     }
 
     out_rep->errors_are_distinct =
         (out_rep->invalid_state_step_err == HFT_POLL_ERR_INVALID_STATE) &&
         (out_rep->journal_full_step_err == HFT_POLL_ERR_JOURNAL_FULL) &&
-        (out_rep->invalid_state_step_err != out_rep->journal_full_step_err) &&
-        (out_rep->clock_regression_step_err != out_rep->journal_full_step_err);
+        (out_rep->clock_regression_step_err == HFT_STEP_ERR_CLOCK_REGRESSION) &&
+        (out_rep->unknown_trade_err == HFT_BOOK_ERR_NOT_FOUND) &&
+        (out_rep->matched_trade_lots == 7u) &&
+        out_rep->null_snapshot_returned_false &&
+        out_rep->valid_snapshot_returned_true;
     return true;
 }
