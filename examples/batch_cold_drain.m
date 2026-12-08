@@ -9,6 +9,9 @@
 #include "veriobjc_runtime.h"
 #include <rt/dispatch.h>
 #include <vstd/batch.h>
+#include <vstd/result.h>
+
+#define LOG_BATCH_CAP 4u
 
 struct veriObjC(flat) log_req_t {
     uint32_t seq;
@@ -20,14 +23,17 @@ struct veriObjC(flat) log_ack_t {
     uint32_t persisted_notional;
 };
 
-vbatch_exchange_def(LogBatchEx4, struct log_req_t, struct log_ack_t, 4);
+vbatch_exchange_def(LogBatchEx4, struct log_req_t, struct log_ack_t, LOG_BATCH_CAP);
+vresult_def(LogPostResult, uint32_t, vbatch_status_t);
 
 static bool persist_log_entry(const void *req_raw, void *ack_raw, void *ctx) {
     uint64_t *total_notional = (uint64_t *)ctx;
     const struct log_req_t *req = (const struct log_req_t *)req_raw;
     struct log_ack_t *ack = (struct log_ack_t *)ack_raw;
-    ack->seq = req->seq;
-    ack->persisted_notional = req->notional;
+    *ack = (struct log_ack_t){
+        .seq                = req->seq,
+        .persisted_notional = req->notional
+    };
     if (total_notional) {
         *total_notional += (uint64_t)req->notional;
     }
@@ -41,37 +47,43 @@ veriObjC(sealed, final)
     LogBatchEx4 exchange;
     uint64_t    cold_total_notional;
 }
-- (vbatch_status_t)initExchange veriObjC(cold);
-- (vbatch_status_t)postSteadySeq:(uint32_t)seq notional:(uint32_t)notional veriObjC(nolatency);
-- (vbatch_status_t)collectSteadyAcks:(struct log_ack_t *)out_acks
-                            outCount:(uint32_t *)out_n veriObjC(nolatency);
-- (vbatch_status_t)drainColdMaxItems:(uint32_t)max_items
-                        outProcessed:(uint32_t *)out_processed veriObjC(cold, effect_io, effect_blocking);
+- (bool)initExchange veriObjC(cold);
+- (LogPostResult)postSteadySeq:(uint32_t)seq notional:(uint32_t)notional veriObjC(nolatency);
+- (bool)collectSteadyAcks:(struct log_ack_t *)out_acks
+                  maxAcks:(uint32_t)max_acks
+                 outCount:(uint32_t *)out_n veriObjC(nolatency);
+- (bool)drainColdMaxItems:(uint32_t)max_items
+             outProcessed:(uint32_t *)out_processed veriObjC(cold, effect_io, effect_blocking);
 - (uint64_t)coldPersistedNotional veriObjC(cold);
 @end
 
 @implementation AuditLogBatchCoordinator
 
-- (vbatch_status_t)initExchange veriObjC(cold) {
+- (bool)initExchange veriObjC(cold) {
     self->cold_total_notional = 0ULL;
-    return vbatch_exchange_init(&self->exchange);
+    return vbatch_exchange_init(&self->exchange) == VBATCH_OK;
 }
 
-- (vbatch_status_t)postSteadySeq:(uint32_t)seq notional:(uint32_t)notional veriObjC(nolatency) {
-    struct log_req_t req = { seq, notional };
-    return vbatch_submit_steady(&self->exchange, req);
+- (LogPostResult)postSteadySeq:(uint32_t)seq notional:(uint32_t)notional veriObjC(nolatency) {
+    struct log_req_t req = { .seq = seq, .notional = notional };
+    vbatch_status_t rc = vbatch_submit_steady(&self->exchange, req);
+    if (rc != VBATCH_OK) {
+        return vresult_err(LogPostResult, rc);
+    }
+    return vresult_ok(LogPostResult, seq);
 }
 
-- (vbatch_status_t)collectSteadyAcks:(struct log_ack_t *)out_acks
-                            outCount:(uint32_t *)out_n veriObjC(nolatency) {
-    return vbatch_poll_completions_steady(&self->exchange, out_acks, 4u, out_n);
+- (bool)collectSteadyAcks:(struct log_ack_t *)out_acks
+                  maxAcks:(uint32_t)max_acks
+                 outCount:(uint32_t *)out_n veriObjC(nolatency) {
+    return vbatch_poll_completions_steady(&self->exchange, out_acks, max_acks, out_n) == VBATCH_OK;
 }
 
-- (vbatch_status_t)drainColdMaxItems:(uint32_t)max_items
-                        outProcessed:(uint32_t *)out_processed veriObjC(cold, effect_io, effect_blocking) {
+- (bool)drainColdMaxItems:(uint32_t)max_items
+             outProcessed:(uint32_t *)out_processed veriObjC(cold, effect_io, effect_blocking) {
     return vbatch_cold_drain_batch(
-        &self->exchange, max_items, persist_log_entry,
-        &self->cold_total_notional, NULL, NULL, out_processed);
+               &self->exchange, max_items, persist_log_entry,
+               &self->cold_total_notional, NULL, NULL, out_processed) == VBATCH_OK;
 }
 
 - (uint64_t)coldPersistedNotional veriObjC(cold) {
@@ -87,22 +99,22 @@ vbatch_status_t run_batch_cold_drain_demo(void) {
     veriobjc_stack_init(&arena, arena_mem, sizeof(arena_mem));
 
     AuditLogBatchCoordinator *coord = veriobjc_alloc_sealed(AuditLogBatchCoordinator, &arena);
-    if (!coord || [coord initExchange] != VBATCH_OK) {
+    if (!coord || ![coord initExchange]) {
         return VBATCH_ERR_INVALID_ARG;
     }
-    if ([coord postSteadySeq:1u notional:500u] != VBATCH_OK ||
-        [coord postSteadySeq:2u notional:700u] != VBATCH_OK) {
+    if (!vresult_is_ok([coord postSteadySeq:1u notional:500u]) ||
+        !vresult_is_ok([coord postSteadySeq:2u notional:700u])) {
         return VBATCH_ERR_QUEUE_FULL;
     }
     uint32_t processed = 0u;
-    vbatch_status_t rc = [coord drainColdMaxItems:4u outProcessed:&processed];
-    if (rc != VBATCH_OK || processed != 2u || [coord coldPersistedNotional] != 1200ULL) {
+    if (![coord drainColdMaxItems:LOG_BATCH_CAP outProcessed:&processed] ||
+        processed != 2u || [coord coldPersistedNotional] != 1200ULL) {
         return VBATCH_ERR_HANDLER_FAILED;
     }
-    struct log_ack_t acks[4];
+    struct log_ack_t acks[LOG_BATCH_CAP];
     uint32_t drained = 0u;
-    rc = [coord collectSteadyAcks:acks outCount:&drained];
-    if (rc != VBATCH_OK || drained != 2u ||
+    if (![coord collectSteadyAcks:acks maxAcks:LOG_BATCH_CAP outCount:&drained] ||
+        drained != 2u ||
         (acks[0].persisted_notional + acks[1].persisted_notional) != 1200u) {
         return VBATCH_ERR_INVALID_ARG;
     }

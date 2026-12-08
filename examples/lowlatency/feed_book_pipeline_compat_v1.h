@@ -1,18 +1,18 @@
 #pragma once
 // ---------------------------------------------------------------------------
-// feed_book_pipeline_compat_v1.h — Legacy 8-Slot V1 Golden Scaffolding (`B7`)
+// feed_book_pipeline_compat_v1.h — Legacy 8-Slot V1 Golden Scaffolding
 //
 // Purpose:
 //   Bridges `HftFeedPipeline` / `HftOrderBook` (`feed_book_pipeline_oo.h`) to
 //   the committed 8-slot `0x4842` ("HB") `VOBJ v1` golden files in
 //   `fixtures/journal_v1/accept/hft_pipeline_v1{,_ckpt,_state}.bin`.
-//   Replay here ALSO drives a real `HftOrderBook` instance (`B1`), so there is
-//   zero duplicate order-book state machine anywhere in the codebase.
+//   Replay delegates record application to `-[HftOrderBook applyJournalRecord:...]`
+//   so zero order-book or journal-decoding logic is duplicated here.
 //
 // Deletion Condition:
 //   Delete this header in Task `7f.8` / `7f.9` when `fixtures/journal_v1/`
 //   goldens are regenerated once over the thicker byte-parsing reference app
-//   using the unified 64-order `HFT_OO_BOOK_SNAPSHOT_TAG` (`0x484F`) format.
+//   using `HFT_OO_BOOK_SNAPSHOT_TAG` (`0x484F`).
 // ---------------------------------------------------------------------------
 
 #include "feed_book_pipeline_oo.h"
@@ -48,7 +48,6 @@ static inline bool hft_oo_compat_v1_build_state(
         return false;
     }
     uint32_t total = [book slotCountUsed];
-    // Fail closed instead of truncating when live slots exceed 8.
     if (total > HFT_SNAPSHOT_MAX_ORDERS) {
         return false;
     }
@@ -59,14 +58,33 @@ static inline bool hft_oo_compat_v1_build_state(
     for (uint32_t i = 0u; i < total; ++i) {
         struct hft_book_order ord;
         if ([book readOrderSlotAt:i outOrder:&ord]) {
-            out_state->slots[i].order_id_lo = (uint32_t)ord.order_id;
-            out_state->slots[i].price_ticks = ord.price_ticks;
-            out_state->slots[i].qty_lots    = ord.qty_lots;
-            out_state->slots[i].side        = ord.side;
-            out_state->slots[i].active      = ord.active;
+            out_state->slots[i] = (struct hft_compact_order_v1){
+                .order_id_lo = (uint32_t)ord.order_id,
+                .price_ticks = ord.price_ticks,
+                .qty_lots    = ord.qty_lots,
+                .side        = ord.side,
+                .active      = ord.active
+            };
         }
     }
     return true;
+}
+
+veriObjC(nolatency)
+static inline bool hft_oo_compat_v1_capture_pipeline_state_(
+    HftFeedPipeline *pipeline,
+    struct hft_persisted_state_v1 *out_state
+) {
+    if (!pipeline || !out_state) {
+        return false;
+    }
+    HftOrderBook *book   = [pipeline orderBook];
+    HftLedger    *ledger = [pipeline eventLedger];
+    if (!book || !ledger) {
+        return false;
+    }
+    return hft_oo_compat_v1_build_state(
+        book, [ledger lastEventTick], [ledger ackedBatches], out_state);
 }
 
 veriObjC(nolatency)
@@ -75,21 +93,13 @@ static inline size_t hft_oo_compat_v1_serialize_state(
     void *out_buf,
     size_t out_cap
 ) {
-    if (!pipeline || !out_buf) {
-        return 0u;
-    }
-    HftOrderBook *book   = [pipeline orderBook];
-    HftLedger    *ledger = [pipeline eventLedger];
-    if (!book || !ledger) {
-        return 0u;
-    }
     struct hft_persisted_state_v1 st;
-    if (!hft_oo_compat_v1_build_state(
-            book, [ledger lastEventTick], [ledger ackedBatches], &st)) {
+    if (!out_buf || !hft_oo_compat_v1_capture_pipeline_state_(pipeline, &st)) {
         return 0u;
     }
     return veriobjc_to_bytes(
-        &st, (uint32_t)sizeof(st), 1u, HFT_BOOK_SNAPSHOT_V1_TAG, out_buf, out_cap);
+        &st, (uint32_t)sizeof(st), HFT_OO_SCHEMA_VERSION,
+        HFT_BOOK_SNAPSHOT_V1_TAG, out_buf, out_cap);
 }
 
 veriObjC(nolatency)
@@ -100,27 +110,18 @@ static inline bool hft_oo_compat_v1_mark_checkpoint(
     size_t *out_written,
     uint64_t *out_checkpoint_seq
 ) {
-    if (!pipeline || !out_state_vobj) {
-        return false;
-    }
-    HftOrderBook *book   = [pipeline orderBook];
-    HftLedger    *ledger = [pipeline eventLedger];
-    if (!book || !ledger) {
-        return false;
-    }
     struct hft_persisted_state_v1 st;
-    if (!hft_oo_compat_v1_build_state(
-            book, [ledger lastEventTick], [ledger ackedBatches], &st)) {
+    if (!out_state_vobj || !hft_oo_compat_v1_capture_pipeline_state_(pipeline, &st)) {
         return false;
     }
-    return [ledger markCheckpointPayload:&st
-                            payloadBytes:(uint32_t)sizeof(st)
-                                 typeTag:HFT_BOOK_SNAPSHOT_V1_TAG
-                                      at:[pipeline currentClockTicks]
-                                  outBuf:out_state_vobj
-                                     cap:out_cap
-                                 written:out_written
-                                     seq:out_checkpoint_seq];
+    return [[pipeline eventLedger] markCheckpointPayload:&st
+                                            payloadBytes:(uint32_t)sizeof(st)
+                                                 typeTag:HFT_BOOK_SNAPSHOT_V1_TAG
+                                                      at:[pipeline currentClockTicks]
+                                                  outBuf:out_state_vobj
+                                                     cap:out_cap
+                                                 written:out_written
+                                                     seq:out_checkpoint_seq];
 }
 
 struct hft_oo_compat_v1_replay_ctx {
@@ -150,12 +151,46 @@ static inline bool hft_oo_compat_v1_replay_init(
     __builtin_memset(working_state, 0, sizeof(*working_state));
     working_state->summary.last_tick = initial_ticks;
 
-    rctx->book                       = book;
-    rctx->replay_arena               = replay_arena;
-    rctx->working_state              = working_state;
-    rctx->last_tick                  = initial_ticks;
-    rctx->acked_batches              = 0u;
-    rctx->hydrate_from_working_state = from_checkpoint;
+    *rctx = (struct hft_oo_compat_v1_replay_ctx){
+        .book                       = book,
+        .replay_arena               = replay_arena,
+        .working_state              = working_state,
+        .last_tick                  = initial_ticks,
+        .acked_batches              = 0u,
+        .hydrate_from_working_state = from_checkpoint
+    };
+    return true;
+}
+
+veriObjC(cold)
+static inline bool hft_oo_compat_v1_hydrate_book_(struct hft_oo_compat_v1_replay_ctx *rctx) {
+    rctx->last_tick     = rctx->working_state->summary.last_tick;
+    rctx->acked_batches = rctx->working_state->summary.acked_batches;
+    if (![rctx->book initWithArena:rctx->replay_arena
+                         startTick:(vticks){ .raw = rctx->last_tick }]) {
+        return false;
+    }
+    for (uint32_t i = 0u; i < HFT_SNAPSHOT_MAX_ORDERS; ++i) {
+        const struct hft_compact_order_v1 *src = &rctx->working_state->slots[i];
+        if (src->order_id_lo == 0u) {
+            break;
+        }
+        struct hft_book_order ord = {
+            .order_id    = (uint64_t)src->order_id_lo,
+            .price_ticks = src->price_ticks,
+            .qty_lots    = src->qty_lots,
+            .side        = src->side,
+            .active      = src->active,
+            .timer_slot  = HFT_TIMER_NONE,
+            ._pad        = 0ULL
+        };
+        if (![rctx->book restoreRawOrderSlot:ord
+                              tradedNotional:rctx->working_state->summary.traded_notional
+                                expiredCount:rctx->working_state->summary.expired_count]) {
+            return false;
+        }
+    }
+    rctx->hydrate_from_working_state = false;
     return true;
 }
 
@@ -168,84 +203,20 @@ static inline bool hft_oo_compat_v1_replay_apply_journal_record(
     if (!rctx || !rctx->book || !rctx->replay_arena || !rctx->working_state || !rec) {
         return false;
     }
-    if (rctx->hydrate_from_working_state) {
-        rctx->last_tick     = rctx->working_state->summary.last_tick;
-        rctx->acked_batches = rctx->working_state->summary.acked_batches;
-        if (![rctx->book initWithArena:rctx->replay_arena
-                             startTick:(vticks){ .raw = rctx->last_tick }]) {
-            return false;
-        }
-        for (uint32_t i = 0u; i < HFT_SNAPSHOT_MAX_ORDERS; ++i) {
-            if (rctx->working_state->slots[i].order_id_lo == 0u) {
-                break;
-            }
-            struct hft_book_order ord = {
-                .order_id    = (uint64_t)rctx->working_state->slots[i].order_id_lo,
-                .price_ticks = rctx->working_state->slots[i].price_ticks,
-                .qty_lots    = rctx->working_state->slots[i].qty_lots,
-                .side        = rctx->working_state->slots[i].side,
-                .active      = rctx->working_state->slots[i].active,
-                .timer_slot  = HFT_TIMER_NONE,
-                ._pad        = 0ULL
-            };
-            if (![rctx->book restoreRawOrderSlot:ord
-                                  tradedNotional:rctx->working_state->summary.traded_notional
-                                    expiredCount:rctx->working_state->summary.expired_count]) {
-                return false;
-            }
-        }
-        rctx->hydrate_from_working_state = false;
+    if (rctx->hydrate_from_working_state && !hft_oo_compat_v1_hydrate_book_(rctx)) {
+        return false;
     }
-
     if (rec->source_kind == VJOURNAL_SRC_CHECKPOINT) {
         return true;
     }
     if (rec->source_id == HFT_JSRC_TOB_DMA_TX) {
         return rec->payload_len == sizeof(struct hft_tob_tick);
     }
-    if (rec->source_id == HFT_JSRC_TIMER_EXPIRE) {
-        if (rec->payload_len != sizeof(struct hft_timer_expire_jrec)) {
-            return false;
-        }
-        struct hft_timer_expire_jrec jrec;
-        __builtin_memcpy(&jrec, rec->payload, sizeof(jrec));
-        if (vresult_is_ok([rctx->book expireOrderId:jrec.order_id])) {
-            rctx->last_tick = rec->tick_raw;
-        }
-        return hft_oo_compat_v1_build_state(
-            rctx->book, rctx->last_tick, rctx->acked_batches, rctx->working_state);
-    }
-    if (rec->source_id == HFT_JSRC_BATCH_ACK) {
-        if (rec->payload_len != sizeof(struct hft_batch_ack_jrec)) {
-            return false;
-        }
-        struct hft_batch_ack_jrec jrec;
-        __builtin_memcpy(&jrec, rec->payload, sizeof(jrec));
-        rctx->acked_batches =
-            (uint16_t)(rctx->acked_batches + (uint16_t)jrec.ack_count);
-        rctx->last_tick = rec->tick_raw;
-        return hft_oo_compat_v1_build_state(
-            rctx->book, rctx->last_tick, rctx->acked_batches, rctx->working_state);
-    }
-    if (rec->source_id == HFT_JSRC_WIRE_RX) {
-        if (rec->payload_len != sizeof(struct hft_wire_frame)) {
-            return false;
-        }
-        struct hft_wire_frame wf;
-        __builtin_memcpy(&wf, rec->payload, sizeof(wf));
-        HftDecodeResult dec = hft_oo_decode_wire_frame(&wf);
-        if (vresult_is_ok(dec)) {
-            HftDecodedEvent ev = vresult_unwrap_checked(dec);
-            HftBookApplyResult app =
-                [rctx->book applyDecodedEvent:ev at:(vticks){ .raw = rec->tick_raw }];
-            rctx->last_tick = rec->tick_raw;
-            if (vresult_is_ok(app)) {
-                (void)vresult_unwrap_checked(app);
-            }
-            return hft_oo_compat_v1_build_state(
-                rctx->book, rctx->last_tick, rctx->acked_batches, rctx->working_state);
-        }
+    if (![rctx->book applyJournalRecord:rec
+                             ioLastTick:&rctx->last_tick
+                         ioAckedBatches:&rctx->acked_batches]) {
         return false;
     }
-    return false;
+    return hft_oo_compat_v1_build_state(
+        rctx->book, rctx->last_tick, rctx->acked_batches, rctx->working_state);
 }
