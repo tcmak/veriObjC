@@ -89,7 +89,7 @@ All `10` shipped driver flags (`--smt-verify`, `--smt-report`, `--smt-timeout-ms
 ## 4. Promotion Gates (How Items Move Up Tiers)
 
 1. **`Provisional` $\rightarrow$ `Experimental`:** Requires Red $\rightarrow$ Green unit + plugin + dual-direction ban-corpus tests, 100% `llvm-cov` region/function/branch coverage, `check_vstd_cohesion.sh` compliance, and registration in both `checks.json` and `stability.json`.
-2. **`Experimental` $\rightarrow$ `Stable`:** Requires dogfooding on a composed end-to-end workload (e.g., Block `7b` HFT feed-handler pipeline artifacts in `7b.3`) with zero open soundness defects. **Block `7c` entry gate (`plan.md` §7c):** no language-property hardening candidate (`7c.1`–`7c.4`) may enter planning unless its justification memo row (`7b.4`) is `promote` **and** its underlying substrate holds a `>= Stable` grade here.
+2. **`Experimental` $\rightarrow$ `Stable`:** Requires dogfooding on a composed end-to-end workload (e.g., Block `7b` HFT feed-handler pipeline artifacts in `7b.3`), **including at least one object-style (`@sealed` / `@final`) workload** (such as [`examples/lowlatency/pipeline_oo.m`](../examples/lowlatency/pipeline_oo.m), added per Task `7f.4` Step 4 so the object model is exercised alongside C/macro substrates), with zero open soundness defects. **Block `7c` entry gate (`plan.md` §7c):** no language-property hardening candidate (`7c.1`–`7c.4`) may enter planning unless its justification memo row (`7b.4`) is `promote` **and** its underlying substrate holds a `>= Stable` grade here.
 3. **`Stable` $\rightarrow$ `Frozen`:** Reserved for persisted/cross-process binary boundaries (`libveriobjc_rt.a` symbol surface, `VOBJ` / `Journal` wire envelopes) backed by positive + negative byte-level golden corpora.
 
 ---

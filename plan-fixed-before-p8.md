@@ -152,10 +152,10 @@ Done when: one spelling appears in code and docs, and a gate keeps it that way. 
 The examples read as C with macros. This step rewrites one slice of the flagship with classes to find out whether the object model earns its place. The tasks live in **veriObjC — object-style examples plan** (separate document).
 
 - [x] Step 0 there: check that effect checks follow sealed dispatch (`VOBJC-DYN-019` override restatement + `VOBJC-MEM-031` closed-world `@sealed` message-send effect verification, `LG-010`). Do this even if the rest waits; step 7f.5 needs the answer.
-- [x] Step 1 there: Pollable as a sealed hierarchy (`HftPollable` + 3 `veriObjC(sealed, final)` subclasses in `examples/lowlatency/feed_book_pipeline_oo.h` & `pipeline_oo.m`; bit-exact replay of `fixtures/journal_v1/accept/hft_pipeline_v1{,_ckpt,_state}.bin`).
+- [x] Step 1 there: Pollable as a sealed hierarchy (`HftPollable` + 3 `veriObjC(sealed, final)` subclasses + `@final` `HftPollableRunloop` & `HftFeedPipeline` in `examples/lowlatency/feed_book_pipeline_oo.h` & `pipeline_oo.m`; bit-exact replay of `fixtures/journal_v1/accept/hft_pipeline_v1{,_ckpt,_state}.bin`).
 - [x] Step 2 there: OrderBook as a `@final` class (`HftOrderBook`) that owns its capacity rule (`@private` `vblocklist`, `vresult` on `add`, pre-journal capacity check, checked `vjournal_*` returns, shared `HFT_OO_MAX_ORDERS = 64` + fail-closed V1 compat snapshot, 9-order + 65th-order full-book + journal-saturation tests).
-- [ ] Step 3 there: compare the object version against the callback version.
-- [ ] Step 4 there: decide and record the outcome.
+- [x] Step 3 there: compare the object version against the callback version (`--effects-report`, `llvm-objdump -d`, `nm`, bare-metal freestanding link in `check_bare_metal_freestanding.sh`, line/context-pointer/`void *` counts, cold-read critique, and `LG-011`/`LG-012` friction entries in [`docs/phase-7f4-object-vs-callback-comparison.md`](./docs/phase-7f4-object-vs-callback-comparison.md), linked from [`docs/phase-7b-gate-evidence.md`](./docs/phase-7b-gate-evidence.md) §5).
+- [x] Step 4 there: decide and record the outcome (struct-vs-class house idiom in `examples/README.md`, `7f.5`/`7c.1` still required for remaining C function-pointer callbacks `LG-002`/`LG-003`, ranked conversion list + `examples/batch_cold_drain.m` converted to `@final` `AuditLogBatchCoordinator`, and `"one object-style workload"` added to `Stable` entry criteria in `docs/stability.md` §4).
 
 Done when: the object-style plan's step 4 decision is linked from plan.md.
 

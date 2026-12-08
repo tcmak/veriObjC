@@ -172,6 +172,7 @@ STEADY_OBJC_EXAMPLES=(
     "examples/journal_ring_replay.m"
     "examples/lowlatency/pipeline_batch_drain.m"
     "examples/lowlatency/pipeline_checkpoint_replay.m"
+    "examples/lowlatency/pipeline_oo.m"
 )
 for rel_m in "${STEADY_OBJC_EXAMPLES[@]}"; do
     base="$(basename "$rel_m" .m)"
@@ -220,6 +221,7 @@ fi
     "$TMP_DIR/journal_ring_replay.o" \
     "$TMP_DIR/pipeline_batch_drain.o" \
     "$TMP_DIR/pipeline_checkpoint_replay.o" \
+    "$TMP_DIR/pipeline_oo.o" \
     "$RT_ARCHIVE" \
     -o "$COMPOSED_ELF"
 

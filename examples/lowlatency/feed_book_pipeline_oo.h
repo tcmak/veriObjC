@@ -948,61 +948,60 @@ veriObjC(sealed, final)
 
 @end
 
-// --- Polymorphic `HftPollable *` Runloop Adapter (`<vstd/runloop.h>` Untouched)
+// --- Polymorphic `HftPollable *` Runloop (`@final` Class; `<vstd/runloop.h>` Untouched)
 
 vspan_def(HftPollableSpan, HftPollable *);
 
-struct hft_oo_pollable_runloop {
+__attribute__((objc_root_class))
+veriObjC(sealed, final)
+@interface HftPollableRunloop {
+@private
     HftPollable *slots[HFT_OO_POLLABLE_COUNT];
     uint32_t     budgets[HFT_OO_POLLABLE_COUNT];
     uint32_t     count;
     vticks       last_step_tick;
     uint64_t     step_seq;
-};
+}
+- (void)initAtTick:(vticks)start_tick veriObjC(cold);
+- (bool)registerPollable:(HftPollable *)pollable budget:(uint32_t)budget veriObjC(cold);
+- (vrunloop_status_t)stepAt:(vticks)now
+                      trace:(struct vrunloop_step_result *)out_trace veriObjC(nolatency);
+@end
 
-veriObjC(cold)
-static inline void hft_oo_runloop_init(struct hft_oo_pollable_runloop *rl, vticks start_tick) {
-    if (!rl) {
-        return;
+@implementation HftPollableRunloop
+
+- (void)initAtTick:(vticks)start_tick veriObjC(cold) {
+    for (uint32_t i = 0u; i < HFT_OO_POLLABLE_COUNT; ++i) {
+        self->slots[i]   = (HftPollable *)NULL;
+        self->budgets[i] = 0u;
     }
-    __builtin_memset(rl, 0, sizeof(*rl));
-    rl->last_step_tick = start_tick;
+    self->count          = 0u;
+    self->last_step_tick = start_tick;
+    self->step_seq       = 0ULL;
 }
 
-veriObjC(cold)
-static inline bool hft_oo_runloop_register(
-    struct hft_oo_pollable_runloop *rl,
-    HftPollable *pollable,
-    uint32_t budget
-) {
-    if (!rl || !pollable || budget == 0u || budget > VRUNLOOP_LMAX_CAP ||
-        rl->count >= HFT_OO_POLLABLE_COUNT) {
+- (bool)registerPollable:(HftPollable *)pollable budget:(uint32_t)budget veriObjC(cold) {
+    if (!pollable || budget == 0u || budget > VRUNLOOP_LMAX_CAP ||
+        self->count >= HFT_OO_POLLABLE_COUNT) {
         return false;
     }
-    rl->slots[rl->count]   = pollable;
-    rl->budgets[rl->count] = budget;
-    rl->count += 1u;
+    self->slots[self->count]   = pollable;
+    self->budgets[self->count] = budget;
+    self->count += 1u;
     return true;
 }
 
-veriObjC(nolatency)
-static inline vrunloop_status_t hft_oo_runloop_step(
-    struct hft_oo_pollable_runloop *rl,
-    vticks now,
-    struct vrunloop_step_result *out_trace
-) {
-    if (!rl) {
-        return VRUNLOOP_ERR_INVALID_ARG;
-    }
-    if (vticks_lt(now, rl->last_step_tick)) {
+- (vrunloop_status_t)stepAt:(vticks)now
+                      trace:(struct vrunloop_step_result *)out_trace veriObjC(nolatency) {
+    if (vticks_lt(now, self->last_step_tick)) {
         return VRUNLOOP_ERR_CLOCK_REGRESSION;
     }
 
-    HftPollableSpan pollables = vspan_from_array(HftPollableSpan, rl->slots);
+    HftPollableSpan pollables = vspan_from_array(HftPollableSpan, self->slots);
     uint32_t total_work = 0u;
-    for (size_t i = 0u; i < (size_t)rl->count && i < pollables.len; ++i) {
+    for (size_t i = 0u; i < (size_t)self->count && i < pollables.len; ++i) {
         HftPollable **p_slot = vspan_at(&pollables, i);
-        uint32_t budget = rl->budgets[i];
+        uint32_t budget = self->budgets[i];
         if (p_slot && *p_slot) {
             HftPollResult res = [*p_slot poll:now budget:budget];
             if (vresult_is_ok(res)) {
@@ -1017,286 +1016,21 @@ static inline vrunloop_status_t hft_oo_runloop_step(
         }
     }
 
-    rl->last_step_tick = now;
-    rl->step_seq += 1ULL;
+    self->last_step_tick = now;
+    self->step_seq += 1ULL;
     if (out_trace) {
         __builtin_memset(out_trace, 0, sizeof(*out_trace));
         out_trace->tick           = now;
-        out_trace->step_seq       = rl->step_seq;
-        out_trace->pollable_count = rl->count;
+        out_trace->step_seq       = self->step_seq;
+        out_trace->pollable_count = self->count;
         out_trace->total_work     = total_work;
     }
     return VRUNLOOP_OK;
 }
 
-// --- OO Pipeline Context & Lifecycle Entry Points --------------------------
+@end
 
-struct hft_oo_pipeline_ctx {
-    // Boot-time calibrated & capability-sealed resources (7a.1 + 7a.2)
-    uint64_t                       vclock_ticks;
-    struct sys0_virtual_clock     *vclock;
-    struct sys0_clock_cal          clock_cal;
-    vcore_set                      core_cap;
-    varena_cap                     arena_cap;
-    vmap_cap                       map_cap;
-    struct veriobjc_stack          steady_arena;
-
-    // Kit channels/rings/wheels/journal + boot-allocated @sealed objects
-    HftOoInboundDmaRing            rx_ring;
-    HftOoOutboundDmaRing           tx_ring;
-    HftOoQuoteTimerWheel           timers;
-    HftOoTrafficJournal            journal;
-    HftOoAuditBatchEx              audit_batch;
-
-    HftOrderBook                  *book;
-    struct hft_oo_pollable_runloop runloop;
-
-    uint64_t                       last_event_tick;
-    uint64_t                       cold_persisted_lots;
-    uint16_t                       acked_batches;
-};
-
-veriObjC(cold, effect_io)
-static inline bool hft_oo_pipeline_boot_init_arena(
-    struct hft_oo_pipeline_ctx *pipe,
-    struct sys0_virtual_clock *vclock,
-    void *arena_backing,
-    size_t arena_bytes,
-    uint64_t initial_ticks
-) {
-    if (!pipe || !vclock || !arena_backing || arena_bytes < 4096u) {
-        return false;
-    }
-    __builtin_memset(pipe, 0, sizeof(*pipe));
-    pipe->vclock_ticks    = initial_ticks;
-    pipe->last_event_tick = initial_ticks;
-    vclock->read_fn       = hft_oo_vclock_read_cb_;
-    vclock->ctx           = &pipe->vclock_ticks;
-    pipe->vclock          = vclock;
-
-    vticks start_vt = { .raw = initial_ticks };
-    if (!sys0_clock_cal_init(&pipe->clock_cal, 1000000000ULL, start_vt)) {
-        return false;
-    }
-
-    pipe->core_cap  = sys0_boot_reserve_cores(0x3ULL, 0u);
-    pipe->arena_cap = sys0_boot_reserve_arena(arena_backing, arena_bytes, SYS0_ARENA_FLAG_PINNED);
-    pipe->map_cap   = sys0_boot_map_from_arena(
-        pipe->arena_cap, SYS0_MAP_FLAG_READ | SYS0_MAP_FLAG_WRITE | SYS0_MAP_FLAG_PINNED);
-
-    if (!sys0_core_set_is_valid(pipe->core_cap) ||
-        !sys0_map_cap_is_valid(pipe->map_cap) ||
-        !sys0_arena_cap_bind_stack(pipe->arena_cap, &pipe->steady_arena)) {
-        return false;
-    }
-
-    vdma_ring_init(&pipe->rx_ring);
-    vdma_ring_init(&pipe->tx_ring);
-    vtimer_wheel_init(&pipe->timers, start_vt);
-    vjournal_init(&pipe->journal, start_vt);
-    if (vbatch_exchange_init(&pipe->audit_batch) != VBATCH_OK) {
-        return false;
-    }
-    hft_oo_runloop_init(&pipe->runloop, start_vt);
-    return true;
-}
-
-// Per LG-011 (`docs/veriobjc-lowlatency-frictions.md`), `veriobjc_alloc_sealed`
-// stamps allocations with the calling frame's lexical depth (`CurDepth = 1`), so
-// the owning `@cold` frame allocates `HftOrderBook` and the three `HftPollable`
-// subclasses on `&pipe.steady_arena` at `pipe`'s scope depth and binds them here.
-veriObjC(cold)
-static inline bool hft_oo_pipeline_boot_bind_objects(
-    struct hft_oo_pipeline_ctx *pipe,
-    HftOrderBook *book,
-    HftQuoteTimerPollable *timer_poll,
-    HftMarketDataRxPollable *rx_poll,
-    HftBatchAckPollable *ack_poll
-) {
-    if (!pipe || !book || !timer_poll || !rx_poll || !ack_poll) {
-        return false;
-    }
-    if (![book initWithArena:&pipe->steady_arena]) {
-        return false;
-    }
-    pipe->book = book;
-
-    [timer_poll initWithTimers:&pipe->timers
-                          book:pipe->book
-                       journal:&pipe->journal
-                      lastTick:&pipe->last_event_tick];
-    [rx_poll initWithRxRing:&pipe->rx_ring
-                     txRing:&pipe->tx_ring
-                       book:pipe->book
-                     timers:&pipe->timers
-                    journal:&pipe->journal
-                 auditBatch:&pipe->audit_batch
-                   lastTick:&pipe->last_event_tick
-               ackedBatches:&pipe->acked_batches];
-    [ack_poll initWithBatch:&pipe->audit_batch
-                    journal:&pipe->journal
-               ackedBatches:&pipe->acked_batches
-                   lastTick:&pipe->last_event_tick];
-
-    if (!hft_oo_runloop_register(&pipe->runloop, timer_poll, 16u) ||
-        !hft_oo_runloop_register(&pipe->runloop, rx_poll, 8u) ||
-        !hft_oo_runloop_register(&pipe->runloop, ack_poll, 8u)) {
-        return false;
-    }
-    return true;
-}
-
-veriObjC(nolatency)
-static inline bool hft_oo_pipeline_enqueue_wire(
-    struct hft_oo_pipeline_ctx *pipe,
-    struct hft_wire_frame frame
-) {
-    if (!pipe) {
-        return false;
-    }
-    return vdma_ring_submit(&pipe->rx_ring, &frame, sizeof(frame));
-}
-
-veriObjC(nolatency)
-static inline bool hft_oo_pipeline_step_steady(struct hft_oo_pipeline_ctx *pipe) {
-    if (!pipe || !pipe->vclock) {
-        return false;
-    }
-    vticks now = sys0_virtual_clock_read(pipe->vclock);
-    struct vrunloop_step_result trace;
-    return hft_oo_runloop_step(&pipe->runloop, now, &trace) == VRUNLOOP_OK;
-}
-
-veriObjC(nolatency)
-static inline void hft_oo_pipeline_compute_snapshot(
-    const struct hft_oo_pipeline_ctx *pipe,
-    struct hft_book_snapshot_v1 *out_snap
-) {
-    if (!pipe || !pipe->book || !out_snap) {
-        return;
-    }
-    [pipe->book computeSnapshot:out_snap
-                       lastTick:pipe->last_event_tick
-                   ackedBatches:pipe->acked_batches];
-}
-
-// Primary shared-capacity (`HFT_OO_MAX_ORDERS == 64`) VOBJ v1 state serializer & checkpoint
-veriObjC(nolatency)
-static inline size_t hft_oo_pipeline_serialize_state_vobj(
-    const struct hft_oo_pipeline_ctx *pipe,
-    void *out_buf,
-    size_t out_cap
-) {
-    if (!pipe || !pipe->book || !out_buf) {
-        return 0u;
-    }
-    struct hft_oo_persisted_state st;
-    if (![pipe->book buildPersistedState:&st
-                                lastTick:pipe->last_event_tick
-                            ackedBatches:pipe->acked_batches]) {
-        return 0u;
-    }
-    return veriobjc_to_bytes(
-        &st, (uint32_t)sizeof(st), 1u, HFT_OO_BOOK_SNAPSHOT_TAG, out_buf, out_cap);
-}
-
-veriObjC(nolatency)
-static inline bool hft_oo_pipeline_mark_checkpoint_steady(
-    struct hft_oo_pipeline_ctx *pipe,
-    void *out_state_vobj,
-    size_t out_cap,
-    size_t *out_written,
-    uint64_t *out_checkpoint_seq
-) {
-    if (!pipe || !pipe->book || !pipe->vclock || !out_state_vobj) {
-        return false;
-    }
-    vticks now = sys0_virtual_clock_read(pipe->vclock);
-    struct hft_oo_persisted_state st;
-    if (![pipe->book buildPersistedState:&st
-                                lastTick:pipe->last_event_tick
-                            ackedBatches:pipe->acked_batches]) {
-        return false;
-    }
-    struct veriobjc_journal_checkpoint_v1 desc;
-    if (vjournal_mark_checkpoint(
-            &pipe->journal, now, HFT_JSRC_CHECKPOINT,
-            &st, sizeof(st), 1u, HFT_OO_BOOK_SNAPSHOT_TAG,
-            out_state_vobj, out_cap, out_written, &desc) != VJOURNAL_OK) {
-        return false;
-    }
-    if (out_checkpoint_seq) {
-        *out_checkpoint_seq = desc.journal_seq;
-    }
-    return true;
-}
-
-// Checked 8-slot V1 golden-compatibility serializer & checkpoint (fails closed instead of truncating)
-veriObjC(nolatency)
-static inline size_t hft_oo_pipeline_serialize_compat_v1_state_vobj(
-    const struct hft_oo_pipeline_ctx *pipe,
-    void *out_buf,
-    size_t out_cap
-) {
-    if (!pipe || !pipe->book || !out_buf) {
-        return 0u;
-    }
-    struct hft_persisted_state_v1 st;
-    if (![pipe->book buildCompatV1PersistedState:&st
-                                        lastTick:pipe->last_event_tick
-                                    ackedBatches:pipe->acked_batches]) {
-        return 0u;
-    }
-    return veriobjc_to_bytes(
-        &st, (uint32_t)sizeof(st), 1u, HFT_BOOK_SNAPSHOT_V1_TAG, out_buf, out_cap);
-}
-
-veriObjC(nolatency)
-static inline bool hft_oo_pipeline_mark_compat_v1_checkpoint_steady(
-    struct hft_oo_pipeline_ctx *pipe,
-    void *out_state_vobj,
-    size_t out_cap,
-    size_t *out_written,
-    uint64_t *out_checkpoint_seq
-) {
-    if (!pipe || !pipe->book || !pipe->vclock || !out_state_vobj) {
-        return false;
-    }
-    vticks now = sys0_virtual_clock_read(pipe->vclock);
-    struct hft_persisted_state_v1 st;
-    if (![pipe->book buildCompatV1PersistedState:&st
-                                        lastTick:pipe->last_event_tick
-                                    ackedBatches:pipe->acked_batches]) {
-        return false;
-    }
-    struct veriobjc_journal_checkpoint_v1 desc;
-    if (vjournal_mark_checkpoint(
-            &pipe->journal, now, HFT_JSRC_CHECKPOINT,
-            &st, sizeof(st), 1u, HFT_BOOK_SNAPSHOT_V1_TAG,
-            out_state_vobj, out_cap, out_written, &desc) != VJOURNAL_OK) {
-        return false;
-    }
-    if (out_checkpoint_seq) {
-        *out_checkpoint_seq = desc.journal_seq;
-    }
-    return true;
-}
-
-veriObjC(nolatency)
-static inline size_t hft_oo_pipeline_export_journal_vobj(
-    const struct hft_oo_pipeline_ctx *pipe,
-    void *out_buf,
-    size_t out_cap
-) {
-    if (!pipe || !out_buf) {
-        return 0u;
-    }
-    size_t written = 0u;
-    if (vjournal_to_bytes(&pipe->journal, out_buf, out_cap, &written) != VJOURNAL_OK) {
-        return 0u;
-    }
-    return written;
-}
+// --- `HftFeedPipeline` (`@final` Class Owning Boot, Steady & Cold Lifecycle)
 
 static inline bool hft_oo_cold_audit_handler_(const void *req_raw, void *resp_raw, void *ctx) {
     const struct hft_audit_req *req = (const struct hft_audit_req *)req_raw;
@@ -1311,18 +1045,308 @@ static inline bool hft_oo_cold_audit_handler_(const void *req_raw, void *resp_ra
     return true;
 }
 
-veriObjC(cold, effect_io, effect_blocking)
-static inline bool hft_oo_pipeline_cold_drain_once(
-    struct hft_oo_pipeline_ctx *pipe,
-    uint32_t *out_drained
-) {
-    if (!pipe) {
+__attribute__((objc_root_class))
+veriObjC(sealed, final)
+@interface HftFeedPipeline {
+@private
+    // Boot-time calibrated & capability-sealed resources (7a.1 + 7a.2)
+    uint64_t                   vclock_ticks;
+    struct sys0_virtual_clock *vclock;
+    struct sys0_clock_cal      clock_cal;
+    vcore_set                  core_cap;
+    varena_cap                 arena_cap;
+    vmap_cap                   map_cap;
+
+    // Kit rings/wheels/journal/batch + boot-bound @sealed objects
+    HftOoInboundDmaRing        rx_ring;
+    HftOoOutboundDmaRing       tx_ring;
+    HftOoQuoteTimerWheel       timers;
+    HftOoTrafficJournal        journal;
+    HftOoAuditBatchEx          audit_batch;
+
+    HftOrderBook              *book;
+    HftPollableRunloop        *runloop;
+
+    uint64_t                   last_event_tick;
+    uint64_t                   cold_persisted_lots;
+    uint16_t                   acked_batches;
+}
+// Per LG-011 (`docs/veriobjc-lowlatency-frictions.md`), the owning `@cold` frame
+// allocates `HftFeedPipeline`, `HftOrderBook`, `HftPollableRunloop`, and the three
+// `HftPollable` subclasses on `steady_arena` at one shared lexical depth and binds
+// them into `HftFeedPipeline` here.
+- (bool)bootWithClock:(struct sys0_virtual_clock *)vclock_ptr
+             arenaCap:(varena_cap)boot_arena_cap
+          steadyArena:(struct veriobjc_stack *)steady_arena
+         initialTicks:(uint64_t)initial_ticks
+                 book:(HftOrderBook *)book_obj
+              runloop:(HftPollableRunloop *)runloop_obj
+            timerPoll:(HftQuoteTimerPollable *)timer_poll
+               rxPoll:(HftMarketDataRxPollable *)rx_poll
+              ackPoll:(HftBatchAckPollable *)ack_poll veriObjC(cold, effect_io);
+
+- (bool)enqueueWireFrame:(struct hft_wire_frame)frame veriObjC(nolatency);
+- (bool)stepSteady veriObjC(nolatency);
+- (bool)hotStep:(struct hft_wire_frame)wire_msg veriObjC(nolatency);
+
+- (HftBookAddResult)tryDirectAddOrderId:(uint64_t)order_id
+                                   side:(uint16_t)side
+                             priceTicks:(uint32_t)price_ticks
+                                qtyLots:(uint32_t)qty_lots
+                               ttlTicks:(uint64_t)ttl_ticks veriObjC(nolatency);
+- (uint32_t)rejectedAddCount veriObjC(nolatency);
+
+- (void)computeSnapshot:(struct hft_book_snapshot_v1 *)out_snap veriObjC(nolatency);
+- (size_t)serializeStateVobj:(void *)out_buf cap:(size_t)out_cap veriObjC(nolatency);
+- (bool)markCheckpointSteady:(void *)out_state_vobj
+                         cap:(size_t)out_cap
+                     written:(size_t *)out_written
+                         seq:(uint64_t *)out_checkpoint_seq veriObjC(nolatency);
+
+- (size_t)serializeCompatV1StateVobj:(void *)out_buf cap:(size_t)out_cap veriObjC(nolatency);
+- (bool)markCompatV1CheckpointSteady:(void *)out_state_vobj
+                                 cap:(size_t)out_cap
+                             written:(size_t *)out_written
+                                 seq:(uint64_t *)out_checkpoint_seq veriObjC(nolatency);
+
+- (size_t)exportJournalVobj:(void *)out_buf cap:(size_t)out_cap veriObjC(nolatency);
+- (bool)drainColdAuditOnce:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking);
+@end
+
+@implementation HftFeedPipeline
+
+- (bool)bootWithClock:(struct sys0_virtual_clock *)vclock_ptr
+             arenaCap:(varena_cap)boot_arena_cap
+          steadyArena:(struct veriobjc_stack *)steady_arena
+         initialTicks:(uint64_t)initial_ticks
+                 book:(HftOrderBook *)book_obj
+              runloop:(HftPollableRunloop *)runloop_obj
+            timerPoll:(HftQuoteTimerPollable *)timer_poll
+               rxPoll:(HftMarketDataRxPollable *)rx_poll
+              ackPoll:(HftBatchAckPollable *)ack_poll veriObjC(cold, effect_io) {
+    if (!vclock_ptr || !steady_arena || !book_obj || !runloop_obj ||
+        !timer_poll || !rx_poll || !ack_poll) {
         return false;
     }
-    return vbatch_cold_drain_batch(
-               &pipe->audit_batch, 16u, hft_oo_cold_audit_handler_,
-               &pipe->cold_persisted_lots, NULL, NULL, out_drained) == VBATCH_OK;
+
+    self->vclock_ticks        = initial_ticks;
+    self->last_event_tick     = initial_ticks;
+    self->cold_persisted_lots = 0ULL;
+    self->acked_batches       = 0u;
+    vclock_ptr->read_fn       = hft_oo_vclock_read_cb_;
+    vclock_ptr->ctx           = &self->vclock_ticks;
+    self->vclock              = vclock_ptr;
+
+    vticks start_vt = { .raw = initial_ticks };
+    if (!sys0_clock_cal_init(&self->clock_cal, 1000000000ULL, start_vt)) {
+        return false;
+    }
+
+    self->core_cap  = sys0_boot_reserve_cores(0x3ULL, 0u);
+    self->arena_cap = boot_arena_cap;
+    self->map_cap   = sys0_boot_map_from_arena(
+        self->arena_cap, SYS0_MAP_FLAG_READ | SYS0_MAP_FLAG_WRITE | SYS0_MAP_FLAG_PINNED);
+
+    if (!sys0_core_set_is_valid(self->core_cap) ||
+        !sys0_arena_cap_is_valid(self->arena_cap) ||
+        !sys0_map_cap_is_valid(self->map_cap)) {
+        return false;
+    }
+
+    vdma_ring_init(&self->rx_ring);
+    vdma_ring_init(&self->tx_ring);
+    vtimer_wheel_init(&self->timers, start_vt);
+    vjournal_init(&self->journal, start_vt);
+    if (vbatch_exchange_init(&self->audit_batch) != VBATCH_OK) {
+        return false;
+    }
+
+    if (![book_obj initWithArena:steady_arena]) {
+        return false;
+    }
+    self->book    = book_obj;
+    self->runloop = runloop_obj;
+    [self->runloop initAtTick:start_vt];
+
+    [timer_poll initWithTimers:&self->timers
+                          book:self->book
+                       journal:&self->journal
+                      lastTick:&self->last_event_tick];
+    [rx_poll initWithRxRing:&self->rx_ring
+                     txRing:&self->tx_ring
+                       book:self->book
+                     timers:&self->timers
+                    journal:&self->journal
+                 auditBatch:&self->audit_batch
+                   lastTick:&self->last_event_tick
+               ackedBatches:&self->acked_batches];
+    [ack_poll initWithBatch:&self->audit_batch
+                    journal:&self->journal
+               ackedBatches:&self->acked_batches
+                   lastTick:&self->last_event_tick];
+
+    if (![self->runloop registerPollable:timer_poll budget:16u] ||
+        ![self->runloop registerPollable:rx_poll budget:8u] ||
+        ![self->runloop registerPollable:ack_poll budget:8u]) {
+        return false;
+    }
+    return true;
 }
+
+- (bool)enqueueWireFrame:(struct hft_wire_frame)frame veriObjC(nolatency) {
+    return vdma_ring_submit(&self->rx_ring, &frame, sizeof(frame));
+}
+
+- (bool)stepSteady veriObjC(nolatency) {
+    if (!self->vclock || !self->runloop) {
+        return false;
+    }
+    vticks now = sys0_virtual_clock_read(self->vclock);
+    struct vrunloop_step_result trace;
+    return [self->runloop stepAt:now trace:&trace] == VRUNLOOP_OK;
+}
+
+- (bool)hotStep:(struct hft_wire_frame)wire_msg veriObjC(nolatency) {
+    if (![self enqueueWireFrame:wire_msg]) {
+        return false;
+    }
+    return [self stepSteady];
+}
+
+- (HftBookAddResult)tryDirectAddOrderId:(uint64_t)order_id
+                                   side:(uint16_t)side
+                             priceTicks:(uint32_t)price_ticks
+                                qtyLots:(uint32_t)qty_lots
+                               ttlTicks:(uint64_t)ttl_ticks veriObjC(nolatency) {
+    if (!self->book || !self->vclock) {
+        return (HftBookAddResult){ .is_ok = false, .value = 0u, .err = HFT_BOOK_ERR_INVALID_ARG };
+    }
+    vticks now = sys0_virtual_clock_read(self->vclock);
+    return [self->book addOrderId:order_id
+                             side:side
+                       priceTicks:price_ticks
+                          qtyLots:qty_lots
+                         ttlTicks:ttl_ticks
+                              now:now
+                           timers:&self->timers];
+}
+
+- (uint32_t)rejectedAddCount veriObjC(nolatency) {
+    if (!self->book) {
+        return 0u;
+    }
+    return [self->book rejectedAddCount];
+}
+
+- (void)computeSnapshot:(struct hft_book_snapshot_v1 *)out_snap veriObjC(nolatency) {
+    if (!self->book || !out_snap) {
+        return;
+    }
+    [self->book computeSnapshot:out_snap
+                       lastTick:self->last_event_tick
+                   ackedBatches:self->acked_batches];
+}
+
+- (size_t)serializeStateVobj:(void *)out_buf cap:(size_t)out_cap veriObjC(nolatency) {
+    if (!self->book || !out_buf) {
+        return 0u;
+    }
+    struct hft_oo_persisted_state st;
+    if (![self->book buildPersistedState:&st
+                                lastTick:self->last_event_tick
+                            ackedBatches:self->acked_batches]) {
+        return 0u;
+    }
+    return veriobjc_to_bytes(
+        &st, (uint32_t)sizeof(st), 1u, HFT_OO_BOOK_SNAPSHOT_TAG, out_buf, out_cap);
+}
+
+- (bool)markCheckpointSteady:(void *)out_state_vobj
+                         cap:(size_t)out_cap
+                     written:(size_t *)out_written
+                         seq:(uint64_t *)out_checkpoint_seq veriObjC(nolatency) {
+    if (!self->book || !self->vclock || !out_state_vobj) {
+        return false;
+    }
+    vticks now = sys0_virtual_clock_read(self->vclock);
+    struct hft_oo_persisted_state st;
+    if (![self->book buildPersistedState:&st
+                                lastTick:self->last_event_tick
+                            ackedBatches:self->acked_batches]) {
+        return false;
+    }
+    struct veriobjc_journal_checkpoint_v1 desc;
+    if (vjournal_mark_checkpoint(
+            &self->journal, now, HFT_JSRC_CHECKPOINT,
+            &st, sizeof(st), 1u, HFT_OO_BOOK_SNAPSHOT_TAG,
+            out_state_vobj, out_cap, out_written, &desc) != VJOURNAL_OK) {
+        return false;
+    }
+    if (out_checkpoint_seq) {
+        *out_checkpoint_seq = desc.journal_seq;
+    }
+    return true;
+}
+
+- (size_t)serializeCompatV1StateVobj:(void *)out_buf cap:(size_t)out_cap veriObjC(nolatency) {
+    if (!self->book || !out_buf) {
+        return 0u;
+    }
+    struct hft_persisted_state_v1 st;
+    if (![self->book buildCompatV1PersistedState:&st
+                                        lastTick:self->last_event_tick
+                                    ackedBatches:self->acked_batches]) {
+        return 0u;
+    }
+    return veriobjc_to_bytes(
+        &st, (uint32_t)sizeof(st), 1u, HFT_BOOK_SNAPSHOT_V1_TAG, out_buf, out_cap);
+}
+
+- (bool)markCompatV1CheckpointSteady:(void *)out_state_vobj
+                                 cap:(size_t)out_cap
+                             written:(size_t *)out_written
+                                 seq:(uint64_t *)out_checkpoint_seq veriObjC(nolatency) {
+    if (!self->book || !self->vclock || !out_state_vobj) {
+        return false;
+    }
+    vticks now = sys0_virtual_clock_read(self->vclock);
+    struct hft_persisted_state_v1 st;
+    if (![self->book buildCompatV1PersistedState:&st
+                                        lastTick:self->last_event_tick
+                                    ackedBatches:self->acked_batches]) {
+        return false;
+    }
+    struct veriobjc_journal_checkpoint_v1 desc;
+    if (vjournal_mark_checkpoint(
+            &self->journal, now, HFT_JSRC_CHECKPOINT,
+            &st, sizeof(st), 1u, HFT_BOOK_SNAPSHOT_V1_TAG,
+            out_state_vobj, out_cap, out_written, &desc) != VJOURNAL_OK) {
+        return false;
+    }
+    if (out_checkpoint_seq) {
+        *out_checkpoint_seq = desc.journal_seq;
+    }
+    return true;
+}
+
+- (size_t)exportJournalVobj:(void *)out_buf cap:(size_t)out_cap veriObjC(nolatency) {
+    if (!out_buf) {
+        return 0u;
+    }
+    size_t written = 0u;
+    if (vjournal_to_bytes(&self->journal, out_buf, out_cap, &written) != VJOURNAL_OK) {
+        return 0u;
+    }
+    return written;
+}
+
+- (bool)drainColdAuditOnce:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking) {
+    return vbatch_cold_drain_batch(
+               &self->audit_batch, 16u, hft_oo_cold_audit_handler_,
+               &self->cold_persisted_lots, NULL, NULL, out_drained) == VBATCH_OK;
+}
+
+@end
 
 // ===========================================================================
 // Offline Deterministic Replay State Machine (Shared `HFT_OO_MAX_ORDERS = 64`)

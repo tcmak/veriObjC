@@ -32,6 +32,7 @@ extern vrunloop_status_t run_runloop_example_demo(void);
 extern vjournal_status_t run_journal_example_demo(void);
 extern int run_pipeline_batch_drain_belief(void);
 extern int run_pipeline_checkpoint_replay_belief(void);
+extern int run_hft_oo_reference_pipeline(void);
 
 // --- Composed @sealed hierarchy + 7a.1..7a.5 steady pipeline ----------------
 
@@ -169,10 +170,12 @@ static int run_composed_bare_metal_suite(void) {
     if (veriobjc_rt_abi_version != 2u) {
         return 10;
     }
-    // Reference pipeline symbols so --gc-sections / static link retains both objects
+    // Reference pipeline symbols so --gc-sections / static link retains all 3 objects
+    // (link-level bare-metal ELF gate per Tasks 7f.2 & 7f.4 Step 3).
     volatile uintptr_t link_anchor =
         (uintptr_t)&run_pipeline_batch_drain_belief ^
-        (uintptr_t)&run_pipeline_checkpoint_replay_belief;
+        (uintptr_t)&run_pipeline_checkpoint_replay_belief ^
+        (uintptr_t)&run_hft_oo_reference_pipeline;
     if (link_anchor == 0u) {
         return 19;
     }

@@ -35,8 +35,8 @@ Done when: both negatives and the positive are in the plugin suite with the expe
 The three poll callbacks in `examples/lowlatency/feed_book_pipeline.h` become three objects, and the runloop walks them through base-typed pointers.
 
 - [x] Define a sealed `Pollable` base (`HftPollable`) with a `-poll:budget:` `veriObjC(nolatency)` method, and three `@final` subclasses (`HftQuoteTimerPollable`, `HftMarketDataRxPollable`, `HftBatchAckPollable`) for `hft_poll_quote_timers`, `hft_poll_market_data_rx` and `hft_poll_batch_acks`. Each subclass holds its own state in `@private` ivars in place of `void *ctx`.
-- [x] Allocate the three objects (plus `HftOrderBook`) at boot with `veriobjc_alloc_sealed` on `pipe.steady_arena` inside the owning `@cold` boot frame, bound via `hft_oo_pipeline_boot_init_arena` + `hft_oo_pipeline_boot_bind_objects` (logged as open friction **`LG-011`** in `docs/veriobjc-lowlatency-frictions.md`: `CfgDataflowChecks.cpp` stamps `veriobjc_alloc_sealed` with lexical `CurDepth = 1`, rejecting out-parameter/static storage from a helper `boot_init(pipe)`).
-- [x] Add a runloop adapter (`hft_oo_runloop_step`) that steps a `vspan` over an array of `HftPollable *`. Leave `vrunloop_register` and `vrunloop_poll_fn` untouched: `<vstd/runloop.h>` is in the Stable tier.
+- [x] Allocate the three objects (plus `@final` `HftFeedPipeline`, `HftPollableRunloop`, and `HftOrderBook`) at boot with `veriobjc_alloc_sealed` on `boot_arena` inside the owning `@cold` boot frame, bound via `-[HftFeedPipeline bootWithClock:arenaCap:steadyArena:initialTicks:book:runloop:timerPoll:rxPoll:ackPoll:]` (logged as open friction **`LG-011`** in `docs/veriobjc-lowlatency-frictions.md`: `CfgDataflowChecks.cpp` stamps `veriobjc_alloc_sealed` with lexical `CurDepth = 1`, rejecting out-parameter/static storage from a helper `boot_init(pipe)`).
+- [x] Add a runloop adapter (`@final` `HftPollableRunloop` `-stepAt:trace:`) that steps a `vspan` over an array of `HftPollable *`. Leave `vrunloop_register` and `vrunloop_poll_fn` untouched: `<vstd/runloop.h>` is in the Stable tier.
 - [x] Keep the callback version of the pipeline (`examples/lowlatency/feed_book_pipeline.h`, `examples/lowlatency/pipeline.m`) in the tree for the step 3 comparison.
 - [x] Write the new code in separate files (`examples/lowlatency/feed_book_pipeline_oo.h`, `examples/lowlatency/pipeline_oo.m`), so both versions build.
 
@@ -59,36 +59,36 @@ Done when: the nine-order test passes, and no caller outside OrderBook touches t
 
 The comparison is what turns the rewrite into evidence. Run every check on both versions and record the results side by side.
 
-- [ ] `--effects-report` at `-O2 -Werror`: zero survivors on the steady path, with the poll calls now inside what the checker can see.
-- [ ] `llvm-objdump -d` on the hot step: no indirect calls, and the sends lowered to a tag switch or inlined.
-- [ ] `nm`: no `objc_msgSend`, class metadata or block symbols in the object.
-- [ ] Link the object version into the bare-metal freestanding gate.
-- [ ] Count, for each version: lines, functions taking a context pointer, and `void *` parameters.
-- [ ] Read both versions cold and note where the object version is clearer and where it is worse.
-- [ ] Log every point where the language got in the way as a new entry in the friction log.
+- [x] `--effects-report` at `-O2 -Werror`: zero survivors on the steady path across all 22 Objective-C methods + steady helpers, with the poll calls (`[*p_slot poll:now budget:budget]`) now statically checked by `VOBJC-MEM-031` / `VOBJC-DYN-019`.
+- [x] `llvm-objdump -d` on the hot step: zero indirect pollable calls (`-[HftFeedPipeline hotStep:]`, `-[HftPollableRunloop stepAt:trace:]`, and all 3 `HftPollable` subclasses inline across the 16-bit `type_tag` switch `movzwl -0x8(%rbp), %eax`, eliminating `callq *-0x10(%r15)`; `@final` `HftOrderBook` sends emit direct PC-relative `callq`s; only `vclock->read_fn` `callq *%rcx` remains).
+- [x] `nm`: zero `objc_msgSend`, `objc_msg_lookup`, `__objc_exec_class`, class metadata, block runtime, or `malloc`/`free` symbols in `.o` and linked executables.
+- [x] Link the object version (`examples/lowlatency/pipeline_oo.m` via `pipeline_platform_shims.h`) into the bare-metal freestanding gate (`check_bare_metal_freestanding.sh` + `test_bare_metal_steady_composed.m` — `0` undefined symbols, `0` `%xmm` ops, link-level honesty note recorded).
+- [x] Count, for each version: lines (`1,033` vs `1,823`), application functions taking an explicit pipeline/book/runloop context pointer (`12 → 0`), and `void *` parameters (`6 → 3` type-erased `void *ctx` callbacks, `0` in pollables; `11` total `void *` incl. raw byte-buffer sinks).
+- [x] Read both versions cold and note where the object version is clearer (`@private` invariant ownership, least-privilege pollable ivars, `[pipeline ...]` call-site clarity, hot-loop tag-switch inlining) and where it is worse (`@interface`/`@implementation` signature + trailing annotation duplication, `LG-011` boot allocation ceremony).
+- [x] Log every point where the language got in the way as a new entry in the friction log (`LG-010` resolved in Step 0; `LG-011` boot-arena vs lexical depth and `LG-012` `ObjCIvarRefExpr` escape sink logged open for `Task 7f.6`).
 
-Done when: a short results table for the two versions is committed next to the Phase 7b gate evidence.
+Done when: a short results table for the two versions is committed next to the Phase 7b gate evidence ([`docs/phase-7f4-object-vs-callback-comparison.md`](./docs/phase-7f4-object-vs-callback-comparison.md), linked from [`docs/phase-7b-gate-evidence.md`](./docs/phase-7b-gate-evidence.md) §5).
 
 ## 4. Decide and record the outcome
 
 The slice ends in a decision either way, written down where the next reader will find it.
 
-If the object version holds up:
+If the object version holds up (**confirmed — object style holds up under the struct-vs-class split**):
 
-- [ ] Write the struct-versus-class rule into `examples/README.md` as the house idiom.
-- [ ] Decide whether sealed pollables close LG-002 and LG-003 on their own, or whether 7c.1 (effect-carrying function types) is still needed for the remaining callbacks.
-- [ ] List the other examples worth converting, in order, and convert them one at a time.
+- [x] Write the struct-versus-class rule into `examples/README.md` as the house idiom.
+- [x] Decide whether sealed pollables close `LG-002` and `LG-003` on their own, or whether `7c.1` (effect-carrying function types) is still needed for the remaining callbacks: **`7f.5` and `7c.1` are still needed** because C-callable headers (`<sys0/time.h>` `sys0_tick_source_fn`, `<vstd/runloop.h>` `vrunloop_poll_fn`, `<vstd/batch.h>` `vbatch_handler_fn`/`vbatch_cold_wait_fn`, `<host/journal_replay.h>` `rt_journal_replay_step_fn`) retain C function-pointer boundaries; `LG-002` and `LG-003` remain open for `7f.5` + `7c.1`.
+- [x] List the other examples worth converting, in order ([`docs/phase-7f4-object-vs-callback-comparison.md`](./docs/phase-7f4-object-vs-callback-comparison.md) §3.3), and convert the first standalone example ([`examples/batch_cold_drain.m`](./examples/batch_cold_drain.m) $\rightarrow$ `@final` `AuditLogBatchCoordinator`).
 
 If it fights the language:
 
-- [ ] Record what failed as friction-log entries, each with the smallest example that shows it.
-- [ ] Add a plan item that asks the direct question: what the Objective-C half is for, if idiomatic veriObjC is C with macros.
+- [ ] *(N/A — object version held up; friction points `LG-010`, `LG-011`, `LG-012` logged with minimal cases and routed into `7f.6`.)*
+- [ ] *(N/A — see house idiom in `examples/README.md`.)*
 
 Either way:
 
-- [ ] Add "one object-style workload" to the Stable entry criteria in `docs/stability.md`, so the object model gets dogfooded the way the library kit was.
+- [x] Add "one object-style workload" to the Stable entry criteria in `docs/stability.md` (§4), so the object model gets dogfooded the way the library kit was.
 
-Done when: the decision and its evidence are linked from plan.md.
+Done when: the decision and its evidence are linked from `plan.md` ([`docs/phase-7f4-object-vs-callback-comparison.md`](./docs/phase-7f4-object-vs-callback-comparison.md)).
 
 ## Out of scope and open questions
 
