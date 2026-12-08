@@ -1048,3 +1048,83 @@ bool hft_oo_probe_sweep_a1_slot_reclamation_65_cycles(struct hft_oo_probe_a1_rep
              final_vobj, final_len, &rep_ckpt) == RT_JOURNAL_REPLAY_OK);
     return true;
 }
+
+veriObjC(cold, effect_io, effect_blocking)
+bool hft_oo_probe_sweep_b8_error_protocol(struct hft_oo_probe_b8_report *out_rep) {
+    if (!out_rep) {
+        return false;
+    }
+    __builtin_memset(out_rep, 0, sizeof(*out_rep));
+
+    // 1. Pollable failing with HFT_POLL_ERR_INVALID_STATE (1u) + clock regression
+    {
+        static uint8_t arena_mem[1024] veriObjC(aligned(64));
+        struct veriobjc_stack arena;
+        veriobjc_stack_init(&arena, arena_mem, sizeof(arena_mem));
+        HftUnoverriddenProbePollable *sub =
+            veriobjc_alloc_sealed(HftUnoverriddenProbePollable, &arena);
+        HftPollableRunloop *rl =
+            veriobjc_alloc_sealed(HftPollableRunloop, &arena);
+        if (!sub || !rl) {
+            return false;
+        }
+        [sub initProbe:9u];
+        [rl initAtTick:(vticks){ .raw = 100ULL }];
+        if (![rl registerPollable:sub budget:4u]) {
+            return false;
+        }
+        struct vrunloop_step_result tr;
+        out_rep->invalid_state_step_err =
+            (uint32_t)[rl stepAt:(vticks){ .raw = 105ULL } trace:&tr];
+        out_rep->clock_regression_step_err =
+            (uint32_t)[rl stepAt:(vticks){ .raw = 90ULL } trace:&tr];
+    }
+
+    // 2. Pollable failing with HFT_POLL_ERR_JOURNAL_FULL (2u)
+    {
+        static uint8_t arena_mem[65536] veriObjC(aligned(64));
+        struct veriobjc_stack arena;
+        veriobjc_stack_init(&arena, arena_mem, sizeof(arena_mem));
+        HftOrderBook            *book    = veriobjc_alloc_sealed(HftOrderBook, &arena);
+        HftLedger               *ledger  = veriobjc_alloc_sealed(HftLedger, &arena);
+        HftAuditChannel         *audit   = veriobjc_alloc_sealed(HftAuditChannel, &arena);
+        HftMarketDataRxPollable *rx_poll = veriobjc_alloc_sealed(HftMarketDataRxPollable, &arena);
+        HftPollableRunloop      *rl      = veriobjc_alloc_sealed(HftPollableRunloop, &arena);
+        if (!book || !ledger || !audit || !rx_poll || !rl) {
+            return false;
+        }
+        if (![book initWithArena:&arena startTick:(vticks){ .raw = 1000ULL }] ||
+            ![audit initChannel]) {
+            return false;
+        }
+        [ledger initAtTick:(vticks){ .raw = 1000ULL }];
+        [rx_poll initWithBook:book ledger:ledger audit:audit];
+        [rl initAtTick:(vticks){ .raw = 1000ULL }];
+        if (![rl registerPollable:rx_poll budget:8u]) {
+            return false;
+        }
+
+        struct vrunloop_step_result tr;
+        for (uint32_t k = 0u; k < 260u; ++k) {
+            if (![rx_poll enqueueWireFrame:(struct hft_wire_frame){
+                    .order_id = 1ULL, .ttl_ticks = 0ULL, .price_ticks = 10000u,
+                    .qty_lots = 10u + (k & 31u),
+                    .msg_kind = (k == 0u) ? HFT_MSG_ADD_BID : HFT_MSG_MODIFY_QTY,
+                    .instrument_id = 1u, .wire_seq = k + 1u }]) {
+                return false;
+            }
+            uint32_t rc = (uint32_t)[rl stepAt:(vticks){ .raw = 1001ULL + k } trace:&tr];
+            if (rc != 0u) {
+                out_rep->journal_full_step_err = rc;
+                break;
+            }
+        }
+    }
+
+    out_rep->errors_are_distinct =
+        (out_rep->invalid_state_step_err == HFT_POLL_ERR_INVALID_STATE) &&
+        (out_rep->journal_full_step_err == HFT_POLL_ERR_JOURNAL_FULL) &&
+        (out_rep->invalid_state_step_err != out_rep->journal_full_step_err) &&
+        (out_rep->clock_regression_step_err != out_rep->journal_full_step_err);
+    return true;
+}

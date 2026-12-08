@@ -92,11 +92,19 @@ struct hft_oo_probe_a1_report {
     bool     ckpt_replay_ok;
 };
 
+struct hft_oo_probe_b8_report {
+    uint32_t invalid_state_step_err;
+    uint32_t journal_full_step_err;
+    uint32_t clock_regression_step_err;
+    bool     errors_are_distinct;
+};
+
 bool hft_oo_probe_sweep_a2_64bit_order_ids(struct hft_oo_probe_a2_report *out_rep);
 bool hft_oo_probe_sweep_a3_journal_first_invariants(struct hft_oo_probe_a3_report *out_rep);
 bool hft_oo_probe_sweep_a4_timer_refusal_fails_add(struct hft_oo_probe_a4_report *out_rep);
 bool hft_oo_probe_sweep_a6_unknown_modify_and_cancel(struct hft_oo_probe_a6_report *out_rep);
 bool hft_oo_probe_sweep_a1_slot_reclamation_65_cycles(struct hft_oo_probe_a1_report *out_rep);
+bool hft_oo_probe_sweep_b8_error_protocol(struct hft_oo_probe_b8_report *out_rep);
 
 #ifdef __cplusplus
 }

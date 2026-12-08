@@ -430,3 +430,11 @@ TEST(LowLatencyPipelineTests, SweepA1SlotReclamationAcross65AddCancelCycles) {
     CHECK_TRUE(rep.full_replay_ok);
     CHECK_TRUE(rep.ckpt_replay_ok);
 }
+
+TEST(LowLatencyPipelineTests, SweepB8StandardizedErrorProtocolPropagatesDistinctPollableErrors) {
+    struct hft_oo_probe_b8_report rep = {};
+    CHECK_TRUE(hft_oo_probe_sweep_b8_error_protocol(&rep));
+    CHECK_EQUAL(1u, rep.invalid_state_step_err);
+    CHECK_EQUAL(2u, rep.journal_full_step_err);
+    CHECK_TRUE(rep.errors_are_distinct);
+}
