@@ -28,7 +28,7 @@ bool hft_oo_pipeline_hot_step(HftFeedPipeline *pipeline, struct hft_wire_frame w
 
 veriObjC(cold, effect_io, effect_blocking)
 static int verify_nine_concurrent_orders_oo_(void) {
-    static uint8_t arena_backing[32768] veriObjC(aligned(64));
+    static uint8_t arena_backing[65536] veriObjC(aligned(64));
     struct sys0_virtual_clock vclk;
     varena_cap boot_cap = sys0_boot_reserve_arena(
         arena_backing, sizeof(arena_backing), SYS0_ARENA_FLAG_PINNED);
@@ -171,7 +171,7 @@ static int verify_nine_concurrent_orders_oo_(void) {
 
 veriObjC(cold, effect_io, effect_blocking)
 int run_hft_oo_reference_pipeline(void) {
-    static uint8_t arena_backing[32768] veriObjC(aligned(64));
+    static uint8_t arena_backing[65536] veriObjC(aligned(64));
     struct sys0_virtual_clock vclk;
     varena_cap boot_cap = sys0_boot_reserve_arena(
         arena_backing, sizeof(arena_backing), SYS0_ARENA_FLAG_PINNED);

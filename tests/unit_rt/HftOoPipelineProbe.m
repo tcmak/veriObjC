@@ -72,7 +72,7 @@ bool hft_oo_probe_run_reference_feed(
         !out_final || !out_final_len || !out_ckpt_seq) {
         return false;
     }
-    static uint8_t arena_backing[32768] veriObjC(aligned(64));
+    static uint8_t arena_backing[65536] veriObjC(aligned(64));
     struct sys0_virtual_clock vclk;
     varena_cap boot_cap = sys0_boot_reserve_arena(
         arena_backing, sizeof(arena_backing), SYS0_ARENA_FLAG_PINNED);
@@ -238,7 +238,7 @@ bool hft_oo_probe_run_nine_orders_and_replay(
     }
     __builtin_memset(out_rep, 0, sizeof(*out_rep));
 
-    static uint8_t arena_backing[32768] veriObjC(aligned(64));
+    static uint8_t arena_backing[65536] veriObjC(aligned(64));
     struct sys0_virtual_clock vclk;
     varena_cap boot_cap = sys0_boot_reserve_arena(
         arena_backing, sizeof(arena_backing), SYS0_ARENA_FLAG_PINNED);
@@ -391,7 +391,7 @@ bool hft_oo_probe_run_full_book_and_journal_error_checks(
     __builtin_memset(out_rep, 0, sizeof(*out_rep));
     out_rep->max_orders_constant = HFT_OO_MAX_ORDERS;
 
-    static uint8_t arena_backing[32768] veriObjC(aligned(64));
+    static uint8_t arena_backing[65536] veriObjC(aligned(64));
     struct sys0_virtual_clock vclk;
     varena_cap boot_cap = sys0_boot_reserve_arena(
         arena_backing, sizeof(arena_backing), SYS0_ARENA_FLAG_PINNED);
@@ -508,9 +508,9 @@ bool hft_oo_probe_run_full_book_and_journal_error_checks(
                                               at:(vticks){ .raw = 8050ULL }];
     out_rep->direct_add_when_full_returned_err = !vresult_is_ok(direct_res);
 
-    // 3. Saturate the 128-record journal and verify checked journal append fails closed
+    // 3. Saturate the 256-record journal and verify checked journal append fails closed
     bool saw_journal_full_failure = false;
-    for (uint32_t step = 0u; step < 64u; ++step) {
+    for (uint32_t step = 0u; step < 128u; ++step) {
         sys0_virtual_clock_advance(&vclk, 1ULL);
         if (![pipeline enqueueWireFrame:(struct hft_wire_frame){
                 .order_id      = 1000ULL,
@@ -538,7 +538,7 @@ bool hft_oo_probe_sweep_a2_64bit_order_ids(struct hft_oo_probe_a2_report *out_re
     }
     __builtin_memset(out_rep, 0, sizeof(*out_rep));
 
-    static uint8_t arena_backing[32768] veriObjC(aligned(64));
+    static uint8_t arena_backing[65536] veriObjC(aligned(64));
     struct sys0_virtual_clock vclk;
     varena_cap boot_cap = sys0_boot_reserve_arena(
         arena_backing, sizeof(arena_backing), SYS0_ARENA_FLAG_PINNED);
@@ -656,7 +656,7 @@ bool hft_oo_probe_sweep_a3_journal_first_invariants(struct hft_oo_probe_a3_repor
     // Sub-test 1: Capacity-rejected 65th ADD must still be journaled so replay re-derives
     // the exact same `rejectedAddCount` as live `HftOrderBook`.
     {
-        static uint8_t arena_backing[32768] veriObjC(aligned(64));
+        static uint8_t arena_backing[65536] veriObjC(aligned(64));
         struct sys0_virtual_clock vclk;
         varena_cap boot_cap = sys0_boot_reserve_arena(
             arena_backing, sizeof(arena_backing), SYS0_ARENA_FLAG_PINNED);
@@ -728,7 +728,7 @@ bool hft_oo_probe_sweep_a3_journal_first_invariants(struct hft_oo_probe_a3_repor
     // so the 2nd ADD would leave 0 room for trailing TOB_DMA_TX. Even after the failed step,
     // replay from the journal MUST match the live book bit-exact!
     {
-        static uint8_t arena_backing[32768] veriObjC(aligned(64));
+        static uint8_t arena_backing[65536] veriObjC(aligned(64));
         struct sys0_virtual_clock vclk;
         varena_cap boot_cap = sys0_boot_reserve_arena(
             arena_backing, sizeof(arena_backing), SYS0_ARENA_FLAG_PINNED);
@@ -809,7 +809,7 @@ bool hft_oo_probe_sweep_a4_timer_refusal_fails_add(struct hft_oo_probe_a4_report
     }
     __builtin_memset(out_rep, 0, sizeof(*out_rep));
 
-    static uint8_t arena_backing[32768] veriObjC(aligned(64));
+    static uint8_t arena_backing[65536] veriObjC(aligned(64));
     struct sys0_virtual_clock vclk;
     varena_cap boot_cap = sys0_boot_reserve_arena(
         arena_backing, sizeof(arena_backing), SYS0_ARENA_FLAG_PINNED);
@@ -873,7 +873,65 @@ bool hft_oo_probe_sweep_a6_unknown_modify_and_cancel(struct hft_oo_probe_a6_repo
         return false;
     }
     __builtin_memset(out_rep, 0, sizeof(*out_rep));
-    // Red before A6 adds observable unknown-modify / unknown-cancel counters to HftOrderBook
+
+    static uint8_t arena_backing[65536] veriObjC(aligned(64));
+    struct sys0_virtual_clock vclk;
+    varena_cap boot_cap = sys0_boot_reserve_arena(
+        arena_backing, sizeof(arena_backing), SYS0_ARENA_FLAG_PINNED);
+    struct veriobjc_stack boot_arena;
+    if (!sys0_arena_cap_bind_stack(boot_cap, &boot_arena)) {
+        return false;
+    }
+    HftFeedPipeline         *pipeline   = veriobjc_alloc_sealed(HftFeedPipeline, &boot_arena);
+    HftOrderBook            *book       = veriobjc_alloc_sealed(HftOrderBook, &boot_arena);
+    HftLedger               *ledger     = veriobjc_alloc_sealed(HftLedger, &boot_arena);
+    HftAuditChannel         *audit      = veriobjc_alloc_sealed(HftAuditChannel, &boot_arena);
+    HftPollableRunloop      *runloop    = veriobjc_alloc_sealed(HftPollableRunloop, &boot_arena);
+    HftQuoteTimerPollable   *timer_poll = veriobjc_alloc_sealed(HftQuoteTimerPollable, &boot_arena);
+    HftMarketDataRxPollable *rx_poll    = veriobjc_alloc_sealed(HftMarketDataRxPollable, &boot_arena);
+    HftBatchAckPollable     *ack_poll   = veriobjc_alloc_sealed(HftBatchAckPollable, &boot_arena);
+    if (!pipeline || ![pipeline bootWithClock:&vclk arenaCap:boot_cap steadyArena:&boot_arena
+                                 initialTicks:25000ULL book:book ledger:ledger audit:audit
+                                      runloop:runloop timerPoll:timer_poll rxPoll:rx_poll ackPoll:ack_poll]) {
+        return false;
+    }
+
+    sys0_virtual_clock_advance(&vclk, 5ULL);
+    if (![pipeline enqueueWireFrame:(struct hft_wire_frame){
+            .order_id = 77777ULL, .ttl_ticks = 0ULL, .price_ticks = 10010u,
+            .qty_lots = 25u, .msg_kind = HFT_MSG_MODIFY_QTY, .instrument_id = 1u, .wire_seq = 1u }] ||
+        ![pipeline enqueueWireFrame:(struct hft_wire_frame){
+            .order_id = 88888ULL, .ttl_ticks = 0ULL, .price_ticks = 0u,
+            .qty_lots = 0u, .msg_kind = HFT_MSG_CANCEL, .instrument_id = 1u, .wire_seq = 2u }] ||
+        ![pipeline stepSteady]) {
+        return false;
+    }
+
+    out_rep->live_unknown_modifies = [pipeline unknownModifyCount];
+    out_rep->live_unknown_cancels  = [pipeline unknownCancelCount];
+
+    static uint8_t final_vobj[4096] veriObjC(aligned(8));
+    size_t final_len = [pipeline serializeStateVobj:final_vobj cap:sizeof(final_vobj)];
+    static uint8_t jnl_vobj[16384] veriObjC(aligned(8));
+    size_t jnl_len = [pipeline exportJournalVobj:jnl_vobj cap:sizeof(jnl_vobj)];
+
+    static uint8_t mem_rb[8192] veriObjC(aligned(64));
+    struct veriobjc_stack arena_rb;
+    veriobjc_stack_init(&arena_rb, mem_rb, sizeof(mem_rb));
+    HftOrderBook *rb = veriobjc_alloc_sealed(HftOrderBook, &arena_rb);
+    static struct hft_oo_persisted_state st_rb;
+    struct hft_oo_book_replay_ctx rctx;
+    if (!hft_oo_book_replay_init(&rctx, rb, &arena_rb, &st_rb, 25000ULL, false)) {
+        return false;
+    }
+    struct rt_journal_replay_report rep;
+    out_rep->replay_ok =
+        (rt_journal_replay_and_verify_vobj(
+             jnl_vobj, jnl_len, hft_oo_replay_apply_journal_record, &rctx,
+             &st_rb, sizeof(st_rb), 1u, HFT_OO_BOOK_SNAPSHOT_TAG,
+             final_vobj, final_len, &rep) == RT_JOURNAL_REPLAY_OK);
+    out_rep->replayed_unknown_modifies = [rb unknownModifyCount];
+    out_rep->replayed_unknown_cancels  = [rb unknownCancelCount];
     return true;
 }
 
@@ -884,7 +942,7 @@ bool hft_oo_probe_sweep_a1_slot_reclamation_65_cycles(struct hft_oo_probe_a1_rep
     }
     __builtin_memset(out_rep, 0, sizeof(*out_rep));
 
-    static uint8_t arena_backing[32768] veriObjC(aligned(64));
+    static uint8_t arena_backing[65536] veriObjC(aligned(64));
     struct sys0_virtual_clock vclk;
     varena_cap boot_cap = sys0_boot_reserve_arena(
         arena_backing, sizeof(arena_backing), SYS0_ARENA_FLAG_PINNED);

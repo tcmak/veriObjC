@@ -14,29 +14,29 @@ This is the refactoring task for step 1–2 of **veriObjC — object-style examp
 
 Cancelled and expired slots keep their blocklist index forever, so the live book fills permanently after 64 adds (`HFT_OO_MAX_ORDERS`), while the replay path counts distinct `order_id_lo` values instead: the two capacity semantics already differ, and a long feed diverges live from journal-derived state.
 
-- [ ] Failing test: 65 add/cancel cycles on distinct ids; the 65th live add must succeed (slot reuse) and replay must agree.
-- [ ] Fix inside `HftOrderBook` (free-slot reuse or explicit free list). The replay side disappears into B1.
+- [x] Failing test: 65 add/cancel cycles on distinct ids; the 65th live add succeeds (slot reuse) and full + checkpoint replay agree (`SweepA1SlotReclamationAcross65AddCancelCycles`, Red `a2872d5`).
+- [x] Fix inside `HftOrderBook` (reclaims lowest inactive `ord->active == 0u` slot, cancelling any stale timer entry before reuse; replay uses `HftOrderBook` directly via `B1`).
 
 ### A2. Order ids are truncated to 32 bits in the new format
 
 `buildPersistedState` writes only `order_id_lo`, and the replay matcher compares on the low 32 bits (`(uint32_t)ev.payload.mod.order_id`), although `HftOoOrderBlocklist`'s live book matches on the full 64-bit id. Two active orders whose ids agree modulo 2^32 collide in replay but not live. The truncation is inherited from the V1 frame but the new `HFT_OO_BOOK_SNAPSHOT_TAG` format did not have to inherit it.
 
-- [ ] Failing test: two concurrent orders with ids `X` and `X + 2^32`; live and replayed books must disagree-or-agree identically, and the persisted state must carry both halves.
-- [ ] Fix: store the full id in the `hft_oo_persisted_state` format. Keep the V1 truncation as documented compat behaviour.
+- [x] Failing test: two concurrent orders with ids `X + 2^32` and `X + 2*2^32` (`0x10000002A` vs `0x20000002A`); checkpoint + post-checkpoint cancel preserves the full 64-bit IDs identically across live and replay (`SweepA2Full64BitOrderIdsSurviveSnapshotAndCheckpointReplay`, Red `a2872d5`).
+- [x] Fix: store full 64-bit `uint64_t order_id` in `struct hft_oo_order_slot` inside `hft_oo_persisted_state`; V1 32-bit `order_id_lo` remains isolated in `feed_book_pipeline_compat_v1.h`.
 
 ### A3. Event ordering is inconsistent, and the ADD path can diverge
 
 ADD mutates the book first and journals after (guarded by a capacity pre-check); modify, cancel and trade journal first and mutate after. If the journal append or the trailing TOB submission fails after an ADD mutation, live state holds an order the journal never recorded, and replay diverges. The invariant to enforce and test: **live state is always a deterministic function of the journal**.
 
-- [ ] Failing test: force `vjournal_append_raw` (or the TOB submit) to fail after a successful ADD; replay from the journal must reproduce the live book exactly.
-- [ ] Fix: one canonical order for every event, decided once and documented at the single choke point created by B2. Journal-the-input-first is the trivially replay-safe choice; a capacity-rejected add journals the wire event and the rejection is re-derived deterministically on replay.
+- [x] Failing test: (1) capacity-rejected 65th ADD must be journaled so replay re-derives `rejectedAddCount == 1`; and (2) driving a 2-event batch into journal saturation (`stepSteady == false`) still leaves live book state 100% bit-exact with replaying the journal (`SweepA3CanonicalJournalFirstOrderingNeverDivergesOnFailedAppend`, Red `a2872d5`).
+- [x] Fix: canonical **journal-input-first** ordering documented and enforced at the `HftLedger` boundary (`hasRoomForRecords:drained + 1u` batch reservation + `recordWireFrame:at:` before `applyDecodedEvent:at:` for every event).
 
 ### A4. TTL can be lost silently
 
 If `vtimer_wheel_schedule` refuses, `addOrderId` still reports success and the order never expires.
 
-- [ ] Failing test: make the wheel refuse; add must fail (or surface a distinct error), never succeed timerless.
-- [ ] Fix inside `addOrderId`, coupled to B3 (book owns the wheel).
+- [x] Failing test: `ttl_ticks = 100000` overflowing `HftOoQuoteTimerWheel`'s 4096-tick horizon fails `add` (`active_order_count == 0`, `rejectedAddCount == 1`, replay agrees) instead of inserting a timerless order (`SweepA4TimerWheelRefusalFailsAddNeverTimerless`, Red `a2872d5`).
+- [x] Fix inside `HftOrderBook -addOrder:side:at:` (`HFT_BOOK_ERR_TIMER_REFUSED` returned before committing slot; replay syncs wheel clock via `-syncReplayClockTo:`).
 
 ### A5. The base pollable fails open
 
@@ -49,8 +49,8 @@ A subclass that forgets to override `poll:budget:` inherits the base version, wh
 
 `(void)[self->book modifyOrderId:...]` and the cancel twin discard the bool. Rejected adds get `rejected_wire_adds`; unknown-order modifications get nothing, on the live path or in any counter.
 
-- [ ] Failing test: a modify and a cancel for an unknown id increment observable counters; replay agrees.
-- [ ] Fix: `unknown_modify_count` / `unknown_cancel_count` (or one `unapplied_event_count`).
+- [x] Failing test: a modify and a cancel for unknown IDs increment `unknownModifyCount` / `unknownCancelCount` and replay agrees bit-exact (`SweepA6UnknownOrderModifyAndCancelTrackedAndReplayMatches`, Red `a2872d5`).
+- [x] Fix: `unknown_modify_count` and `unknown_cancel_count` tracked in `HftOrderBook` and persisted in `hft_oo_persisted_state`.
 
 ### A7. `tryDirectAddOrderId:` is an unused back door
 
@@ -183,11 +183,11 @@ Cross-checking the initial `all-A-then-B` order against `feed_book_pipeline_oo.h
   - [x] **`B1`**: Add unified `-[HftOrderBook applyDecodedEvent:at:]` + `-restoreFromPersistedState:atTick:`, rewire full and checkpoint replay to drive a real `HftOrderBook`, and delete the 220-line free-function replay twin.
 
 - **Phase 3 — Coupled Behaviour Fixes, Each Red → Green Once (`A2` → `A3` → `A4` → `A6` → `A1`):**
-  - [ ] **`A2`** *(Red → Green)*: Store full 64-bit `order_id` in `struct hft_oo_persisted_state` (documenting V1's 32-bit truncation as compat-only); prove concurrent orders `X` and `X + 2^32` do not collide in live state, persisted snapshots, or replay.
-  - [ ] **`A3`** *(Red → Green)*: Enforce canonical **journal-input-first** ordering at `HftLedger` (reserving journal room for `WIRE_RX` + trailing `TOB_DMA_TX` so failed appends or TOB submissions never leave unjournaled book mutations, while capacity-rejected adds journal `WIRE_RX` and re-derive rejection deterministically on replay).
-  - [ ] **`A4`** *(Red → Green)*: Refuse `add` inside `HftOrderBook` with a distinct error (`HFT_BOOK_ERR_TIMER_REFUSED`) whenever `vtimer_wheel_schedule` fails—never succeed timerless; replay agrees automatically via `B1 + B3`.
-  - [ ] **`A6`** *(Red → Green)*: Track observable `unknown_modify_count` and `unknown_cancel_count` in `HftOrderBook` (and persisted summary); verify live and replay agree on unknown-ID modifies/cancels.
-  - [ ] **`A1`** *(Red → Green)*: Reclaim inactive/cancelled/expired slots inside `HftOrderBook` (cancelling/clearing any prior timer slot on reuse); verify **65 add/cancel cycles** on distinct IDs succeed on the 65th add with bit-exact live-vs-replay parity.
+  - [x] **`A2`** *(Red `a2872d5` → Green)*: Store full 64-bit `order_id` in `struct hft_oo_persisted_state` (documenting V1's 32-bit truncation as compat-only); prove concurrent orders `X + 2^32` and `X + 2*2^32` do not collide in live state, persisted snapshots, or checkpoint replay.
+  - [x] **`A3`** *(Red `a2872d5` → Green)*: Enforce canonical **journal-input-first** ordering at `HftLedger` (reserving journal room for `drained` `WIRE_RX` + 1 trailing `TOB_DMA_TX` so failed appends never leave unjournaled book mutations, while capacity-rejected adds journal `WIRE_RX` and re-derive rejection deterministically on replay).
+  - [x] **`A4`** *(Red `a2872d5` → Green)*: Refuse `add` inside `HftOrderBook` with `HFT_BOOK_ERR_TIMER_REFUSED` whenever `vtimer_wheel_schedule` fails—never succeed timerless; replay agrees automatically via `B1 + B3`.
+  - [x] **`A6`** *(Red `a2872d5` → Green)*: Track observable `unknown_modify_count` and `unknown_cancel_count` in `HftOrderBook` (and persisted state); verify live and replay agree on unknown-ID modifies/cancels.
+  - [x] **`A1`** *(Red `a2872d5` → Green)*: Reclaim inactive/cancelled/expired slots inside `HftOrderBook` (cancelling/clearing any prior timer slot on reuse); verify **65 add/cancel cycles** on distinct IDs succeed on the 65th add with bit-exact live-vs-replay parity.
 
 - **Phase 4 — Error Protocol, Boot Factory, Guard Shrinking & Post-Sweep Comparison (`B8` → `B6` → `B10` → Step 3 Table):**
   - [ ] **`B8`**: Standardize error protocol (mutations return `vresult`, queries return values, output-param methods return `bool`; `HftPollableRunloop -stepAt:trace:` propagates pollable error codes instead of collapsing to `VRUNLOOP_ERR_INVALID_ARG`; rule documented in `examples/README.md`).

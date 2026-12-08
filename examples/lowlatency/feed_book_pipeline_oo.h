@@ -74,6 +74,7 @@
 #define HFT_BOOK_ERR_INVALID_ARG      1u
 #define HFT_BOOK_ERR_CAPACITY_FULL    2u
 #define HFT_BOOK_ERR_ARENA_EXHAUST    3u
+#define HFT_BOOK_ERR_TIMER_REFUSED    4u
 
 #define HFT_POLL_ERR_INVALID_STATE    1u
 #define HFT_POLL_ERR_JOURNAL_FULL     2u
@@ -203,24 +204,30 @@ struct veriObjC(flat) hft_book_snapshot_v1 {
 HFT_OO_STATIC_ASSERT(sizeof(struct hft_book_snapshot_v1) == 40u,
                      "hft_book_snapshot_v1 must be 40 bytes with zero implicit padding");
 
-struct veriObjC(flat) hft_oo_order_slot_v1 {
-    uint32_t order_id_lo;
+struct veriObjC(flat) hft_oo_order_slot {
+    uint64_t order_id;
     uint32_t price_ticks;
     uint32_t qty_lots;
     uint16_t side;
     uint16_t active;
+    uint32_t _pad;
 };
-HFT_OO_STATIC_ASSERT(sizeof(struct hft_oo_order_slot_v1) == 16u,
-                     "hft_oo_order_slot_v1 must be 16 bytes with zero implicit padding");
+HFT_OO_STATIC_ASSERT(sizeof(struct hft_oo_order_slot) == 24u,
+                     "hft_oo_order_slot must be 24 bytes with zero implicit padding");
 
 // Unified shared-capacity OO persisted state (HFT_OO_MAX_ORDERS == 64 across live book,
-// persisted snapshot, and offline replay state).
+// persisted snapshot, and offline replay state; stores full 64-bit order_id per A2 and
+// rejection/unknown-order counters per A3/A6).
 struct veriObjC(flat) hft_oo_persisted_state {
     struct hft_book_snapshot_v1 summary;
-    struct hft_oo_order_slot_v1 slots[HFT_OO_MAX_ORDERS];
+    uint32_t                    allocated_slots;
+    uint32_t                    rejected_adds;
+    uint32_t                    unknown_modify_count;
+    uint32_t                    unknown_cancel_count;
+    struct hft_oo_order_slot    slots[HFT_OO_MAX_ORDERS];
 };
-HFT_OO_STATIC_ASSERT(sizeof(struct hft_oo_persisted_state) == 1064u,
-                     "hft_oo_persisted_state must be 1064 bytes with zero implicit padding");
+HFT_OO_STATIC_ASSERT(sizeof(struct hft_oo_persisted_state) == 1592u,
+                     "hft_oo_persisted_state must be 1592 bytes with zero implicit padding");
 
 // --- Kit Container Specializations (7a + 7e) -------------------------------
 
@@ -228,7 +235,7 @@ vblocklist_def(HftOoOrderBlocklist, struct hft_book_order, HFT_OO_BLOCK_CAP, HFT
 vdma_ring_def(HftOoInboundDmaRing, 32, 16);
 vdma_ring_def(HftOoOutboundDmaRing, 32, 16);
 vtimer_wheel_def(HftOoQuoteTimerWheel, 6, 2, HFT_OO_MAX_ORDERS);
-vjournal_def(HftOoTrafficJournal, 128);
+vjournal_def(HftOoTrafficJournal, 256);
 vbatch_exchange_def(HftOoAuditBatchEx, struct hft_audit_req, struct hft_audit_ack, 16);
 
 // --- Deterministic Virtual Clock Helper ------------------------------------
@@ -308,6 +315,8 @@ veriObjC(sealed, final)
     HftOoQuoteTimerWheel   timers;
     uint64_t               traded_notional;
     uint32_t               rejected_adds;
+    uint32_t               unknown_modify_count;
+    uint32_t               unknown_cancel_count;
     uint16_t               expired_count;
 }
 - (bool)initWithArena:(struct veriobjc_stack *)arena
@@ -329,8 +338,11 @@ veriObjC(sealed, final)
               outOrderIds:(uint64_t *)out_ids
                maxExpired:(uint32_t)cap veriObjC(nolatency);
 - (bool)expireOrderId:(uint64_t)order_id veriObjC(nolatency);
+- (void)syncReplayClockTo:(vticks)now veriObjC(nolatency);
 
 - (uint32_t)rejectedAddCount veriObjC(pure, nolatency);
+- (uint32_t)unknownModifyCount veriObjC(pure, nolatency);
+- (uint32_t)unknownCancelCount veriObjC(pure, nolatency);
 - (uint32_t)slotCountUsed veriObjC(nolatency);
 - (bool)readOrderSlotAt:(uint32_t)idx
                outOrder:(struct hft_book_order *)out_order veriObjC(nolatency);
@@ -361,10 +373,12 @@ veriObjC(sealed, final)
         return false;
     }
     vtimer_wheel_init(&self->timers, start_tick);
-    self->backing_arena   = arena;
-    self->traded_notional = 0ULL;
-    self->rejected_adds   = 0u;
-    self->expired_count   = 0u;
+    self->backing_arena        = arena;
+    self->traded_notional      = 0ULL;
+    self->rejected_adds        = 0u;
+    self->unknown_modify_count = 0u;
+    self->unknown_cancel_count = 0u;
+    self->expired_count        = 0u;
     return true;
 }
 
@@ -386,23 +400,48 @@ veriObjC(sealed, final)
         (side != HFT_SIDE_BID && side != HFT_SIDE_ASK)) {
         return (HftBookAddResult){ .is_ok = false, .value = 0u, .err = HFT_BOOK_ERR_INVALID_ARG };
     }
-    uint32_t new_idx = vblocklist_len(&self->orders);
-    if (new_idx >= HFT_OO_MAX_ORDERS) {
-        self->rejected_adds++;
-        return (HftBookAddResult){ .is_ok = false, .value = 0u, .err = HFT_BOOK_ERR_CAPACITY_FULL };
+
+    // A1: Reclaim the lowest inactive slot before bumping a fresh vblocklist slot.
+    uint32_t total = vblocklist_len(&self->orders);
+    uint32_t target_idx = HFT_OO_MAX_ORDERS;
+    struct hft_book_order *reuse_slot = (struct hft_book_order *)NULL;
+    for (uint32_t i = 0u; i < total; ++i) {
+        struct hft_book_order *cand = (struct hft_book_order *)vblocklist_at(&self->orders, i);
+        if (cand && cand->active == 0u) {
+            target_idx = i;
+            reuse_slot = cand;
+            break;
+        }
     }
-    struct hft_book_order *slot = vblocklist_push_slot(&self->orders);
-    if (!slot) {
-        self->rejected_adds++;
-        return (HftBookAddResult){ .is_ok = false, .value = 0u, .err = HFT_BOOK_ERR_ARENA_EXHAUST };
+    if (!reuse_slot) {
+        if (total >= HFT_OO_MAX_ORDERS) {
+            self->rejected_adds++;
+            return (HftBookAddResult){ .is_ok = false, .value = 0u, .err = HFT_BOOK_ERR_CAPACITY_FULL };
+        }
+        target_idx = total;
+    } else if (reuse_slot->timer_slot != HFT_TIMER_NONE) {
+        (void)vtimer_wheel_cancel(&self->timers, reuse_slot->timer_slot);
+        reuse_slot->timer_slot = HFT_TIMER_NONE;
     }
 
+    // A4: Schedule TTL on the owned wheel BEFORE committing the order; never succeed timerless.
     uint32_t tslot = HFT_TIMER_NONE;
     if (add.ttl_ticks > 0ULL) {
         vdeadline dl = vdeadline_after(now, (vticks){ .raw = add.ttl_ticks });
-        if (vtimer_wheel_schedule(&self->timers, new_idx, dl) == VTIMER_OK) {
-            tslot = new_idx;
+        if (vtimer_wheel_schedule(&self->timers, target_idx, dl) != VTIMER_OK) {
+            self->rejected_adds++;
+            return (HftBookAddResult){ .is_ok = false, .value = 0u, .err = HFT_BOOK_ERR_TIMER_REFUSED };
         }
+        tslot = target_idx;
+    }
+
+    struct hft_book_order *slot = reuse_slot ? reuse_slot : vblocklist_push_slot(&self->orders);
+    if (!slot) {
+        if (tslot != HFT_TIMER_NONE) {
+            (void)vtimer_wheel_cancel(&self->timers, tslot);
+        }
+        self->rejected_adds++;
+        return (HftBookAddResult){ .is_ok = false, .value = 0u, .err = HFT_BOOK_ERR_ARENA_EXHAUST };
     }
 
     slot->order_id    = add.order_id;
@@ -412,12 +451,13 @@ veriObjC(sealed, final)
     slot->active      = 1u;
     slot->timer_slot  = tslot;
     slot->_pad        = 0ULL;
-    return (HftBookAddResult){ .is_ok = true, .value = new_idx, .err = 0u };
+    return (HftBookAddResult){ .is_ok = true, .value = target_idx, .err = 0u };
 }
 
 - (bool)modifyOrder:(struct hft_ev_mod_payload)mod veriObjC(nolatency) {
     struct hft_book_order *ord = [self findActiveOrderId:mod.order_id];
     if (!ord) {
+        self->unknown_modify_count++;
         return false;
     }
     ord->qty_lots = mod.qty_lots;
@@ -430,6 +470,7 @@ veriObjC(sealed, final)
 - (bool)cancelOrder:(struct hft_ev_cancel_payload)cancel veriObjC(nolatency) {
     struct hft_book_order *ord = [self findActiveOrderId:cancel.order_id];
     if (!ord) {
+        self->unknown_cancel_count++;
         return false;
     }
     if (ord->timer_slot != HFT_TIMER_NONE) {
@@ -534,8 +575,24 @@ veriObjC(sealed, final)
     return true;
 }
 
+- (void)syncReplayClockTo:(vticks)now veriObjC(nolatency) {
+    if (vticks_lt(self->timers.core.now, now)) {
+        uint32_t dummy[HFT_OO_MAX_ORDERS];
+        uint32_t n = 0u;
+        (void)vtimer_wheel_advance(&self->timers, now, dummy, HFT_OO_MAX_ORDERS, &n);
+    }
+}
+
 - (uint32_t)rejectedAddCount veriObjC(pure, nolatency) {
     return self->rejected_adds;
+}
+
+- (uint32_t)unknownModifyCount veriObjC(pure, nolatency) {
+    return self->unknown_modify_count;
+}
+
+- (uint32_t)unknownCancelCount veriObjC(pure, nolatency) {
+    return self->unknown_cancel_count;
 }
 
 - (uint32_t)slotCountUsed veriObjC(nolatency) {
@@ -618,15 +675,20 @@ veriObjC(sealed, final)
     }
     __builtin_memset(out_state, 0, sizeof(*out_state));
     [self computeSnapshot:&out_state->summary lastTick:last_tick ackedBatches:acked_batches];
+    out_state->allocated_slots      = total;
+    out_state->rejected_adds        = self->rejected_adds;
+    out_state->unknown_modify_count = self->unknown_modify_count;
+    out_state->unknown_cancel_count = self->unknown_cancel_count;
     for (uint32_t i = 0u; i < total; ++i) {
         const struct hft_book_order *ord =
             (const struct hft_book_order *)vblocklist_at(&self->orders, i);
         if (ord) {
-            out_state->slots[i].order_id_lo = (uint32_t)ord->order_id;
+            out_state->slots[i].order_id    = ord->order_id;
             out_state->slots[i].price_ticks = ord->price_ticks;
             out_state->slots[i].qty_lots    = ord->qty_lots;
             out_state->slots[i].side        = ord->side;
             out_state->slots[i].active      = ord->active;
+            out_state->slots[i]._pad        = 0u;
         }
     }
     return true;
@@ -634,26 +696,25 @@ veriObjC(sealed, final)
 
 - (bool)restoreFromPersistedState:(const struct hft_oo_persisted_state *)state
                            atTick:(vticks)tick veriObjC(cold) {
-    if (!state || !self->backing_arena) {
+    if (!state || !self->backing_arena || state->allocated_slots > HFT_OO_MAX_ORDERS) {
         return false;
     }
     if (vblocklist_init(&self->orders, self->backing_arena) != VBLOCKLIST_OK) {
         return false;
     }
     vtimer_wheel_init(&self->timers, tick);
-    self->traded_notional = state->summary.traded_notional;
-    self->expired_count   = state->summary.expired_count;
-    self->rejected_adds   = 0u;
+    self->traded_notional      = state->summary.traded_notional;
+    self->expired_count        = state->summary.expired_count;
+    self->rejected_adds        = state->rejected_adds;
+    self->unknown_modify_count = state->unknown_modify_count;
+    self->unknown_cancel_count = state->unknown_cancel_count;
 
-    for (uint32_t i = 0u; i < HFT_OO_MAX_ORDERS; ++i) {
-        if (state->slots[i].order_id_lo == 0u) {
-            break;
-        }
+    for (uint32_t i = 0u; i < state->allocated_slots; ++i) {
         struct hft_book_order *slot = vblocklist_push_slot(&self->orders);
         if (!slot) {
             return false;
         }
-        slot->order_id    = (uint64_t)state->slots[i].order_id_lo;
+        slot->order_id    = state->slots[i].order_id;
         slot->price_ticks = state->slots[i].price_ticks;
         slot->qty_lots    = state->slots[i].qty_lots;
         slot->side        = state->slots[i].side;
@@ -981,6 +1042,18 @@ veriObjC(sealed, final)
         return (HftPollResult){ .is_ok = true, .value = 0u, .err = 0u };
     }
 
+    // A3 Canonical Event Ordering (enforced once at the HftLedger boundary):
+    //   1. Pre-verify `HftLedger` has room for all `drained` wire records PLUS
+    //      1 trailing `TOB_DMA_TX` record before mutating any state.
+    //   2. For every valid decoded wire event, journal `WIRE_RX` FIRST via
+    //      `[self->ledger recordWireFrame:at:]`, and THEN apply to `HftOrderBook`.
+    //      Capacity/timer rejections on `ADD` are recorded in the journal and
+    //      re-derived deterministically by `HftOrderBook` during replay (`B1`),
+    //      so live book state is always a deterministic function of the journal.
+    if (![self->ledger hasRoomForRecords:drained + 1u]) {
+        return (HftPollResult){ .is_ok = false, .value = 0u, .err = HFT_POLL_ERR_JOURNAL_FULL };
+    }
+
     bool book_changed = false;
     for (uint32_t i = 0u; i < drained; ++i) {
         if (rx_lens[i] != sizeof(struct hft_wire_frame)) {
@@ -990,19 +1063,15 @@ veriObjC(sealed, final)
         if (vresult_is_ok(dec)) {
             HftDecodedEvent ev = vresult_unwrap_checked(dec);
 
-            uint32_t needed_records = book_changed ? 1u : 2u;
-            if (![self->ledger hasRoomForRecords:needed_records]) {
-                return (HftPollResult){ .is_ok = false, .value = i, .err = HFT_POLL_ERR_JOURNAL_FULL };
+            if (![self->ledger recordWireFrame:&rx_frames[i] at:now]) {
+                return (HftPollResult){
+                    .is_ok = false, .value = i, .err = HFT_POLL_ERR_JOURNAL_FULL
+                };
             }
 
             HftBookApplyResult app = [self->book applyDecodedEvent:ev at:now];
             if (vresult_is_ok(app)) {
                 struct hft_book_apply_outcome out = vresult_unwrap_checked(app);
-                if (![self->ledger recordWireFrame:&rx_frames[i] at:now]) {
-                    return (HftPollResult){
-                        .is_ok = false, .value = i, .err = HFT_POLL_ERR_JOURNAL_FULL
-                    };
-                }
                 book_changed = true;
                 if (out.fill_lots > 0u) {
                     struct hft_audit_req req = {
@@ -1197,6 +1266,8 @@ veriObjC(sealed, final)
 - (bool)hotStep:(struct hft_wire_frame)wire_msg veriObjC(nolatency);
 
 - (uint32_t)rejectedAddCount veriObjC(nolatency);
+- (uint32_t)unknownModifyCount veriObjC(nolatency);
+- (uint32_t)unknownCancelCount veriObjC(nolatency);
 - (HftOrderBook *)orderBook veriObjC(pure, nolatency);
 - (HftLedger *)eventLedger veriObjC(pure, nolatency);
 - (vticks)currentClockTicks veriObjC(nolatency);
@@ -1304,6 +1375,20 @@ veriObjC(sealed, final)
         return 0u;
     }
     return [self->book rejectedAddCount];
+}
+
+- (uint32_t)unknownModifyCount veriObjC(nolatency) {
+    if (!self->book) {
+        return 0u;
+    }
+    return [self->book unknownModifyCount];
+}
+
+- (uint32_t)unknownCancelCount veriObjC(nolatency) {
+    if (!self->book) {
+        return 0u;
+    }
+    return [self->book unknownCancelCount];
 }
 
 - (HftOrderBook *)orderBook veriObjC(pure, nolatency) {
@@ -1489,6 +1574,7 @@ static inline bool hft_oo_replay_apply_journal_record(
         if (vresult_is_ok(dec)) {
             HftDecodedEvent ev = vresult_unwrap_checked(dec);
             vticks ev_tick = { .raw = rec->tick_raw };
+            [rctx->book syncReplayClockTo:ev_tick];
             HftBookApplyResult app = [rctx->book applyDecodedEvent:ev at:ev_tick];
             rctx->last_tick = rec->tick_raw;
             if (vresult_is_ok(app)) {
