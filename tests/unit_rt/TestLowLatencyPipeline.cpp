@@ -385,3 +385,48 @@ TEST(LowLatencyPipelineTests, UnoverriddenBasePollableFailsClosed) {
     CHECK_EQUAL(1u, poll_err_code);
     CHECK_TRUE(runloop_rejected);
 }
+
+TEST(LowLatencyPipelineTests, SweepA2Full64BitOrderIdsSurviveSnapshotAndCheckpointReplay) {
+    struct hft_oo_probe_a2_report rep = {};
+    CHECK_TRUE(hft_oo_probe_sweep_a2_64bit_order_ids(&rep));
+    CHECK_EQUAL(1u, rep.live_active_orders);
+    CHECK_EQUAL(10010u, rep.live_best_bid_ticks);
+    CHECK_TRUE(rep.full_replay_ok);
+    CHECK_TRUE(rep.ckpt_replay_ok);
+}
+
+TEST(LowLatencyPipelineTests, SweepA3CanonicalJournalFirstOrderingNeverDivergesOnFailedAppend) {
+    struct hft_oo_probe_a3_report rep = {};
+    CHECK_TRUE(hft_oo_probe_sweep_a3_journal_first_invariants(&rep));
+    CHECK_EQUAL(1u, rep.live_rejected_adds);
+    CHECK_EQUAL(1u, rep.replayed_rejected_adds);
+    CHECK_TRUE(rep.rejected_add_replay_matches);
+    CHECK_TRUE(rep.failed_append_replay_matches_live);
+}
+
+TEST(LowLatencyPipelineTests, SweepA4TimerWheelRefusalFailsAddNeverTimerless) {
+    struct hft_oo_probe_a4_report rep = {};
+    CHECK_TRUE(hft_oo_probe_sweep_a4_timer_refusal_fails_add(&rep));
+    CHECK_EQUAL(0u, rep.live_active_orders);
+    CHECK_TRUE(rep.live_rejected_adds >= 1u);
+    CHECK_TRUE(rep.replay_ok);
+}
+
+TEST(LowLatencyPipelineTests, SweepA6UnknownOrderModifyAndCancelTrackedAndReplayMatches) {
+    struct hft_oo_probe_a6_report rep = {};
+    CHECK_TRUE(hft_oo_probe_sweep_a6_unknown_modify_and_cancel(&rep));
+    CHECK_EQUAL(1u, rep.live_unknown_modifies);
+    CHECK_EQUAL(1u, rep.live_unknown_cancels);
+    CHECK_EQUAL(1u, rep.replayed_unknown_modifies);
+    CHECK_EQUAL(1u, rep.replayed_unknown_cancels);
+    CHECK_TRUE(rep.replay_ok);
+}
+
+TEST(LowLatencyPipelineTests, SweepA1SlotReclamationAcross65AddCancelCycles) {
+    struct hft_oo_probe_a1_report rep = {};
+    CHECK_TRUE(hft_oo_probe_sweep_a1_slot_reclamation_65_cycles(&rep));
+    CHECK_EQUAL(1u, rep.live_active_orders);
+    CHECK_EQUAL(10555u, rep.live_best_bid_ticks);
+    CHECK_TRUE(rep.full_replay_ok);
+    CHECK_TRUE(rep.ckpt_replay_ok);
+}

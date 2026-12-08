@@ -57,6 +57,47 @@ bool hft_oo_probe_unoverridden_pollable_fails_closed(
     bool *out_runloop_step_rejected
 );
 
+struct hft_oo_probe_a2_report {
+    uint32_t live_active_orders;
+    uint32_t live_best_bid_ticks;
+    bool     full_replay_ok;
+    bool     ckpt_replay_ok;
+};
+
+struct hft_oo_probe_a3_report {
+    uint32_t live_rejected_adds;
+    uint32_t replayed_rejected_adds;
+    bool     rejected_add_replay_matches;
+    bool     failed_append_replay_matches_live;
+};
+
+struct hft_oo_probe_a4_report {
+    uint32_t live_active_orders;
+    uint32_t live_rejected_adds;
+    bool     replay_ok;
+};
+
+struct hft_oo_probe_a6_report {
+    uint32_t live_unknown_modifies;
+    uint32_t live_unknown_cancels;
+    uint32_t replayed_unknown_modifies;
+    uint32_t replayed_unknown_cancels;
+    bool     replay_ok;
+};
+
+struct hft_oo_probe_a1_report {
+    uint32_t live_active_orders;
+    uint32_t live_best_bid_ticks;
+    bool     full_replay_ok;
+    bool     ckpt_replay_ok;
+};
+
+bool hft_oo_probe_sweep_a2_64bit_order_ids(struct hft_oo_probe_a2_report *out_rep);
+bool hft_oo_probe_sweep_a3_journal_first_invariants(struct hft_oo_probe_a3_report *out_rep);
+bool hft_oo_probe_sweep_a4_timer_refusal_fails_add(struct hft_oo_probe_a4_report *out_rep);
+bool hft_oo_probe_sweep_a6_unknown_modify_and_cancel(struct hft_oo_probe_a6_report *out_rep);
+bool hft_oo_probe_sweep_a1_slot_reclamation_65_cycles(struct hft_oo_probe_a1_report *out_rep);
+
 #ifdef __cplusplus
 }
 #endif
