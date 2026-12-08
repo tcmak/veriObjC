@@ -8,6 +8,7 @@ extern "C" {
 #include <host/latency_gate.h>
 #include <host/survivor_report.h>
 #include "../../examples/lowlatency/feed_book_pipeline.h"
+#include "HftOoPipelineProbe.h"
 }
 
 TEST_GROUP(LowLatencyPipelineTests) {};
@@ -301,4 +302,74 @@ TEST(LowLatencyPipelineTests, GoldenPipelineFixturesAndSurvivorGateVerifyBitExac
     regressed_br.unproven_branches = rx_expected.unproven_branches + 1u;
     CHECK_EQUAL(RT_SURVIVOR_DIFF_NEW_UNPROVEN_BRANCH,
                 rt_survivor_diff_audit(&rx_expected, &regressed_br, &sdiff));
+}
+
+TEST(LowLatencyPipelineTests, ObjectStylePollableHierarchyMatchesGoldenFixturesBitExact) {
+    alignas(8) static uint8_t expected_jnl[8192];
+    alignas(8) static uint8_t expected_ckpt[512];
+    alignas(8) static uint8_t expected_final[512];
+
+    veriobjc_host_io_result jnl_io = veriobjc_host_load_file_staged(
+        VERIOBJC_SOURCE_DIR "/fixtures/journal_v1/accept/hft_pipeline_v1.bin",
+        expected_jnl, sizeof(expected_jnl));
+    veriobjc_host_io_result ckpt_io = veriobjc_host_load_file_staged(
+        VERIOBJC_SOURCE_DIR "/fixtures/journal_v1/accept/hft_pipeline_v1_ckpt.bin",
+        expected_ckpt, sizeof(expected_ckpt));
+    veriobjc_host_io_result final_io = veriobjc_host_load_file_staged(
+        VERIOBJC_SOURCE_DIR "/fixtures/journal_v1/accept/hft_pipeline_v1_state.bin",
+        expected_final, sizeof(expected_final));
+
+    CHECK_TRUE(vresult_is_ok(jnl_io));
+    CHECK_TRUE(vresult_is_ok(ckpt_io));
+    CHECK_TRUE(vresult_is_ok(final_io));
+
+    struct veriobjc_host_byte_slice jnl_sl   = vresult_unwrap_checked(jnl_io);
+    struct veriobjc_host_byte_slice ckpt_sl  = vresult_unwrap_checked(ckpt_io);
+    struct veriobjc_host_byte_slice final_sl = vresult_unwrap_checked(final_io);
+
+    alignas(8) static uint8_t oo_jnl[8192];
+    alignas(8) static uint8_t oo_ckpt[512];
+    alignas(8) static uint8_t oo_final[512];
+    size_t oo_jnl_len = 0u;
+    size_t oo_ckpt_len = 0u;
+    size_t oo_final_len = 0u;
+    uint64_t oo_ckpt_seq = 0ULL;
+
+    CHECK_TRUE(hft_oo_probe_run_reference_feed(
+        oo_jnl, sizeof(oo_jnl), &oo_jnl_len,
+        oo_ckpt, sizeof(oo_ckpt), &oo_ckpt_len,
+        oo_final, sizeof(oo_final), &oo_final_len,
+        &oo_ckpt_seq));
+
+    CHECK_EQUAL(6ULL, oo_ckpt_seq);
+    CHECK_EQUAL(jnl_sl.len, oo_jnl_len);
+    CHECK_EQUAL(ckpt_sl.len, oo_ckpt_len);
+    CHECK_EQUAL(final_sl.len, oo_final_len);
+    MEMCMP_EQUAL(jnl_sl.data, oo_jnl, jnl_sl.len);
+    MEMCMP_EQUAL(ckpt_sl.data, oo_ckpt, ckpt_sl.len);
+    MEMCMP_EQUAL(final_sl.data, oo_final, final_sl.len);
+}
+
+TEST(LowLatencyPipelineTests, ObjectStyleOrderBookNineOrdersFullBookRejectionAndJournalErrorChecks) {
+    struct hft_oo_probe_nine_report nine_rep = {};
+    CHECK_TRUE(hft_oo_probe_run_nine_orders_and_replay(&nine_rep));
+    CHECK_EQUAL(9u, nine_rep.live_active_orders);
+    CHECK_EQUAL(10099u, nine_rep.live_best_bid_ticks);
+    CHECK_EQUAL(9u, nine_rep.replayed_active_orders);
+    CHECK_EQUAL(10099u, nine_rep.replayed_best_bid_ticks);
+    CHECK_TRUE(nine_rep.compat_v1_rejected_truncation);
+    CHECK_TRUE(nine_rep.full_replay_ok);
+    CHECK_TRUE(nine_rep.ckpt_replay_ok);
+    CHECK_TRUE(nine_rep.ckpt_records_replayed > 0u);
+    CHECK_TRUE(nine_rep.ckpt_records_replayed < nine_rep.full_records_replayed);
+
+    struct hft_oo_probe_capacity_report cap_rep = {};
+    CHECK_TRUE(hft_oo_probe_run_full_book_and_journal_error_checks(&cap_rep));
+    CHECK_EQUAL(64u, cap_rep.max_orders_constant);
+    CHECK_EQUAL(cap_rep.max_orders_constant, cap_rep.live_active_orders);
+    CHECK_EQUAL(cap_rep.max_orders_constant, cap_rep.replayed_active_orders);
+    CHECK_TRUE(cap_rep.direct_add_when_full_returned_err);
+    CHECK_TRUE(cap_rep.rejected_adds >= 2u);
+    CHECK_TRUE(cap_rep.full_book_replay_ok);
+    CHECK_TRUE(cap_rep.step_failed_closed_on_journal_full);
 }

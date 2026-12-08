@@ -193,12 +193,19 @@ if(BUILD_TESTING)
         tests/unit_rt/TestRtFreestandingMem.cpp
         tests/unit_rt/HftShimHostedProbe.c
         tests/unit_rt/HftShimBareMetalProbe.c
+        tests/unit_rt/HftOoPipelineProbe.m
         rt/src/veriobjc_runtime.c
         rt/src/veriobjc_mem.c
     )
     set_source_files_properties(
         tests/unit_rt/TestRtFreestandingMem.cpp
         PROPERTIES COMPILE_OPTIONS "-fno-builtin"
+    )
+    set_source_files_properties(
+        tests/unit_rt/HftOoPipelineProbe.m
+        PROPERTIES
+            LANGUAGE C
+            COMPILE_OPTIONS "-x;objective-c;-Wno-objc-root-class;-fblocks;-Xclang;-load;-Xclang;$<TARGET_FILE:VeriObjCPlugin>;-Xclang;-add-plugin;-Xclang;veriobjc-check;-fpass-plugin=$<TARGET_FILE:VeriObjCPlugin>"
     )
 
     target_compile_definitions(unit_rt_tests PRIVATE
@@ -321,6 +328,10 @@ set_target_properties(VeriObjCPlugin PROPERTIES
     PREFIX "lib"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
 )
+
+if(VERIOBJC_BUILD_TESTS)
+    add_dependencies(unit_rt_tests VeriObjCPlugin)
+endif()
 
 # ---------------------------------------------------------------------------
 # SDK Compiler Wrapper (veriobjc-cc) & Relocatable Install Layout (Task 6.0.1)

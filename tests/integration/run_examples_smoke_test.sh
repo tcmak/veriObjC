@@ -64,6 +64,7 @@ done
 RT_ARCHIVE="$(dirname "$PLUGIN_PATH")/libveriobjc_rt.a"
 REQUIRED_LOWLATENCY=(
     "pipeline.m"
+    "pipeline_oo.m"
     "blocklist_orderbook.m"
     "arena_trace_sweep.m"
     "false_sharing_bench.m"
