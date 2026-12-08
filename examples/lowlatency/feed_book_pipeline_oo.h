@@ -620,10 +620,7 @@ veriObjC(sealed, final)
 
 __attribute__((objc_root_class))
 veriObjC(sealed)
-@interface HftPollable {
-@protected
-    uint32_t poll_slot_id;
-}
+@interface HftPollable
 - (HftPollResult)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency);
 @end
 
@@ -631,7 +628,8 @@ veriObjC(sealed)
 - (HftPollResult)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency) {
     (void)now;
     (void)budget;
-    return (HftPollResult){ .is_ok = true, .value = 0u, .err = 0u };
+    // Fail closed (A5 / LG-014): concrete @sealed subclasses must override -poll:budget:.
+    return (HftPollResult){ .is_ok = false, .value = 0u, .err = HFT_POLL_ERR_INVALID_STATE };
 }
 @end
 
@@ -658,7 +656,6 @@ veriObjC(sealed, final)
                   book:(HftOrderBook *)book_ptr
                journal:(HftOoTrafficJournal *)journal_ptr
               lastTick:(uint64_t *)last_tick_ptr veriObjC(cold) {
-    self->poll_slot_id    = 0u;
     self->timers          = timers_ptr;
     self->book            = book_ptr;
     self->journal         = journal_ptr;
@@ -731,7 +728,6 @@ veriObjC(sealed, final)
             auditBatch:(HftOoAuditBatchEx *)batch_ptr
               lastTick:(uint64_t *)last_tick_ptr
           ackedBatches:(uint16_t *)acked_ptr veriObjC(cold) {
-    self->poll_slot_id       = 1u;
     self->rx_ring            = rx_ptr;
     self->tx_ring            = tx_ptr;
     self->book               = book_ptr;
@@ -916,7 +912,6 @@ veriObjC(sealed, final)
               journal:(HftOoTrafficJournal *)journal_ptr
          ackedBatches:(uint16_t *)acked_ptr
              lastTick:(uint64_t *)last_tick_ptr veriObjC(cold) {
-    self->poll_slot_id    = 2u;
     self->audit_batch     = batch_ptr;
     self->journal         = journal_ptr;
     self->acked_batches   = acked_ptr;
@@ -1088,12 +1083,6 @@ veriObjC(sealed, final)
 - (bool)enqueueWireFrame:(struct hft_wire_frame)frame veriObjC(nolatency);
 - (bool)stepSteady veriObjC(nolatency);
 - (bool)hotStep:(struct hft_wire_frame)wire_msg veriObjC(nolatency);
-
-- (HftBookAddResult)tryDirectAddOrderId:(uint64_t)order_id
-                                   side:(uint16_t)side
-                             priceTicks:(uint32_t)price_ticks
-                                qtyLots:(uint32_t)qty_lots
-                               ttlTicks:(uint64_t)ttl_ticks veriObjC(nolatency);
 - (uint32_t)rejectedAddCount veriObjC(nolatency);
 
 - (void)computeSnapshot:(struct hft_book_snapshot_v1 *)out_snap veriObjC(nolatency);
@@ -1211,24 +1200,6 @@ veriObjC(sealed, final)
         return false;
     }
     return [self stepSteady];
-}
-
-- (HftBookAddResult)tryDirectAddOrderId:(uint64_t)order_id
-                                   side:(uint16_t)side
-                             priceTicks:(uint32_t)price_ticks
-                                qtyLots:(uint32_t)qty_lots
-                               ttlTicks:(uint64_t)ttl_ticks veriObjC(nolatency) {
-    if (!self->book || !self->vclock) {
-        return (HftBookAddResult){ .is_ok = false, .value = 0u, .err = HFT_BOOK_ERR_INVALID_ARG };
-    }
-    vticks now = sys0_virtual_clock_read(self->vclock);
-    return [self->book addOrderId:order_id
-                             side:side
-                       priceTicks:price_ticks
-                          qtyLots:qty_lots
-                         ttlTicks:ttl_ticks
-                              now:now
-                           timers:&self->timers];
 }
 
 - (uint32_t)rejectedAddCount veriObjC(nolatency) {

@@ -59,7 +59,13 @@ static int verify_nine_concurrent_orders_oo_(void) {
         uint16_t kind = ((i & 1u) == 0u) ? HFT_MSG_ADD_BID : HFT_MSG_ADD_ASK;
         uint32_t px   = ((i & 1u) == 0u) ? (10000u + i) : (10200u + i);
         if (![pipeline enqueueWireFrame:(struct hft_wire_frame){
-                (uint64_t)(200u + i), 500ULL, px, 10u + i, kind, 1u, i + 1u }]) {
+                .order_id      = (uint64_t)(200u + i),
+                .ttl_ticks     = 500ULL,
+                .price_ticks   = px,
+                .qty_lots      = 10u + i,
+                .msg_kind      = kind,
+                .instrument_id = 1u,
+                .wire_seq      = i + 1u }]) {
             return 21;
         }
     }
@@ -83,7 +89,13 @@ static int verify_nine_concurrent_orders_oo_(void) {
         uint16_t kind = (i == 8u || (i & 1u) == 0u) ? HFT_MSG_ADD_BID : HFT_MSG_ADD_ASK;
         uint32_t px   = (i == 8u) ? 10099u : (((i & 1u) == 0u) ? (10000u + i) : (10200u + i));
         if (![pipeline enqueueWireFrame:(struct hft_wire_frame){
-                (uint64_t)(200u + i), 500ULL, px, 10u + i, kind, 1u, i + 1u }]) {
+                .order_id      = (uint64_t)(200u + i),
+                .ttl_ticks     = 500ULL,
+                .price_ticks   = px,
+                .qty_lots      = 10u + i,
+                .msg_kind      = kind,
+                .instrument_id = 1u,
+                .wire_seq      = i + 1u }]) {
             return 24;
         }
     }
@@ -166,9 +178,21 @@ int run_hft_oo_reference_pipeline(void) {
     // Tick 1010: resting Bid #101 (TTL 40 -> expires 1050) + resting Ask #102 (TTL 200)
     sys0_virtual_clock_advance(&vclk, 10ULL);
     if (![pipeline enqueueWireFrame:(struct hft_wire_frame){
-            101ULL, 40ULL, 10000u, 50u, HFT_MSG_ADD_BID, 1u, 1u }] ||
+            .order_id      = 101ULL,
+            .ttl_ticks     = 40ULL,
+            .price_ticks   = 10000u,
+            .qty_lots      = 50u,
+            .msg_kind      = HFT_MSG_ADD_BID,
+            .instrument_id = 1u,
+            .wire_seq      = 1u }] ||
         ![pipeline enqueueWireFrame:(struct hft_wire_frame){
-            102ULL, 200ULL, 10005u, 40u, HFT_MSG_ADD_ASK, 1u, 2u }] ||
+            .order_id      = 102ULL,
+            .ttl_ticks     = 200ULL,
+            .price_ticks   = 10005u,
+            .qty_lots      = 40u,
+            .msg_kind      = HFT_MSG_ADD_ASK,
+            .instrument_id = 1u,
+            .wire_seq      = 2u }] ||
         ![pipeline stepSteady]) {
         return 2;
     }
@@ -176,9 +200,21 @@ int run_hft_oo_reference_pipeline(void) {
     // Tick 1020: tighter Bid #103 + Modify Ask #102 -> mark V1-compatible checkpoint (seq = 6)
     sys0_virtual_clock_advance(&vclk, 10ULL);
     if (![pipeline enqueueWireFrame:(struct hft_wire_frame){
-            103ULL, 200ULL, 10002u, 30u, HFT_MSG_ADD_BID, 1u, 3u }] ||
+            .order_id      = 103ULL,
+            .ttl_ticks     = 200ULL,
+            .price_ticks   = 10002u,
+            .qty_lots      = 30u,
+            .msg_kind      = HFT_MSG_ADD_BID,
+            .instrument_id = 1u,
+            .wire_seq      = 3u }] ||
         ![pipeline enqueueWireFrame:(struct hft_wire_frame){
-            102ULL, 0ULL, 10005u, 60u, HFT_MSG_MODIFY_QTY, 1u, 4u }] ||
+            .order_id      = 102ULL,
+            .ttl_ticks     = 0ULL,
+            .price_ticks   = 10005u,
+            .qty_lots      = 60u,
+            .msg_kind      = HFT_MSG_MODIFY_QTY,
+            .instrument_id = 1u,
+            .wire_seq      = 4u }] ||
         ![pipeline stepSteady]) {
         return 3;
     }
@@ -196,7 +232,13 @@ int run_hft_oo_reference_pipeline(void) {
     // Tick 1030: Trade 20 lots on Bid #103 -> cold drain -> Tick 1060 expire #101 + cancel #103
     sys0_virtual_clock_advance(&vclk, 10ULL);
     if (!hft_oo_pipeline_hot_step(pipeline, (struct hft_wire_frame){
-            103ULL, 0ULL, 10002u, 20u, HFT_MSG_TRADE, 1u, 5u })) {
+            .order_id      = 103ULL,
+            .ttl_ticks     = 0ULL,
+            .price_ticks   = 10002u,
+            .qty_lots      = 20u,
+            .msg_kind      = HFT_MSG_TRADE,
+            .instrument_id = 1u,
+            .wire_seq      = 5u })) {
         return 5;
     }
 
@@ -207,7 +249,13 @@ int run_hft_oo_reference_pipeline(void) {
 
     sys0_virtual_clock_advance(&vclk, 30ULL);
     if (!hft_oo_pipeline_hot_step(pipeline, (struct hft_wire_frame){
-            103ULL, 0ULL, 0u, 0u, HFT_MSG_CANCEL, 1u, 6u })) {
+            .order_id      = 103ULL,
+            .ttl_ticks     = 0ULL,
+            .price_ticks   = 0u,
+            .qty_lots      = 0u,
+            .msg_kind      = HFT_MSG_CANCEL,
+            .instrument_id = 1u,
+            .wire_seq      = 6u })) {
         return 7;
     }
 

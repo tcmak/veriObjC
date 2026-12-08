@@ -42,8 +42,8 @@ If `vtimer_wheel_schedule` refuses, `addOrderId` still reports success and the o
 
 A subclass that forgets to override `poll:budget:` inherits the base version, which reports success with zero work: a silently missing poller on a live feed. This violates the house fail-closed default.
 
-- [ ] Failing test: an un-overridden subclass polled through a base pointer must produce an error, never success.
-- [ ] Fix: base `poll:` returns `HFT_POLL_ERR_INVALID_STATE` (or the dialect grows an abstract-method concept; if so, that is a friction-log entry, see C4).
+- [x] Failing test: an un-overridden subclass polled through a base pointer must produce an error, never success (`UnoverriddenBasePollableFailsClosed` in `TestLowLatencyPipeline.cpp`, Red `f5d6074`).
+- [x] Fix: base `poll:budget:` returns `HFT_POLL_ERR_INVALID_STATE`, and the compile-time `veriObjC(abstract)` enforcement ask is logged as **`LG-014`** in `docs/veriobjc-lowlatency-frictions.md`.
 
 ### A6. Unknown-order modifies and cancels are invisible
 
@@ -56,7 +56,7 @@ A subclass that forgets to override `poll:budget:` inherits the base version, wh
 
 It mutates the book with no journal record, and nothing in the driver calls it: dead code that also breaks the replay invariant if ever used.
 
-- [ ] Failing test: none needed; delete it, or if the effects-report audit needs a direct path, journal it like every other mutation and rename it honestly.
+- [x] Failing test: none needed; deleted `tryDirectAddOrderId:side:priceTicks:qtyLots:ttlTicks:` from `HftFeedPipeline` (`HftOoPipelineProbe.m` now drives all pipeline full-book rejections exclusively through the journaled wire path and checks direct `vresult` error return on `HftOrderBook` after replay verification).
 
 ## Part B · Structural refactorings (Fowler catalog)
 
@@ -117,8 +117,8 @@ One class currently mixes `vresult` (add), `bool` (modify/cancel/expire/build…
 
 ### B9. Dead code and polish
 
-- [ ] Remove `poll_slot_id`: written in all three inits (0, 1, 2), never read.
-- [ ] Designated initializers for the 7-field wire-frame literals in `pipeline_oo.m` (C23 has them; positional integers for a typed frame are a decoding bug waiting to happen).
+- [x] Remove `poll_slot_id`: written in all three inits (0, 1, 2), never read.
+- [x] Designated initializers for the 7-field wire-frame literals in `pipeline_oo.m` (and `HftOoPipelineProbe.m`).
 
 ### B10. Two-phase init and the guards that never sleep
 
@@ -172,9 +172,9 @@ Cross-checking the initial `all-A-then-B` order against `feed_book_pipeline_oo.h
 ### The 4 Execution Phases
 
 - **Phase 1 — Front-Door Hygiene & Fail-Closed Base (`A7` → `A5` → `B9`):**
-  - [ ] **`A7`**: Delete unjournaled `tryDirectAddOrderId:` back door from `HftFeedPipeline` (test direct capacity rejection on a standalone `HftOrderBook` + journaled pipeline path).
-  - [ ] **`A5`** *(Red → Green + `LG-014`)*: Make base `-[HftPollable poll:budget:]` fail closed (`HFT_POLL_ERR_INVALID_STATE`) when a subclass forgets to override `-poll:budget:`; log `LG-014` (`veriObjC(abstract)` ask for `@sealed` hierarchies).
-  - [ ] **`B9`**: Remove dead `poll_slot_id` ivar/writes across `HftPollable` and its 3 subclasses; convert all 7-field `hft_wire_frame` literals in `pipeline_oo.m` and `HftOoPipelineProbe.m` to C23 designated initializers.
+  - [x] **`A7`**: Delete unjournaled `tryDirectAddOrderId:` back door from `HftFeedPipeline` (test direct capacity rejection on `HftOrderBook` after replay + journaled pipeline path).
+  - [x] **`A5`** *(Red `f5d6074` → Green + `LG-014`)*: Make base `-[HftPollable poll:budget:]` fail closed (`HFT_POLL_ERR_INVALID_STATE`) when a subclass forgets to override `-poll:budget:`; log `LG-014` (`veriObjC(abstract)` ask for `@sealed` hierarchies).
+  - [x] **`B9`**: Remove dead `poll_slot_id` ivar/writes across `HftPollable` and its 3 subclasses; convert all 7-field `hft_wire_frame` literals in `pipeline_oo.m` and `HftOoPipelineProbe.m` to C23 designated initializers.
 
 - **Phase 2 — Behaviour-Preserving Structural Seams (`B7` → `B3 + B5 + B4` → `B2` → `B1`):**
   - [ ] **`B7`**: Split legacy 8-slot Compat-V1 scaffolding (`hft_persisted_state_v1`, V1 snapshot/checkpoint/replay helpers) into `examples/lowlatency/feed_book_pipeline_compat_v1.h` with explicit deletion condition.

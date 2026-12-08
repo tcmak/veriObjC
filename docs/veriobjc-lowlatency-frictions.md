@@ -102,3 +102,11 @@ Per Phase 7a Rule 8 and the Part C friction-log discipline (`phase-7-kickoff-7a-
 - Candidate:     7f.6
 - Recommendation: fix in `Task 7f.6` — extend `inspectAssignmentLHS` in `CfgDataflowChecks.cpp` to unwrap `ObjCIvarRefExpr` (`self->ivar` treated as a pointer-dereference sink on `self` at `Depth = 0`) and extend callee parameter-sink summaries across `ObjCMessageExpr` / closed-world `@sealed` overrides (paired with Red/Green negative + valid-twin plugin tests alongside `LG-011`).
 - Status:        open
+
+### LG-014: `@sealed` Base Classes Lack Compile-Time `abstract` Method Enforcement, Requiring Runtime Fail-Closed Base Stubs
+- Found while:   Task 7f.4 Sweep Phase 1 (`A5` / `C4` in `veriobjc-object-style-refactoring-plan-7f-4-sweep.md`) / `examples/lowlatency/feed_book_pipeline_oo.h` (`HftPollable -poll:budget:`), `compiler/src/AstBanChecks.cpp`, `compiler/src/StaticDispatchLowering.cpp`
+- Symptom:       Because Objective-C requires every `@interface` with an `@implementation` to define all declared methods (or leave bodyless methods rejected as opaque by `VOBJC-MEM-031`), a `@sealed` base class like `HftPollable` must provide a fallback `-poll:budget:` method body. If a concrete `@final` subclass forgets to override `-poll:budget:`, `VOBJC-DYN-019`, `VOBJC-MEM-031`, and `VeriObjCStaticDispatchPass` all silently resolve the subclass's dispatch entry to `-[HftPollable poll:budget:]` instead of rejecting the incomplete subclass at compile time.
+- Workaround:    Make `-[HftPollable poll:budget:]` fail closed at runtime (`return (HftPollResult){ .is_ok = false, .value = 0u, .err = HFT_POLL_ERR_INVALID_STATE }`, verified by `UnoverriddenBasePollableFailsClosed` in `TestLowLatencyPipeline.cpp`), never fail open with zero work.
+- Candidate:     7c / Dialect v0 (`veriObjC(abstract)`)
+- Recommendation: defer to post-7f dialect backlog — add a `veriObjC(abstract)` method/class annotation for `@sealed` bases so `VeriObjCVisitor` / `finalizeTranslationUnitAudits()` rejects both (a) direct `veriobjc_alloc_sealed` instantiation of an abstract base and (b) any concrete `@sealed` leaf subclass that fails to implement an inherited `veriObjC(abstract)` selector at compile time.
+- Status:        open
