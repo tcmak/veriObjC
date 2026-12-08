@@ -519,6 +519,7 @@
         "tests/plugin/negative/test_banned_unchecked_vresult.m"
       ],
       "ban_corpus_tests": [
+        "examples/banned/valid_objc_orderbook_unchecked_add_vresult.m",
         "examples/banned/valid_objc_unchecked_vresult.m"
       ],
       "replacement": "Guard '.value' reads with if (res.is_ok) or if (!res.is_ok) return"

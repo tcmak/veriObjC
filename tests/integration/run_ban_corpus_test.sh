@@ -210,6 +210,9 @@ for corpus_file in "$REPO_ROOT"/examples/banned/valid_objc_*.m; do
         valid_objc_override_missing_effect_annotation.m)
             EXPECTED_DIAG="Method override contract mismatch"
             ;;
+        valid_objc_orderbook_unchecked_add_vresult.m)
+            EXPECTED_DIAG="Unchecked vresult access"
+            ;;
         *)
             echo "[FAIL] Unmapped corpus file $base_name in Ban Registry!"
             exit 1

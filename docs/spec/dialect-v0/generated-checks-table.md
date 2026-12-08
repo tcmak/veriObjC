@@ -10,7 +10,7 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 
 - **Registered Check Descriptors:** `67`
 - **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `103`
-- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `60`
+- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `61`
 - **Checks by Enforcement Stage:** `SEMA`: 1, `AST`: 56, `CFG`: 9, `SMT`: 1
 
 ---
@@ -58,7 +58,7 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 | `VOBJC-MEM-011` | `AST` | `AstBanChecks.cpp` | Reject @shared reference-counted retain operations outside @cold quarantine. | `"VeriObjC Violation: @shared retain permitted only in @cold"` | `test_banned_shared_nolatency.m` | `valid_objc_shared_nolatency.m` | Scoped data stacks, veriobjc_pool, or vweak handles |
 | `VOBJC-MEM-012` | `AST` | `AstBanChecks.cpp` | Reject intermediate value copies of veriobjc_inplace_only types. | `"VeriObjC Violation: Intermediate copy of built-in-place type"` | `test_banned_temp_copy_inplace.m` | — | Destination-slot construction via veriobjc_push_inplace |
 | `VOBJC-MEM-013` | `AST` | `AstBanChecks.cpp` | Reject cycles in compile-time static task DAG declarations (veriobjc_dag_edge). | `"VeriObjC Violation: Cycle detected in static task DAG"` | `test_banned_dag_cycle.m` | — | Acyclic static task topologies with bounded critical-path WCET |
-| `VOBJC-MEM-014` | `CFG` | `ContainerChecks.cpp` | Reject reading vresult '.value' without proving '.is_ok' in an enclosing branch or early-return guard. | `"VeriObjC Violation: Unchecked vresult access"` | `test_banned_unchecked_vresult.m` | `valid_objc_unchecked_vresult.m` | Guard '.value' reads with if (res.is_ok) or if (!res.is_ok) return |
+| `VOBJC-MEM-014` | `CFG` | `ContainerChecks.cpp` | Reject reading vresult '.value' without proving '.is_ok' in an enclosing branch or early-return guard. | `"VeriObjC Violation: Unchecked vresult access"` | `test_banned_unchecked_vresult.m` | `valid_objc_orderbook_unchecked_add_vresult.m`, `valid_objc_unchecked_vresult.m` | Guard '.value' reads with if (res.is_ok) or if (!res.is_ok) return |
 | `VOBJC-MEM-015` | `AST` | `ContainerChecks.cpp` | Reject initializing a second live growable vstack_array on the same veriobjc_stack. | `"VeriObjC Violation: Second live vstack_array"` | `test_banned_two_stack_arrays.m` | `valid_objc_two_stack_arrays.m` | Separate veriobjc_stack instances or disjoint nested VERIOBJC_SCOPED_STACK lifetimes |
 | `VOBJC-MEM-016` | `AST` | `ContainerChecks.cpp` | Reject static push sequences exceeding a VVector container's declared capacity. | `"VeriObjC Violation: vvector push exceeds static capacity"` | `test_banned_vvector_macro_overflow8.m`, `test_banned_vvector_overflow.m` | `valid_objc_vvector_overflow.m` | Size VVector_decl / VVector capacity N >= worst-case burst count |
 | `VOBJC-MEM-017` | `AST` | `ContainerChecks.cpp` | Reject value-carrier allocation/return of Objective-C interfaces lacking @flat @final @sealed (VG-006). | `"cannot be allocated or returned by value: only @flat @final @sealed interfaces support value semantics (VG-006)"` | `test_banned_nonflat_interface_by_value.m` | `valid_objc_nonflat_interface_by_value.m` | Mark value-carried interfaces @flat @final @sealed or pass arena pointers |

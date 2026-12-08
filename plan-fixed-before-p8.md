@@ -152,8 +152,8 @@ Done when: one spelling appears in code and docs, and a gate keeps it that way. 
 The examples read as C with macros. This step rewrites one slice of the flagship with classes to find out whether the object model earns its place. The tasks live in **veriObjC — object-style examples plan** (separate document).
 
 - [x] Step 0 there: check that effect checks follow sealed dispatch (`VOBJC-DYN-019` override restatement + `VOBJC-MEM-031` closed-world `@sealed` message-send effect verification, `LG-010`). Do this even if the rest waits; step 7f.5 needs the answer.
-- [ ] Step 1 there: Pollable as a sealed hierarchy.
-- [ ] Step 2 there: OrderBook as a `@final` class that owns its capacity rule. This also fixes the ninth-order finding: replay returns false while the live path reports nothing.
+- [x] Step 1 there: Pollable as a sealed hierarchy (`HftPollable` + 3 `veriObjC(sealed, final)` subclasses in `examples/lowlatency/feed_book_pipeline_oo.h` & `pipeline_oo.m`; bit-exact replay of `fixtures/journal_v1/accept/hft_pipeline_v1{,_ckpt,_state}.bin`).
+- [x] Step 2 there: OrderBook as a `@final` class (`HftOrderBook`) that owns its capacity rule (`@private` `vblocklist`, `vresult` on `add`, pre-journal capacity check, checked `vjournal_*` returns, shared `HFT_OO_MAX_ORDERS = 64` + fail-closed V1 compat snapshot, 9-order + 65th-order full-book + journal-saturation tests).
 - [ ] Step 3 there: compare the object version against the callback version.
 - [ ] Step 4 there: decide and record the outcome.
 

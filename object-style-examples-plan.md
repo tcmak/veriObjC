@@ -34,24 +34,24 @@ Done when: both negatives and the positive are in the plugin suite with the expe
 
 The three poll callbacks in `examples/lowlatency/feed_book_pipeline.h` become three objects, and the runloop walks them through base-typed pointers.
 
-- [ ] Define a sealed `Pollable` base with a `-poll` method, and three `@final` subclasses for `hft_poll_quote_timers`, `hft_poll_market_data_rx` and `hft_poll_batch_acks`. Each subclass holds its own state in ivars in place of `void *ctx`.
-- [ ] Allocate the three objects at boot with `veriobjc_alloc_sealed`, inside the existing cold boot function.
-- [ ] Add a runloop adapter that steps an array of `Pollable *`. Leave `vrunloop_register` and `vrunloop_poll_fn` untouched: `<vstd/runloop.h>` is in the Stable tier.
-- [ ] Keep the callback version of the pipeline in the tree for the step 3 comparison.
-- [ ] Write the new code in a separate file, for example `feed_book_pipeline_oo.h`, so both versions build.
+- [x] Define a sealed `Pollable` base (`HftPollable`) with a `-poll:budget:` `veriObjC(nolatency)` method, and three `@final` subclasses (`HftQuoteTimerPollable`, `HftMarketDataRxPollable`, `HftBatchAckPollable`) for `hft_poll_quote_timers`, `hft_poll_market_data_rx` and `hft_poll_batch_acks`. Each subclass holds its own state in `@private` ivars in place of `void *ctx`.
+- [x] Allocate the three objects (plus `HftOrderBook`) at boot with `veriobjc_alloc_sealed` on `pipe.steady_arena` inside the owning `@cold` boot frame, bound via `hft_oo_pipeline_boot_init_arena` + `hft_oo_pipeline_boot_bind_objects` (logged as open friction **`LG-011`** in `docs/veriobjc-lowlatency-frictions.md`: `CfgDataflowChecks.cpp` stamps `veriobjc_alloc_sealed` with lexical `CurDepth = 1`, rejecting out-parameter/static storage from a helper `boot_init(pipe)`).
+- [x] Add a runloop adapter (`hft_oo_runloop_step`) that steps a `vspan` over an array of `HftPollable *`. Leave `vrunloop_register` and `vrunloop_poll_fn` untouched: `<vstd/runloop.h>` is in the Stable tier.
+- [x] Keep the callback version of the pipeline (`examples/lowlatency/feed_book_pipeline.h`, `examples/lowlatency/pipeline.m`) in the tree for the step 3 comparison.
+- [x] Write the new code in separate files (`examples/lowlatency/feed_book_pipeline_oo.h`, `examples/lowlatency/pipeline_oo.m`), so both versions build.
 
-Done when: the object version runs the reference feed and replays the existing golden journal in `fixtures/journal_v1/accept/` bit-exact.
+Done when: the object version runs the reference feed and replays the existing golden journal in `fixtures/journal_v1/accept/` bit-exact (`ObjectStylePollableHierarchyMatchesGoldenFixturesBitExact` in `TestLowLatencyPipeline.cpp` verifies `MEMCMP_EQUAL` across `hft_pipeline_v1.bin`, `hft_pipeline_v1_ckpt.bin`, and `hft_pipeline_v1_state.bin`).
 
 ## 2. OrderBook as a final class that owns its capacity rule
 
 The book's capacity rule has no owner today: by reading, a full book drops an add silently after the event is journaled, and replay holds fewer orders than the live book may. A class gives that rule one place to live.
 
-- [ ] Define a `@final` `OrderBook` class that hides the vblocklist and exposes `add`, `modify`, `cancel` and `trade` methods.
-- [ ] Make `add` return a `vresult`, so a full book is an error the caller must handle.
-- [ ] Decide and record the ordering: check capacity before the journal append, or journal the rejection as its own record. Either way live state and journal must agree.
-- [ ] Give the live book, the persisted snapshot and the replay state one shared capacity constant, or make the snapshot fail instead of truncating.
-- [ ] Add the test that is missing today: nine concurrently live orders, then replay. The live path must report the ninth, and replay must match.
-- [ ] Check the return of the journal append; it is currently discarded with a `(void)` cast.
+- [x] Define a `@final` `OrderBook` class (`HftOrderBook`, `veriObjC(sealed, final)`) that hides the `vblocklist` in `@private` ivars and exposes `add`, `modify`, `cancel`, `trade`, `expireTimerSlot`, and snapshot/state methods.
+- [x] Make `add` (`-addOrderId:side:priceTicks:qtyLots:ttlTicks:now:timers:`) return a `vresult` (`HftBookAddResult`), so a full book is an error the caller must handle (`examples/banned/valid_objc_orderbook_unchecked_add_vresult.m`).
+- [x] Decide and record the ordering: **check capacity before the journal append** (`HftMarketDataRxPollable` checks journal space first and runs `-[HftOrderBook addOrderId:...]` before `vjournal_append_raw`; rejected full-book adds increment `rejected_adds`/`rejected_wire_adds` without emitting a phantom `WIRE_RX` mutation, keeping live state and replayed journal bit-identical).
+- [x] Give the live book, the persisted snapshot and the replay state one shared capacity constant (`HFT_OO_MAX_ORDERS = 64 = 8 * 8` across `HftOoOrderBlocklist`, `HftOrderBook`, `struct hft_oo_persisted_state`, and `hft_oo_replay_apply_journal_record`), **and** make the legacy 8-slot V1 compatibility snapshot (`buildCompatV1PersistedState:`) fail closed (`return false`) instead of truncating when `slots > 8`.
+- [x] Add the test that is missing today: nine concurrently live orders (9th order setting new best bid `10099`), then full + mid-checkpoint replay (`ObjectStyleOrderBookNineOrdersFullBookRejectionAndJournalErrorChecks` in `TestLowLatencyPipeline.cpp` and `verify_nine_concurrent_orders_oo_` in `pipeline_oo.m`). The live path reports all 9 orders and replay matches bit-exact, plus 64-order full-book + 65th-order rejection live-vs-replay parity.
+- [x] Check the return of every `vjournal_append_raw` and `vjournal_submit_dma` call (propagated via `HftPollResult` / `HFT_POLL_ERR_JOURNAL_FULL`, verified under 128-record journal saturation; zero `(void)vjournal_*` casts).
 
 Done when: the nine-order test passes, and no caller outside OrderBook touches the blocklist.
 
@@ -101,5 +101,8 @@ These are deliberately left out so the slice stays small.
 Open questions the slice should answer along the way:
 
 - Can a `@final` object be embedded by value in another object or struct, or must every object be a separate stack allocation? *Not academic: it decides whether the order book pays a pointer hop per level, which is a 7e.2 cache-footprint matter.*
+  - **Answered in Steps 1–2:** `vinterface_by_value(Cls)` (`VOBJC-MEM-025` in `ContainerChecks.cpp`) requires `@flat @final @sealed` (recursively pointer-free ivars). Because `HftOrderBook` embeds `HftOoOrderBlocklist` (which holds `struct veriobjc_stack *backing` and `blocks[8]` segment pointers), `HftOrderBook` itself is allocated once at `@cold` boot via `veriobjc_alloc_sealed(HftOrderBook, &pipe->steady_arena)` (`1` pointer on `hft_oo_pipeline_ctx`), **while every `struct hft_book_order` inside `HftOoOrderBlocklist` stays a flat 32-byte value struct packed 8-per-256B block with zero per-order object header or pointer hop**.
 - What does a polymorphic object cost in bytes, and does that matter for the order book's cache footprint?
+  - **Answered in Steps 1–2:** `sizeof(struct veriobjc_sealed_header)` in `<rt/dispatch.h>` is **8 bytes** (`uint16_t type_tag`, `uint16_t reserved_flags`, `uint32_t payload_bytes`) placed immediately before `self`. Across 3 boot-allocated `HftPollable` subclasses + 1 `HftOrderBook`, total header overhead is **32 bytes** on `steady_arena` (`0` bytes per resting order).
 - Do the capacity and overflow findings in step 2 hold when the code is run? They come from reading the source, not from a test.
+  - **Answered in Steps 1–2:** Yes — confirmed mechanically in `ObjectStyleOrderBookNineOrdersFullBookRejectionAndJournalErrorChecks`: (1) at 9 live orders, the 8-slot V1 frame cannot represent the 9th order (`buildCompatV1PersistedState:` now fails closed instead of truncating, while shared `HFT_OO_MAX_ORDERS = 64` replays all 9 orders and the 9th order's `10099` best bid bit-exact); (2) at 64 live orders, a 65th add returns `!vresult_is_ok(res)` and is rejected before `vjournal_append_raw`, keeping live state and replay in 100% agreement; and (3) saturating the 128-record `vjournal` now fails `hft_oo_pipeline_step_steady` closed instead of silently discarding via `(void)`.
