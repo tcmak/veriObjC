@@ -1,5 +1,6 @@
 #include "HftOoPipelineProbe.h"
 #include "../../examples/lowlatency/feed_book_pipeline_oo.h"
+#include "../../examples/lowlatency/classes/hft_oo_unity.m"
 #include "../../examples/lowlatency/feed_book_pipeline_compat_v1.h"
 #include <host/journal_replay.h>
 

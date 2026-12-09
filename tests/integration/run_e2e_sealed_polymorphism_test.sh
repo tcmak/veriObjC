@@ -224,4 +224,47 @@ if ! nm "$TMP_RT_CHECK_OBJ" | grep -q "veriobjc_runtime_scope_guard_test"; then
 fi
 echo "[PASS] Runtime archive hygiene verified (rt/src/veriobjc_runtime.c passes veriobjc-check; libveriobjc_rt.a links cleanly)."
 
+# 8. LG-016 Multi-TU @sealed/@final Reproducer Pin (tracks Task 7f.6b)
+LG016_DIR="$REPO_ROOT/tests/integration/reproducers/lg016_multi_tu_sealed"
+TMP_LG016_DIR=$(mktemp -d /tmp/veriobjc_lg016_XXXXXX)
+echo "[RUN] LG-016 Multi-TU @sealed/@final Reproducer Pin (Task 7f.6b)"
+clang-23 -std=gnu23 -O0 -Wall -Wextra -Werror -Wno-objc-root-class -fblocks \
+         -Xclang -load -Xclang "$PLUGIN_PATH" \
+         -Xclang -add-plugin -Xclang veriobjc-check \
+         -fpass-plugin="$PLUGIN_PATH" \
+         -I"$REPO_ROOT/rt/include" \
+         -c "$LG016_DIR/lg016_sealed_impl.m" \
+         -o "$TMP_LG016_DIR/impl_o0.o"
+clang-23 -std=gnu23 -O2 -Wall -Wextra -Werror -Wno-objc-root-class -fblocks \
+         -Xclang -load -Xclang "$PLUGIN_PATH" \
+         -Xclang -add-plugin -Xclang veriobjc-check \
+         -fpass-plugin="$PLUGIN_PATH" \
+         -I"$REPO_ROOT/rt/include" \
+         -c "$LG016_DIR/lg016_sealed_caller.m" \
+         -o "$TMP_LG016_DIR/caller_o2.o"
+if ! nm "$TMP_LG016_DIR/impl_o0.o" | grep -qE "[[:space:]]t[[:space:]]+_i_Lg016LeafNode__evalDirect_"; then
+    echo "[FAIL] LG-016 pin: expected InternalLinkage ('t') _i_Lg016LeafNode__evalDirect_ in impl_o0.o (if Task 7f.6b landed, promote this check to assert 2-TU link + exit 0)!"
+    rm -rf "$TMP_LG016_DIR"
+    exit 1
+fi
+if clang-23 "$TMP_LG016_DIR/impl_o0.o" "$TMP_LG016_DIR/caller_o2.o" "$RT_ARCHIVE" -o "$TMP_LG016_DIR/two_tu_bin" >/dev/null 2>&1; then
+    echo "[FAIL] LG-016 pin: two-TU @sealed/@final link unexpectedly succeeded before Task 7f.6b closed LG-016!"
+    rm -rf "$TMP_LG016_DIR"
+    exit 1
+fi
+cat > "$TMP_LG016_DIR/unity.m" <<EOF
+#include "$LG016_DIR/lg016_sealed_impl.m"
+#include "$LG016_DIR/lg016_sealed_caller.m"
+EOF
+clang-23 -std=gnu23 -O2 -Wall -Wextra -Werror -Wno-objc-root-class -fblocks \
+         -Xclang -load -Xclang "$PLUGIN_PATH" \
+         -Xclang -add-plugin -Xclang veriobjc-check \
+         -fpass-plugin="$PLUGIN_PATH" \
+         -I"$REPO_ROOT/rt/include" -I"$LG016_DIR" \
+         "$TMP_LG016_DIR/unity.m" "$RT_ARCHIVE" \
+         -o "$TMP_LG016_DIR/unity_bin"
+"$TMP_LG016_DIR/unity_bin"
+rm -rf "$TMP_LG016_DIR"
+echo "[PASS] LG-016 multi-TU @sealed/@final reproducer verified (2-TU link fails on InternalLinkage + intra-module override discovery; unity TU links and exits 0)."
+
 echo "=== All Freestanding @sealed Polymorphism Checks Passed! ==="

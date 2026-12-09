@@ -13,6 +13,7 @@
 //     `-ffreestanding -nostdlibinc -mno-sse -nostdlib` bare-metal gate.
 
 #include "feed_book_pipeline_oo.h"
+#include "classes/hft_oo_unity.m"
 #include "feed_book_pipeline_compat_v1.h"
 #include "pipeline_platform_shims.h"
 

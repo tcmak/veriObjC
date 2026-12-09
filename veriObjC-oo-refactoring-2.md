@@ -49,10 +49,10 @@ Done when: no method in the example takes more than five arguments, and the macr
 4. Split the header by class
 Nine @implementation blocks sit in one header of roughly 1,800 lines, against the README’s own rule. Do this after steps 1 to 3 so the moves are small.
 
-[ ] Move the flat structs, constants and result types into one types header.
-[ ] Give each class an .h with its @interface and an .m with its @implementation.
-[ ] Compile the example as more than one translation unit in the smoke test.
-[ ] Update the bare-metal link list and the README file list.
+[x] Move the flat structs, constants and result types into one types header (`examples/lowlatency/hft_oo_types.h`).
+[x] Give each class an .h with its @interface (`examples/lowlatency/Hft*.h`) and an .m with its @implementation (`examples/lowlatency/classes/Hft*.m`, included by unity TU `examples/lowlatency/classes/hft_oo_unity.m` per Decision A1 while `compiler/` stays untouched).
+[ ] Compile the example as more than one translation unit in the smoke test *(Deferred to Task 7f.6b per Decision A1: 2-TU `@sealed`/`@final` reproducer pinned in `tests/integration/reproducers/lg016_multi_tu_sealed/` and logged as `LG-016` in `docs/veriobjc-lowlatency-frictions.md`)*.
+[x] Update the bare-metal link list and the README file list (and correct the multi-TU layout rule in `examples/README.md`).
 
 Done when: no header under examples/lowlatency/ contains @implementation, and a two-unit build links with no duplicate symbols.
 5. One sealed clock, used in three places

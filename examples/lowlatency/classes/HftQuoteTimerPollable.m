@@ -1,0 +1,42 @@
+#include "../HftQuoteTimerPollable.h"
+
+@implementation HftQuoteTimerPollable
+
+- (bool)initWithBook:(HftOrderBook *)book_obj ledger:(HftLedger *)ledger_obj veriObjC(cold) {
+    if (!book_obj || !ledger_obj) {
+        self->book   = (HftOrderBook *)NULL;
+        self->ledger = (HftLedger *)NULL;
+        return false;
+    }
+    self->ledger = ledger_obj;
+    self->book   = book_obj;
+    return true;
+}
+
+- (HftPollResult)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency) {
+    if (!self->book) {
+        return vresult_err(HftPollResult, HFT_POLL_ERR_INVALID_STATE);
+    }
+    uint64_t expired_order_ids[HFT_OO_TIMER_POLL_BUDGET];
+    uint32_t cap = (budget <= HFT_OO_TIMER_POLL_BUDGET) ? budget : HFT_OO_TIMER_POLL_BUDGET;
+    uint32_t expired_n = 0u;
+    if (![self->book pollExpiredAt:now
+                       outOrderIds:expired_order_ids
+                        maxExpired:cap
+                          outCount:&expired_n] ||
+        expired_n == 0u) {
+        return vresult_ok(HftPollResult, 0u);
+    }
+    if (![self->ledger hasRoomForRecords:expired_n]) {
+        return vresult_err(HftPollResult, HFT_POLL_ERR_JOURNAL_FULL);
+    }
+    for (uint32_t i = 0u; i < expired_n; ++i) {
+        if (!vresult_is_ok([self->ledger recordTimerExpiry:expired_order_ids[i] at:now])) {
+            return (HftPollResult){ .is_ok = false, .value = i, .err = HFT_POLL_ERR_JOURNAL_FULL };
+        }
+        (void)[self->book expireOrderId:expired_order_ids[i]];
+    }
+    return vresult_ok(HftPollResult, expired_n);
+}
+
+@end

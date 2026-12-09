@@ -309,5 +309,40 @@ fi
 rm -f "$TMP_ENCAP_SRC"
 echo "[PASS] Outside code cannot reach a live HftOrderBook slot or @private ivars."
 
+# 7. Step 4 Header-Split Gate: zero @implementation blocks in any .h under examples/lowlatency/
+echo "[RUN] Low-Latency Per-Class Header Split Audit"
+for ll_hdr in "$REPO_ROOT"/examples/lowlatency/*.h; do
+    if grep -qE "^[[:space:]]*@implementation\\b" "$ll_hdr"; then
+        echo "[FAIL] Header $(basename "$ll_hdr") contains an @implementation block!"
+        exit 1
+    fi
+done
+for ll_cls_hdr in \
+    "hft_oo_types.h" \
+    "HftOrderBook.h" \
+    "HftLedger.h" \
+    "HftAuditChannel.h" \
+    "HftPollable.h" \
+    "HftQuoteTimerPollable.h" \
+    "HftMarketDataRxPollable.h" \
+    "HftBatchAckPollable.h" \
+    "HftPollableRunloop.h" \
+    "HftFeedPipeline.h" \
+    "HftReplayer.h"; do
+    if [ ! -f "$REPO_ROOT/examples/lowlatency/$ll_cls_hdr" ]; then
+        echo "[FAIL] Missing per-class header examples/lowlatency/$ll_cls_hdr!"
+        exit 1
+    fi
+    clang-23 -std=gnu23 -O2 -Werror -Wno-objc-root-class -fblocks \
+             -Xclang -load -Xclang "$PLUGIN_PATH" \
+             -Xclang -add-plugin -Xclang veriobjc-check \
+             -I"$REPO_ROOT/examples/lowlatency" \
+             -I"$REPO_ROOT/rt/include" \
+             -I"$REPO_ROOT/vstd/include" \
+             -I"$REPO_ROOT/sys0/include" \
+             -x objective-c-header -fsyntax-only "$REPO_ROOT/examples/lowlatency/$ll_cls_hdr"
+done
+echo "[PASS] Zero @implementation blocks in examples/lowlatency/*.h; all 11 split headers parse standalone."
+
 echo "=== All Examples Smoke & Acceptance Tests Passed! ==="
 exit 0
