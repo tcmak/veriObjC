@@ -135,7 +135,8 @@ bool isWhitelistedAnnotationMacro(llvm::StringRef MacroName) {
         "vresult_def",
         "vvariant_def",
         "VVector_decl",
-        "vinterface_by_value"
+        "vinterface_by_value",
+        "vrunloop_sealed_def"
     };
     for (llvm::StringRef Allowed : kAllowedMacros) {
         if (MacroName == Allowed) return true;
