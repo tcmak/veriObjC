@@ -22,6 +22,15 @@
 //         (mutations return `vresult`, queries return values, output-parameter
 //         methods return `bool`), leaving Stable `<vstd/runloop.h>` and
 //         `<host/journal_replay.h>` untouched.
+//
+// Canonical Three-Source Journal-First Invariant:
+//   Every steady event source (`HftQuoteTimerPollable`, `HftMarketDataRxPollable`,
+//   and `HftBatchAckPollable`) enforces the exact same three-step order:
+//     1. Check journal room (`-[HftLedger hasRoomForRecords:]`) before any mutation.
+//     2. Append the journal record(s) (`recordTimerExpiry:at:`, `recordWireFrame:at:`,
+//        `recordBatchAcks:at:`).
+//     3. Mutate live state (`expireOrderId:`, `applyDecodedEvent:at:`,
+//        `pollSteadyCompletions:maxItems:outDrained:`).
 // ---------------------------------------------------------------------------
 
 #include "veriobjc_runtime.h"
@@ -645,27 +654,33 @@ static inline void hft_book_slide_idle_timer_horizon_(
         return false;
     }
     *out_expired = 0u;
-    uint32_t expired_slots[HFT_OO_TIMER_POLL_BUDGET];
     uint32_t max_n = (cap <= HFT_OO_TIMER_POLL_BUDGET) ? cap : HFT_OO_TIMER_POLL_BUDGET;
-    uint32_t fired = 0u;
-    if (vrunloop_poll_timers(&self->timers, now, expired_slots, max_n, &fired) != VRUNLOOP_OK) {
-        return false;
-    }
-    uint32_t expired_orders = 0u;
-    for (uint32_t i = 0u; i < fired; ++i) {
-        uint32_t slot_idx = expired_slots[i];
-        if (slot_idx < HFT_OO_MAX_ORDERS) {
-            struct hft_book_order *ord =
-                (struct hft_book_order *)vblocklist_at(&self->orders, slot_idx);
-            if (ord && ord->active != 0u) {
-                ord->active     = 0u;
-                ord->timer_slot = HFT_TIMER_NONE;
-                self->expired_count++;
-                out_ids[expired_orders++] = ord->order_id;
-            }
+    uint64_t due_deadlines[HFT_OO_TIMER_POLL_BUDGET];
+    uint32_t due_count = 0u;
+
+    // Pure query: inspect due active order timers without mutating `orders` or `timers`.
+    uint32_t total = vblocklist_len(&self->orders);
+    for (uint32_t i = 0u; i < total && due_count < max_n; ++i) {
+        const struct hft_book_order *ord =
+            (const struct hft_book_order *)vblocklist_at(&self->orders, i);
+        if (!ord || ord->active == 0u || ord->timer_slot >= HFT_OO_MAX_ORDERS) {
+            continue;
         }
+        const struct vtimer_entry *ent = &self->timers.entries[ord->timer_slot];
+        if (!ent->active || vticks_lt(now, ent->deadline)) {
+            continue;
+        }
+        uint32_t pos = due_count;
+        while (pos > 0u && ent->deadline.raw < due_deadlines[pos - 1u]) {
+            due_deadlines[pos] = due_deadlines[pos - 1u];
+            out_ids[pos]       = out_ids[pos - 1u];
+            --pos;
+        }
+        due_deadlines[pos] = ent->deadline.raw;
+        out_ids[pos]       = ord->order_id;
+        due_count++;
     }
-    *out_expired = expired_orders;
+    *out_expired = due_count;
     return true;
 }
 
@@ -979,6 +994,7 @@ veriObjC(sealed, final)
     uint64_t          cold_persisted_lots;
 }
 - (bool)initChannel veriObjC(cold);
+- (uint32_t)pendingCompletionCount veriObjC(pure, nolatency);
 - (HftAuditResult)submitSteadyFill:(struct hft_audit_req)req veriObjC(nolatency);
 - (bool)pollSteadyCompletions:(struct hft_audit_ack *)out_acks
                      maxItems:(uint32_t)cap
@@ -991,6 +1007,10 @@ veriObjC(sealed, final)
 - (bool)initChannel veriObjC(cold) {
     self->cold_persisted_lots = 0ULL;
     return vbatch_exchange_init(&self->exchange) == VBATCH_OK;
+}
+
+- (uint32_t)pendingCompletionCount veriObjC(pure, nolatency) {
+    return self->exchange.resp_chan.head - self->exchange.resp_chan.tail;
 }
 
 - (HftAuditResult)submitSteadyFill:(struct hft_audit_req)req veriObjC(nolatency) {
@@ -1067,13 +1087,18 @@ veriObjC(sealed, final)
     if (![self->book pollExpiredAt:now
                        outOrderIds:expired_order_ids
                         maxExpired:cap
-                          outCount:&expired_n]) {
+                          outCount:&expired_n] ||
+        expired_n == 0u) {
         return vresult_ok(HftPollResult, 0u);
+    }
+    if (![self->ledger hasRoomForRecords:expired_n]) {
+        return vresult_err(HftPollResult, HFT_POLL_ERR_JOURNAL_FULL);
     }
     for (uint32_t i = 0u; i < expired_n; ++i) {
         if (!vresult_is_ok([self->ledger recordTimerExpiry:expired_order_ids[i] at:now])) {
             return (HftPollResult){ .is_ok = false, .value = i, .err = HFT_POLL_ERR_JOURNAL_FULL };
         }
+        (void)[self->book expireOrderId:expired_order_ids[i]];
     }
     return vresult_ok(HftPollResult, expired_n);
 }
@@ -1234,14 +1259,22 @@ veriObjC(sealed, final)
     if (!self->audit) {
         return vresult_err(HftPollResult, HFT_POLL_ERR_INVALID_STATE);
     }
-    struct hft_audit_ack acks[HFT_OO_ACK_POLL_BUDGET];
     uint32_t cap = (budget <= HFT_OO_ACK_POLL_BUDGET) ? budget : HFT_OO_ACK_POLL_BUDGET;
-    uint32_t drained = 0u;
-    if (![self->audit pollSteadyCompletions:acks maxItems:cap outDrained:&drained]) {
+    uint32_t pending = [self->audit pendingCompletionCount];
+    if (cap == 0u || pending == 0u) {
         return vresult_ok(HftPollResult, 0u);
     }
-    if (drained > 0u && !vresult_is_ok([self->ledger recordBatchAcks:drained at:now])) {
-        return (HftPollResult){ .is_ok = false, .value = drained, .err = HFT_POLL_ERR_JOURNAL_FULL };
+    if (![self->ledger hasRoomForRecords:1u]) {
+        return vresult_err(HftPollResult, HFT_POLL_ERR_JOURNAL_FULL);
+    }
+    uint32_t target = (pending <= cap) ? pending : cap;
+    if (!vresult_is_ok([self->ledger recordBatchAcks:target at:now])) {
+        return vresult_err(HftPollResult, HFT_POLL_ERR_JOURNAL_FULL);
+    }
+    struct hft_audit_ack acks[HFT_OO_ACK_POLL_BUDGET];
+    uint32_t drained = 0u;
+    if (![self->audit pollSteadyCompletions:acks maxItems:target outDrained:&drained]) {
+        return vresult_err(HftPollResult, HFT_POLL_ERR_INVALID_STATE);
     }
     return vresult_ok(HftPollResult, drained);
 }
@@ -1694,16 +1727,21 @@ static inline bool hft_replayer_bind_journal_bounds_(
     size_t journal_len
 ) {
     uint32_t rec_count = 0u;
-    const void *recs = veriobjc_from_bytes(
-        journal_buf, journal_len, VERIOBJC_JOURNAL_V1_TAG,
-        (uint32_t)sizeof(struct veriobjc_journal_record_v1), &rec_count);
-    if (!recs || rec_count == 0u) {
-        self->final_seq     = 0ULL;
-        self->has_final_seq = false;
-        return true;
+    const struct veriobjc_journal_record_v1 *recs =
+        (const struct veriobjc_journal_record_v1 *)veriobjc_from_bytes(
+            journal_buf, journal_len, VERIOBJC_JOURNAL_V1_TAG,
+            (uint32_t)sizeof(struct veriobjc_journal_record_v1), &rec_count);
+    self->final_seq     = 0ULL;
+    self->has_final_seq = false;
+    if (recs && rec_count > 0u) {
+        for (uint32_t k = rec_count; k > 0u; --k) {
+            if (recs[k - 1u].source_kind != VJOURNAL_SRC_CHECKPOINT) {
+                self->final_seq     = recs[k - 1u].seq;
+                self->has_final_seq = true;
+                break;
+            }
+        }
     }
-    self->final_seq     = (uint64_t)(rec_count - 1u);
-    self->has_final_seq = true;
     return true;
 }
 

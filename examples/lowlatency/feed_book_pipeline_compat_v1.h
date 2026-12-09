@@ -162,16 +162,28 @@ static inline bool hft_oo_compat_v1_replay_init(
     working_state->summary.last_tick = initial_ticks;
 
     uint32_t rec_count = 0u;
-    const void *recs = veriobjc_from_bytes(
-        journal_buf, journal_len, VERIOBJC_JOURNAL_V1_TAG,
-        (uint32_t)sizeof(struct veriobjc_journal_record_v1), &rec_count);
+    const struct veriobjc_journal_record_v1 *recs =
+        (const struct veriobjc_journal_record_v1 *)veriobjc_from_bytes(
+            journal_buf, journal_len, VERIOBJC_JOURNAL_V1_TAG,
+            (uint32_t)sizeof(struct veriobjc_journal_record_v1), &rec_count);
+    uint64_t last_non_ckpt_seq = 0ULL;
+    bool has_seq = false;
+    if (recs && rec_count > 0u) {
+        for (uint32_t k = rec_count; k > 0u; --k) {
+            if (recs[k - 1u].source_kind != VJOURNAL_SRC_CHECKPOINT) {
+                last_non_ckpt_seq = recs[k - 1u].seq;
+                has_seq           = true;
+                break;
+            }
+        }
+    }
 
     *rctx = (struct hft_oo_compat_v1_replay_ctx){
         .replayer                   = replayer,
         .replay_arena               = replay_arena,
         .working_state              = working_state,
-        .final_seq                  = (recs && rec_count > 0u) ? (uint64_t)(rec_count - 1u) : 0ULL,
-        .has_final_seq              = (recs != NULL && rec_count > 0u),
+        .final_seq                  = last_non_ckpt_seq,
+        .has_final_seq              = has_seq,
         .hydrate_from_working_state = from_checkpoint
     };
     return true;

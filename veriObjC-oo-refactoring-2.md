@@ -30,12 +30,12 @@ Done when: the book’s public interface has no method that takes a journal reco
 2. Make journal-first true for every event source
 Wire frames are journalled before the book changes. Timer expiry and batch acks are not: the book or channel changes first, with no room check.
 
-[ ] Write the failing test first: fill the journal, let a timer fire, then replay. Live and replayed state must match.
-[ ] Change pollExpiredAt:… into a query that returns the due order ids and changes nothing.
-[ ] In HftQuoteTimerPollable, check hasRoomForRecords: first, then for each id record the expiry and call expireOrderId:.
-[ ] Delete the inline deactivate-and-count code, so live and replay share expireOrderId:.
-[ ] Give HftBatchAckPollable the same order: check room, then consume and record.
-[ ] Write the rule into the header comment: check room, journal, then mutate, for all three sources.
+[x] Write the failing test first: fill the journal, let a timer fire, then replay. Live and replayed state must match.
+[x] Change pollExpiredAt:… into a query that returns the due order ids and changes nothing.
+[x] In HftQuoteTimerPollable, check hasRoomForRecords: first, then for each id record the expiry and call expireOrderId:.
+[x] Delete the inline deactivate-and-count code, so live and replay share expireOrderId:.
+[x] Give HftBatchAckPollable the same order: check room, then consume and record.
+[x] Write the rule into the header comment: check room, journal, then mutate, for all three sources.
 
 Done when: the journal-full test passes for expiry and for acks, and expireOrderId: is the only code that expires an order.
 3. Finish the boot parameter object
