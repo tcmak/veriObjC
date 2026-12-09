@@ -1,12 +1,14 @@
-// runloop_step_pollables.m — Task 7a.4 Positive Example (<vstd/runloop.h>)
-// Demonstrates deterministic step-based busy-poll composition over
-// vspsc_channel (Task 3.8), vdma_ring (Task 3.11), and vtimer_wheel (Task 7a.3)
-// with bounded per-pollable budgets (`lmax` contract) on a virtual tick clock.
+// runloop_step_pollables.m — Task 7a.4 & OO Refactoring Step 9 (<vstd/runloop.h>, <vstd/runloop_sealed.h>)
+// Demonstrates deterministic step-based busy-poll composition over closed-world
+// `@sealed` pollable objects (`vrunloop_sealed_def`) owning `vspsc_channel`,
+// `vdma_ring`, and `vtimer_wheel` independently (zero shared `engine_ctx`,
+// zero `void *ctx` callbacks).
 //
 // Build:
 //   clang-23 -std=gnu23 -O2 -Werror -fblocks \
 //            -Xclang -load -Xclang build/libVeriObjCPlugin.so \
 //            -Xclang -add-plugin -Xclang veriobjc-check \
+//            -fpass-plugin=build/libVeriObjCPlugin.so \
 //            -I./rt/include -I./vstd/include \
 //            -c examples/runloop_step_pollables.m \
 //            -o build/runloop_step_pollables.o
@@ -16,6 +18,7 @@
 #include <vstd/io.h>
 #include <vstd/timer.h>
 #include <vstd/runloop.h>
+#include <vstd/runloop_sealed.h>
 
 struct veriObjC(flat) feed_tick_msg {
     uint32_t symbol_id;
@@ -25,113 +28,209 @@ struct veriObjC(flat) feed_tick_msg {
 vspsc_channel_def(FeedCmdChan, struct feed_tick_msg, 8);
 vdma_ring_def(WireRxRing, 16, 8);
 vtimer_wheel_def(HeartbeatWheel, 4, 2, 8);
-vrunloop_def(SteadyEngine, 3, 4);
 
-struct engine_ctx {
-    FeedCmdChan    cmd_chan;
-    WireRxRing     rx_ring;
-    HeartbeatWheel timers;
-    uint64_t       notional_sum;
-    uint32_t       frames_seen;
-    uint32_t       heartbeats_fired;
-};
+#define ENGINE_POLL_ERR_DRAIN_FAILED 2u
 
-veriObjC(nolatency)
-static uint32_t poll_feed_cmds(void *ctx, vticks now, uint32_t budget) {
+__attribute__((objc_root_class))
+veriObjC(sealed)
+@interface EnginePollable
+- (vrunloop_poll_result_t)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency);
+@end
+
+@implementation EnginePollable
+- (vrunloop_poll_result_t)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency) {
     (void)now;
-    struct engine_ctx *st = (struct engine_ctx *)ctx;
+    (void)budget;
+    return vresult_err(vrunloop_poll_result_t, VRUNLOOP_SEALED_ERR_INVALID_STATE);
+}
+@end
+
+// 1. SPSC command pollable owning its own `FeedCmdChan` and `notional_sum`
+veriObjC(sealed, final)
+@interface FeedCmdPollable : EnginePollable {
+@private
+    FeedCmdChan cmd_chan;
+    uint64_t    notional_sum;
+}
+- (void)initChannel veriObjC(cold);
+- (bool)sendCommand:(struct feed_tick_msg)msg veriObjC(nolatency);
+- (uint64_t)notionalSum veriObjC(pure, nolatency);
+- (vrunloop_poll_result_t)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency);
+@end
+
+@implementation FeedCmdPollable
+- (void)initChannel veriObjC(cold) {
+    vspsc_channel_init(&self->cmd_chan);
+    self->notional_sum = 0ULL;
+}
+- (bool)sendCommand:(struct feed_tick_msg)msg veriObjC(nolatency) {
+    return vspsc_channel_send(&self->cmd_chan, msg);
+}
+- (uint64_t)notionalSum veriObjC(pure, nolatency) {
+    return self->notional_sum;
+}
+- (vrunloop_poll_result_t)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency) {
+    (void)now;
     struct feed_tick_msg batch[4];
+    uint32_t cap = (budget <= 4u) ? budget : 4u;
     uint32_t drained = 0u;
-    if (vrunloop_drain_spsc(&st->cmd_chan, batch, budget, &drained) != VRUNLOOP_OK) {
-        return 0u;
+    if (vrunloop_drain_spsc(&self->cmd_chan, batch, cap, &drained) != VRUNLOOP_OK) {
+        return vresult_err(vrunloop_poll_result_t, ENGINE_POLL_ERR_DRAIN_FAILED);
     }
     for (uint32_t i = 0u; i < drained; ++i) {
-        st->notional_sum += (uint64_t)batch[i].price_ticks;
+        self->notional_sum += (uint64_t)batch[i].price_ticks;
     }
-    return drained;
+    return vresult_ok(vrunloop_poll_result_t, drained);
 }
+@end
 
-veriObjC(nolatency)
-static uint32_t poll_wire_rx(void *ctx, vticks now, uint32_t budget) {
+// 2. Wire DMA ring pollable owning its own `WireRxRing` and `frames_seen`
+veriObjC(sealed, final)
+@interface WireRxPollable : EnginePollable {
+@private
+    WireRxRing rx_ring;
+    uint32_t   frames_seen;
+}
+- (void)initRing veriObjC(cold);
+- (bool)submitPacket:(const void *)pkt len:(uint32_t)bytes veriObjC(nolatency);
+- (uint32_t)framesSeen veriObjC(pure, nolatency);
+- (vrunloop_poll_result_t)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency);
+@end
+
+@implementation WireRxPollable
+- (void)initRing veriObjC(cold) {
+    vdma_ring_init(&self->rx_ring);
+    self->frames_seen = 0u;
+}
+- (bool)submitPacket:(const void *)pkt len:(uint32_t)bytes veriObjC(nolatency) {
+    return vdma_ring_submit(&self->rx_ring, pkt, bytes);
+}
+- (uint32_t)framesSeen veriObjC(pure, nolatency) {
+    return self->frames_seen;
+}
+- (vrunloop_poll_result_t)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency) {
     (void)now;
-    struct engine_ctx *st = (struct engine_ctx *)ctx;
     uint8_t frames[4][16];
     uint32_t lens[4];
+    uint32_t cap = (budget <= 4u) ? budget : 4u;
     uint32_t drained = 0u;
-    if (vrunloop_drain_dma_ring(&st->rx_ring, &frames[0][0], 16u, budget, lens, &drained) != VRUNLOOP_OK) {
-        return 0u;
+    if (vrunloop_drain_dma_ring(&self->rx_ring, &frames[0][0], 16u, cap, lens, &drained) != VRUNLOOP_OK) {
+        return vresult_err(vrunloop_poll_result_t, ENGINE_POLL_ERR_DRAIN_FAILED);
     }
-    st->frames_seen += drained;
-    return drained;
+    self->frames_seen += drained;
+    return vresult_ok(vrunloop_poll_result_t, drained);
 }
+@end
 
-veriObjC(nolatency)
-static uint32_t poll_heartbeats(void *ctx, vticks now, uint32_t budget) {
-    struct engine_ctx *st = (struct engine_ctx *)ctx;
+// 3. Heartbeat timer wheel pollable owning its own `HeartbeatWheel` and `heartbeats_fired`
+veriObjC(sealed, final)
+@interface HeartbeatTimerPollable : EnginePollable {
+@private
+    HeartbeatWheel timers;
+    uint32_t       heartbeats_fired;
+}
+- (void)initAtTick:(vticks)start_tick veriObjC(cold);
+- (bool)scheduleSlot:(uint32_t)slot deadline:(vdeadline)dl veriObjC(nolatency);
+- (uint32_t)heartbeatsFired veriObjC(pure, nolatency);
+- (vrunloop_poll_result_t)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency);
+@end
+
+@implementation HeartbeatTimerPollable
+- (void)initAtTick:(vticks)start_tick veriObjC(cold) {
+    vtimer_wheel_init(&self->timers, start_tick);
+    self->heartbeats_fired = 0u;
+}
+- (bool)scheduleSlot:(uint32_t)slot deadline:(vdeadline)dl veriObjC(nolatency) {
+    return vtimer_wheel_schedule(&self->timers, slot, dl) == VTIMER_OK;
+}
+- (uint32_t)heartbeatsFired veriObjC(pure, nolatency) {
+    return self->heartbeats_fired;
+}
+- (vrunloop_poll_result_t)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency) {
     uint32_t expired[4];
+    uint32_t cap = (budget <= 4u) ? budget : 4u;
     uint32_t fired = 0u;
-    if (vrunloop_poll_timers(&st->timers, now, expired, budget, &fired) != VRUNLOOP_OK) {
-        return 0u;
+    if (vrunloop_poll_timers(&self->timers, now, expired, cap, &fired) != VRUNLOOP_OK) {
+        return vresult_err(vrunloop_poll_result_t, ENGINE_POLL_ERR_DRAIN_FAILED);
     }
-    st->heartbeats_fired += fired;
-    return fired;
+    self->heartbeats_fired += fired;
+    return vresult_ok(vrunloop_poll_result_t, fired);
 }
+@end
+
+vrunloop_sealed_def(SteadyObjectEngine, EnginePollable, 3)
 
 veriObjC(nolatency)
-static vrunloop_status_t steady_step_once(SteadyEngine *loop, vticks now, struct vrunloop_step_result *trace) {
-    return vrunloop_step(loop, now, trace);
+static vrunloop_sealed_step_result_t steady_step_once(
+    SteadyObjectEngine *loop,
+    vticks now,
+    struct vrunloop_step_result *trace
+) {
+    return [loop stepAt:now trace:trace];
 }
 
-vrunloop_status_t run_runloop_example_demo(void) {
-    struct engine_ctx st;
-    vspsc_channel_init(&st.cmd_chan);
-    vdma_ring_init(&st.rx_ring);
-    vtimer_wheel_init(&st.timers, (vticks){ .raw = 0ULL });
-    st.notional_sum = 0ULL;
-    st.frames_seen = 0u;
-    st.heartbeats_fired = 0u;
+vrunloop_status_t run_runloop_example_demo(void) veriObjC(cold) {
+    static uint8_t arena_mem[4096] veriObjC(aligned(64));
+    struct veriobjc_stack arena;
+    veriobjc_stack_init(&arena, arena_mem, sizeof(arena_mem));
 
-    SteadyEngine loop;
-    vrunloop_init(&loop, (vticks){ .raw = 0ULL });
-    if (vrunloop_register(&loop, poll_feed_cmds, &st, 4u, NULL) != VRUNLOOP_OK) {
-        return VRUNLOOP_ERR_INVALID_ARG;
-    }
-    if (vrunloop_register(&loop, poll_wire_rx, &st, 4u, NULL) != VRUNLOOP_OK) {
-        return VRUNLOOP_ERR_INVALID_ARG;
-    }
-    if (vrunloop_register(&loop, poll_heartbeats, &st, 4u, NULL) != VRUNLOOP_OK) {
+    FeedCmdPollable        *cmd_poll  = veriobjc_alloc_sealed(FeedCmdPollable, &arena);
+    WireRxPollable         *wire_poll = veriobjc_alloc_sealed(WireRxPollable, &arena);
+    HeartbeatTimerPollable *hb_poll   = veriobjc_alloc_sealed(HeartbeatTimerPollable, &arena);
+    SteadyObjectEngine     *loop      = veriobjc_alloc_sealed(SteadyObjectEngine, &arena);
+    if (!cmd_poll || !wire_poll || !hb_poll || !loop) {
         return VRUNLOOP_ERR_INVALID_ARG;
     }
 
-    struct feed_tick_msg m1 = { .symbol_id = 1u, .price_ticks = 1050u };
-    struct feed_tick_msg m2 = { .symbol_id = 2u, .price_ticks = 2050u };
-    (void)vspsc_channel_send(&st.cmd_chan, m1);
-    (void)vspsc_channel_send(&st.cmd_chan, m2);
+    [cmd_poll initChannel];
+    [wire_poll initRing];
+    [hb_poll initAtTick:(vticks){ .raw = 0ULL }];
+    [loop initAtTick:(vticks){ .raw = 0ULL }];
+
+    if (![loop registerPollable:cmd_poll budget:4u] ||
+        ![loop registerPollable:wire_poll budget:4u] ||
+        ![loop registerPollable:hb_poll budget:4u]) {
+        return VRUNLOOP_ERR_INVALID_ARG;
+    }
+
+    (void)[cmd_poll sendCommand:(struct feed_tick_msg){ .symbol_id = 1u, .price_ticks = 1050u }];
+    (void)[cmd_poll sendCommand:(struct feed_tick_msg){ .symbol_id = 2u, .price_ticks = 2050u }];
 
     const uint8_t pkt[4] = { 0xAAu, 0xBBu, 0xCCu, 0xDDu };
-    (void)vdma_ring_submit(&st.rx_ring, pkt, 4u);
+    (void)[wire_poll submitPacket:pkt len:4u];
 
     vdeadline hb = vdeadline_after((vticks){ .raw = 0ULL }, (vticks){ .raw = 25ULL });
-    if (vtimer_wheel_schedule(&st.timers, 0u, hb) != VTIMER_OK) {
+    if (![hb_poll scheduleSlot:0u deadline:hb]) {
         return VRUNLOOP_ERR_INVALID_ARG;
     }
 
     struct vrunloop_step_result tr1;
-    struct vrunloop_step_result tr2;
-    vrunloop_status_t rc = steady_step_once(&loop, (vticks){ .raw = 10ULL }, &tr1);
-    if (rc != VRUNLOOP_OK || tr1.total_work != 3u) {
+    vrunloop_sealed_step_result_t s1 = steady_step_once(loop, (vticks){ .raw = 10ULL }, &tr1);
+    if (vresult_is_ok(s1)) {
+        if (vresult_unwrap_checked(s1) != 3u || tr1.total_work != 3u) {
+            return VRUNLOOP_ERR_INVALID_ARG;
+        }
+    } else {
         return VRUNLOOP_ERR_INVALID_ARG;
     }
 
-    rc = steady_step_once(&loop, (vticks){ .raw = 25ULL }, &tr2);
-    if (rc != VRUNLOOP_OK || tr2.total_work != 1u || st.notional_sum != 3100ULL || st.heartbeats_fired != 1u) {
+    struct vrunloop_step_result tr2;
+    vrunloop_sealed_step_result_t s2 = steady_step_once(loop, (vticks){ .raw = 25ULL }, &tr2);
+    if (vresult_is_ok(s2)) {
+        if (vresult_unwrap_checked(s2) != 1u ||
+            [cmd_poll notionalSum] != 3100ULL ||
+            [wire_poll framesSeen] != 1u ||
+            [hb_poll heartbeatsFired] != 1u) {
+            return VRUNLOOP_ERR_INVALID_ARG;
+        }
+    } else {
         return VRUNLOOP_ERR_INVALID_ARG;
     }
     return VRUNLOOP_OK;
 }
 
 #ifdef VERIOBJC_EXAMPLE_MAIN
-int main(void) {
+int main(void) veriObjC(cold) {
     return (run_runloop_example_demo() == VRUNLOOP_OK) ? 0 : 1;
 }
 #endif

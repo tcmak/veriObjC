@@ -92,10 +92,10 @@ Depends on steps 1 and 2, and on task 7f.6.
 
 Done when: nothing except the labelled baseline includes feed_book_pipeline.h, and both converted examples pass the smoke test.
 9. Lift the object runloop into the kit, then convert the runloop example
-[ ] Turn HftPollableRunloop into a kit macro, for example vrunloop_sealed_def(Name, BaseClass, N), as an Experimental header.
-[ ] Use the macro in the flagship in place of the hand-written class.
-[ ] Convert runloop_step_pollables.m to three sealed pollables. Each owns its own source and counter; do not share one engine_ctx between them.
-[ ] Keep the callback form of vrunloop_register covered in TestVstdRunloop.cpp only.
+[x] Turn `HftPollableRunloop` into a kit macro, `vrunloop_sealed_def(Name, BaseClass, N)` (`Experimental` `<vstd/runloop_sealed.h>`, leaving `Stable` `<vstd/runloop.h>` untouched per Decision A4, paired with Red/Green plugin tests `test_banned_sealed_runloop_blocking_poll.m` and `test_valid_sealed_runloop_dispatch.m`).
+[x] Use the macro in the flagship (`HftPollableRunloop.h` / `classes/HftPollableRunloop.m`) in place of the hand-written class.
+[x] Convert `runloop_step_pollables.m` to three `@sealed` pollables (`FeedCmdPollable`, `WireRxPollable`, `HeartbeatTimerPollable`). Each owns its own source and counter; zero shared `engine_ctx` and zero `void *ctx`.
+[x] Keep the callback form of `vrunloop_register` covered in `TestVstdRunloop.cpp` only.
 
 Done when: exactly one implementation of the object step loop exists, and runloop_step_pollables.m has no void *ctx.
 10. Fill the hollow classes

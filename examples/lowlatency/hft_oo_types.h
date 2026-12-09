@@ -13,6 +13,7 @@
 #include <vstd/timer.h>
 #include <vstd/clock_sealed.h>
 #include <vstd/runloop.h>
+#include <vstd/runloop_sealed.h>
 #include <vstd/journal.h>
 #include <vstd/blocklist.h>
 #include <vstd/batch.h>
@@ -149,8 +150,8 @@ typedef HftBookOpResult HftBookAddResult;
 vresult_def(HftBookApplyResult, struct hft_book_apply_outcome, uint32_t);
 vresult_def(HftLedgerResult, uint32_t, uint32_t);
 vresult_def(HftAuditResult, uint32_t, uint32_t);
-vresult_def(HftPollResult, uint32_t, uint32_t);
-vresult_def(HftStepResult, uint32_t, uint32_t);
+typedef vrunloop_poll_result_t        HftPollResult;
+typedef vrunloop_sealed_step_result_t HftStepResult;
 
 veriObjC(pure, nolatency)
 static inline bool hft_step_ok(HftStepResult res) {

@@ -770,7 +770,8 @@
       "diagnostic_substring": "VeriObjC Violation: Sealed message send",
       "plugin_negative_tests": [
         "tests/plugin/negative/test_banned_sealed_clock_blocking_now.m",
-        "tests/plugin/negative/test_banned_sealed_dispatch_effects.m"
+        "tests/plugin/negative/test_banned_sealed_dispatch_effects.m",
+        "tests/plugin/negative/test_banned_sealed_runloop_blocking_poll.m"
       ],
       "ban_corpus_tests": [
         "examples/banned/valid_objc_sealed_dispatch_blocking_in_nolatency.m"
@@ -954,12 +955,13 @@
       "summary": "Reject non-canonical VeriObjC annotation spellings (raw __attribute__((objc_*)), raw annotate(\"objc_*\"), raw [[clang::annotate_type(\"objc_*\")]], user wrapper macros, or direct private _VERIOBJC_* plumbing) outside rt/include/veriobjc_runtime.h.",
       "diagnostic_substring": "VeriObjC Violation: Non-canonical VeriObjC annotation spelling",
       "plugin_negative_tests": [
-        "tests/plugin/negative/test_banned_noncanonical_annotation_spelling.m"
+        "tests/plugin/negative/test_banned_noncanonical_annotation_spelling.m",
+        "tests/plugin/negative/test_banned_user_runloop_def_macro.m"
       ],
       "ban_corpus_tests": [
         "examples/banned/valid_objc_noncanonical_annotation_spelling.m"
       ],
-      "replacement": "Single canonical veriObjC(...) surface (plus whitelisted vconstexpr/vtrait/container keywords)"
+      "replacement": "Single canonical veriObjC(...) surface (plus whitelisted vconstexpr/vtrait/layout keywords and rt/vstd *_def macros including vrunloop_sealed_def)"
     },
     {
       "id": "VOBJC-HW-001",

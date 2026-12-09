@@ -1,0 +1,109 @@
+#pragma once
+#include "veriobjc_runtime.h"
+#include <rt/dispatch.h>
+#include <vstd/result.h>
+#include <vstd/span.h>
+#include <vstd/runloop.h>
+
+// ---------------------------------------------------------------------------
+// <vstd/runloop_sealed.h> — Closed-World `@sealed` Object Runloop (Experimental)
+// Layer: vstd (depends on: rt, <vstd/result.h>, <vstd/span.h>, <vstd/runloop.h>)
+//
+// Provides `vrunloop_sealed_def(Name, BaseClass, N)` generating a `@final`
+// deterministic busy-poll runloop over a `@sealed` pollable base class exposing:
+//   `- (vrunloop_poll_result_t)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency);`
+// Leaves `Stable` `<vstd/runloop.h>` untouched.
+// ---------------------------------------------------------------------------
+
+#define VRUNLOOP_SEALED_ERR_INVALID_STATE    1u
+#define VRUNLOOP_SEALED_ERR_CLOCK_REGRESSION 3u
+#define VRUNLOOP_SEALED_ERR_BUDGET_EXCEEDED  4u
+
+vresult_def(vrunloop_poll_result_t, uint32_t, uint32_t);
+vresult_def(vrunloop_sealed_step_result_t, uint32_t, uint32_t);
+
+#ifdef __OBJC__
+
+#ifdef __cplusplus
+#define __VRUNLOOP_SEALED_STATIC_ASSERT(cond, msg) static_assert((cond), msg)
+#else
+#define __VRUNLOOP_SEALED_STATIC_ASSERT(cond, msg) _Static_assert((cond), msg)
+#endif
+
+#define vrunloop_sealed_def(Name, BaseClass, N) \
+    __VRUNLOOP_SEALED_STATIC_ASSERT( \
+        (N) >= 1u && (N) <= VRUNLOOP_MAX_POLLABLES_TRACE, \
+        "vrunloop_sealed_def capacity N must be in [1, VRUNLOOP_MAX_POLLABLES_TRACE]"); \
+    vspan_def(VERIOBJC_CONCAT(Name, _PollableSpan_), BaseClass *); \
+    __attribute__((objc_root_class)) \
+    veriObjC(sealed, final) \
+    @interface Name { \
+    @private \
+        BaseClass *slots[N]; \
+        uint32_t   budgets[N]; \
+        uint32_t   count; \
+        vticks     last_step_tick; \
+        uint64_t   step_seq; \
+    } \
+    - (void)initAtTick:(vticks)start_tick veriObjC(cold); \
+    - (bool)registerPollable:(BaseClass *)pollable budget:(uint32_t)budget veriObjC(cold); \
+    - (vrunloop_sealed_step_result_t)stepAt:(vticks)now \
+                                      trace:(struct vrunloop_step_result *)out_trace veriObjC(nolatency); \
+    @end \
+    @implementation Name \
+    - (void)initAtTick:(vticks)start_tick veriObjC(cold) { \
+        for (uint32_t i = 0u; i < (uint32_t)(N); ++i) { \
+            self->slots[i]   = (BaseClass *)NULL; \
+            self->budgets[i] = 0u; \
+        } \
+        self->count          = 0u; \
+        self->last_step_tick = start_tick; \
+        self->step_seq       = 0ULL; \
+    } \
+    - (bool)registerPollable:(BaseClass *)pollable budget:(uint32_t)budget veriObjC(cold) { \
+        if (!pollable || budget == 0u || budget > VRUNLOOP_LMAX_CAP || \
+            self->count >= (uint32_t)(N)) { \
+            return false; \
+        } \
+        self->slots[self->count]   = pollable; \
+        self->budgets[self->count] = budget; \
+        self->count += 1u; \
+        return true; \
+    } \
+    - (vrunloop_sealed_step_result_t)stepAt:(vticks)now \
+                                      trace:(struct vrunloop_step_result *)out_trace veriObjC(nolatency) { \
+        if (vticks_lt(now, self->last_step_tick)) { \
+            return vresult_err(vrunloop_sealed_step_result_t, VRUNLOOP_SEALED_ERR_CLOCK_REGRESSION); \
+        } \
+        VERIOBJC_CONCAT(Name, _PollableSpan_) pollables = \
+            vspan_from_array(VERIOBJC_CONCAT(Name, _PollableSpan_), self->slots); \
+        uint32_t total_work = 0u; \
+        for (size_t i = 0u; i < (size_t)self->count && i < pollables.len; ++i) { \
+            BaseClass **p_slot = vspan_at(&pollables, i); \
+            uint32_t budget = self->budgets[i]; \
+            vrunloop_poll_result_t res = [*p_slot poll:now budget:budget]; \
+            if (vresult_is_ok(res)) { \
+                uint32_t work = vresult_unwrap_checked(res); \
+                if (work > budget) { \
+                    return vresult_err(vrunloop_sealed_step_result_t, VRUNLOOP_SEALED_ERR_BUDGET_EXCEEDED); \
+                } \
+                total_work += work; \
+            } else { \
+                return vresult_err(vrunloop_sealed_step_result_t, res.err); \
+            } \
+        } \
+        self->last_step_tick = now; \
+        self->step_seq += 1ULL; \
+        if (out_trace) { \
+            *out_trace = (struct vrunloop_step_result){ \
+                .tick           = now, \
+                .step_seq       = self->step_seq, \
+                .pollable_count = self->count, \
+                .total_work     = total_work \
+            }; \
+        } \
+        return vresult_ok(vrunloop_sealed_step_result_t, total_work); \
+    } \
+    @end
+
+#endif /* __OBJC__ */

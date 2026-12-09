@@ -50,7 +50,7 @@ Grading at **per-symbol granularity** allows `<hw/loopback.h>` (`Stable`) to `#i
 
 ## 3. Subsystem Stability Matrix (`0.1.0` Baseline)
 
-### 3.1 Runtime, Standard Library, Hardware & Host Headers (`39` Public Headers)
+### 3.1 Runtime, Standard Library, Hardware & Host Headers (`40` Public Headers)
 
 | Layer | Header(s) | Default Tier | Per-Symbol Overrides | Notes & Corpus |
 | :--- | :--- | :---: | :--- | :--- |
@@ -58,7 +58,7 @@ Grading at **per-symbol granularity** allows `<hw/loopback.h>` (`Stable`) to `#i
 | `rt` | `<rt/dispatch.h>` | `Stable` | — | Closed-world static dispatch & selector hash macros |
 | `vstd` | `<vstd/atomic.h>`, `<vstd/channel.h>`, `<vstd/contracts.h>`, `<vstd/execution.h>`, `<vstd/hash.h>`, `<vstd/io.h>`, `<vstd/map.h>`, `<vstd/result.h>`, `<vstd/simd.h>`, `<vstd/span.h>`, `<vstd/stack.h>`, `<vstd/string.h>`, `<vstd/strong.h>`, `<vstd/variant.h>`, `<vstd/vector.h>` | `Stable` | — | Core Phase 3 verifiable standard library (`15` headers) |
 | `vstd` | `<vstd/timer.h>`, `<vstd/runloop.h>`, `<vstd/journal.h>`, `<vstd/blocklist.h>`, `<vstd/pad.h>`, `<vstd/batch.h>`, `<vstd/partition.h>` | `Stable` | — | Blocks `7a` + `7e` low-latency kit (`7` headers; graduated via [`docs/phase-7b-gate-evidence.md`](./phase-7b-gate-evidence.md)) |
-| `vstd` | `<vstd/stream.h>`, `<vstd/ternary.h>`, `<vstd/clock_sealed.h>` | `Experimental` | — | Compile-time streaming wires, `ContextCap` KV arena, 2-bit ternary CPU fallback, and closed-world `@sealed` `VClock` / `VVirtualClock` / `VHardwareClock` + `vtimer_spin_until_clock` |
+| `vstd` | `<vstd/stream.h>`, `<vstd/ternary.h>`, `<vstd/clock_sealed.h>`, `<vstd/runloop_sealed.h>` | `Experimental` | — | Compile-time streaming wires, `ContextCap` KV arena, 2-bit ternary CPU fallback, closed-world `@sealed` `VClock` / `vtimer_spin_until_clock`, and `vrunloop_sealed_def` object runloop |
 | `sys0` | `<sys0/boot.h>`, `<sys0/mem.h>`, `<sys0/mmu.h>`, `<sys0/time.h>` | `Stable` | — | Freestanding hardware floor + `7a.1`/`7a.2` calibration & sealed boot capabilities (`vcore_set`, `varena_cap`, `vmap_cap`) |
 | `hw` | `<hw/loopback.h>` | `Stable` | — | Non-blocking driver-as-library UART/NIC loopback |
 | `host` | `<host/bench_harness.h>`, `<host/latency_gate.h>`, `<host/smt_bridge.h>`, `<host/survivor_report.h>`, `<veriobjc_host_io.h>`, `<host/journal_replay.h>`, `<host/batch_worker.h>` | `Stable` | — | Hosted benchmark, Z3 `QF_BV` bridge, survivor diff, `@cold` file staging, `Journal v1` + checkpoint replay verifier, and `@cold` batch drain |

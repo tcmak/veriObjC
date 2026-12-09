@@ -347,6 +347,8 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="VeriObjC Violation: Unknown VeriObjC annotation"
     elif [[ "$base_name" == test_banned_noncanonical_annotation_spelling* ]]; then
         EXPECTED_MSG="VeriObjC Violation: Non-canonical VeriObjC annotation spelling"
+    elif [[ "$base_name" == test_banned_user_runloop_def_macro* ]]; then
+        EXPECTED_MSG="VeriObjC Violation: Non-canonical VeriObjC annotation spelling"
     elif [[ "$base_name" == test_banned_host_io_in_default_fn* ]]; then
         EXPECTED_MSG="@cold function 'veriobjc_host_load_file_staged' cannot be called from non-@cold function"
     elif [[ "$base_name" == test_banned_escape_via_pointee_field* ]]; then
@@ -398,6 +400,8 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
     elif [[ "$base_name" == test_banned_sealed_dispatch_effects* ]]; then
         EXPECTED_MSG="VeriObjC Violation: Sealed message send"
     elif [[ "$base_name" == test_banned_sealed_clock_blocking_now* ]]; then
+        EXPECTED_MSG="VeriObjC Violation: Sealed message send"
+    elif [[ "$base_name" == test_banned_sealed_runloop_blocking_poll* ]]; then
         EXPECTED_MSG="VeriObjC Violation: Sealed message send"
     elif [[ "$base_name" == test_banned_override_missing_effect_annotation* ]]; then
         EXPECTED_MSG="VeriObjC Violation: Method override contract mismatch"
@@ -552,6 +556,24 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
             for req_tok in "BlockingSleepClock" "usleep" "Banned blocking I/O in @nolatency context: 'usleep'"; do
                 if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
                     echo "[FAIL] Missing sealed-clock blocking rejection token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_sealed_runloop_blocking_poll* ]]; then
+            for req_tok in "BadSealedRunloop2" "BlockingRlPollable" "usleep" "Banned blocking I/O in @nolatency context: 'usleep'"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing sealed-runloop blocking rejection token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_user_runloop_def_macro* ]]; then
+            for req_tok in "user_custom_runloop_def" "UserCustomRunloop2" "veriObjC(sealed)" "veriObjC(final)" "veriObjC(cold)" "veriObjC(nolatency)"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing non-canonical user runloop macro rejection token '$req_tok' in $base_name!"
                     echo "$OUTPUT"
                     exit 1
                 fi
