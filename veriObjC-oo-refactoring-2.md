@@ -58,11 +58,11 @@ Done when: no header under examples/lowlatency/ contains @implementation, and a 
 5. One sealed clock, used in three places
 The clock read is the last indirect call in the hot loop, and its ctx points into the pipeline’s private field. Two other examples hand-roll the same callback.
 
-[ ] Add a sealed HftClock base with a now method marked veriObjC(nolatency), and a final HftVirtualClock that owns the ticks and has a cold advanceBy:.
-[ ] Use it in the pipeline. Remove the vclock_ticks ivar, hft_oo_vclock_read_cb_, and the sys0_virtual_clock_advance function defined in the example header.
-[ ] Use it in timer_wheel_deadlines.m in place of example_poll_tick. If vtimer_spin_until requires a function pointer, record that against master plan step 5.
-[ ] Use it in clock_domain_calibration.m in place of example_tick_reader.
-[ ] Update the indirect-call counts in docs/phase-7f4-object-vs-callback-comparison.md.
+[x] Add a sealed `VClock` base (`Experimental` `<vstd/clock_sealed.h>` per Decision A4) with a `now` method marked `veriObjC(nolatency)`, a final `VVirtualClock` that owns the ticks and has a cold `advanceBy:`, a final `VHardwareClock`, and `vtimer_spin_until_clock` (paired with Red/Green plugin tests `test_banned_sealed_clock_blocking_now.m` and `test_valid_sealed_clock_dispatch.m`).
+[x] Use it in the pipeline. Remove the `vclock_ticks` ivar, `hft_oo_vclock_read_cb_`, and the `sys0_virtual_clock_advance` function defined in the example header.
+[x] Use it in `timer_wheel_deadlines.m` in place of `example_poll_tick` via `vtimer_spin_until_clock` (leaving Stable `<vstd/timer.h>` `vtimer_spin_until` untouched per Decision A4).
+[x] Use it in `clock_domain_calibration.m` in place of `example_tick_reader`.
+[x] Update the indirect-call counts in `docs/phase-7f4-object-vs-callback-comparison.md`.
 
 Done when: llvm-objdump -d shows no indirect call in the hot step, and no example defines a tick callback that takes void *ctx.
 6. Clean up the driver

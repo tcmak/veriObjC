@@ -3,18 +3,14 @@
 @implementation HftFeedPipeline
 
 - (bool)bootWithParts:(struct hft_oo_pipeline_parts)parts
-                clock:(struct sys0_virtual_clock *)vclock_ptr
+                clock:(VClock *)clock_ptr
              arenaCap:(varena_cap)boot_arena_cap
          initialTicks:(uint64_t)initial_ticks veriObjC(cold, effect_io) {
     self->runloop = (HftPollableRunloop *)NULL;
-    if (!vclock_ptr || !parts.steady_arena || !parts.book || !parts.ledger ||
+    if (!clock_ptr || !parts.steady_arena || !parts.book || !parts.ledger ||
         !parts.audit || !parts.runloop || !parts.timer_poll || !parts.rx_poll || !parts.ack_poll) {
         return false;
     }
-
-    self->vclock_ticks  = initial_ticks;
-    vclock_ptr->read_fn = hft_oo_vclock_read_cb_;
-    vclock_ptr->ctx     = &self->vclock_ticks;
 
     vticks start_vt = { .raw = initial_ticks };
     if (!sys0_clock_cal_init(&self->clock_cal, HFT_OO_REF_CLOCK_HZ, start_vt)) {
@@ -50,12 +46,12 @@
         return false;
     }
 
-    self->vclock  = vclock_ptr;
-    self->book    = parts.book;
-    self->ledger  = parts.ledger;
-    self->audit   = parts.audit;
-    self->rx_poll = parts.rx_poll;
-    self->runloop = parts.runloop;
+    self->clock_obj = clock_ptr;
+    self->book      = parts.book;
+    self->ledger    = parts.ledger;
+    self->audit     = parts.audit;
+    self->rx_poll   = parts.rx_poll;
+    self->runloop   = parts.runloop;
     return true;
 }
 
@@ -67,10 +63,10 @@
 }
 
 - (HftStepResult)stepSteady veriObjC(nolatency) {
-    if (!self->runloop) {
+    if (!self->runloop || !self->clock_obj) {
         return vresult_err(HftStepResult, HFT_POLL_ERR_INVALID_STATE);
     }
-    vticks now = sys0_virtual_clock_read(self->vclock);
+    vticks now = [self->clock_obj now];
     struct vrunloop_step_result trace;
     return [self->runloop stepAt:now trace:&trace];
 }
@@ -105,7 +101,7 @@
 }
 
 - (vticks)currentClockTicks veriObjC(nolatency) {
-    return self->vclock ? sys0_virtual_clock_read(self->vclock) : (vticks){ .raw = 0ULL };
+    return self->clock_obj ? [self->clock_obj now] : (vticks){ .raw = 0ULL };
 }
 
 - (bool)capturePersistedState:(struct hft_oo_persisted_state *)out_state veriObjC(nolatency) {
@@ -157,7 +153,7 @@
                                             .payload       = &st,
                                             .payload_bytes = (uint32_t)sizeof(st),
                                             .type_tag      = HFT_OO_BOOK_SNAPSHOT_TAG,
-                                            .at_tick       = sys0_virtual_clock_read(self->vclock)
+                                            .at_tick       = [self->clock_obj now]
                                         }
                                  output:(struct hft_ledger_checkpoint_out){
                                             .buf     = out_state_vobj,
@@ -188,13 +184,13 @@
 veriObjC(cold, effect_io)
 static inline HftFeedPipeline *hft_oo_wire_pipeline_(
     struct hft_oo_pipeline_parts parts,
-    struct sys0_virtual_clock *vclock_ptr,
+    VClock *clock_ptr,
     varena_cap boot_arena_cap,
     uint64_t initial_ticks
 ) {
     if (!parts.pipeline ||
         ![parts.pipeline bootWithParts:parts
-                                 clock:vclock_ptr
+                                 clock:clock_ptr
                               arenaCap:boot_arena_cap
                           initialTicks:initial_ticks]) {
         return (HftFeedPipeline *)NULL;

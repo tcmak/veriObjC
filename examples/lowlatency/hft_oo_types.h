@@ -11,6 +11,7 @@
 #include <vstd/variant.h>
 #include <vstd/io.h>
 #include <vstd/timer.h>
+#include <vstd/clock_sealed.h>
 #include <vstd/runloop.h>
 #include <vstd/journal.h>
 #include <vstd/blocklist.h>
@@ -249,20 +250,6 @@ vdma_ring_def(HftOoOutboundDmaRing, HFT_OO_DMA_FRAME_BYTES, HFT_OO_DMA_RING_CAP)
 vtimer_wheel_def(HftOoQuoteTimerWheel, 6, 2, HFT_OO_MAX_ORDERS);
 vjournal_def(HftOoTrafficJournal, HFT_OO_JOURNAL_RECORD_CAP);
 vbatch_exchange_def(HftOoAuditBatchEx, struct hft_audit_req, struct hft_audit_ack, HFT_OO_AUDIT_CHANNEL_CAP);
-
-// --- Deterministic Virtual Clock Helper ------------------------------------
-
-static inline vticks hft_oo_vclock_read_cb_(void *ctx) {
-    const uint64_t *raw_ptr = (const uint64_t *)ctx;
-    return (vticks){ .raw = raw_ptr ? *raw_ptr : 0ULL };
-}
-
-static inline void sys0_virtual_clock_advance(struct sys0_virtual_clock *vc, uint64_t delta_ticks) {
-    if (vc && vc->ctx) {
-        uint64_t *raw_ptr = (uint64_t *)vc->ctx;
-        *raw_ptr += delta_ticks;
-    }
-}
 
 // --- Pure Wire Frame Decoder (`vresult` + `vvariant`) ----------------------
 

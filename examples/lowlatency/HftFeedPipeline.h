@@ -25,8 +25,7 @@ __attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface HftFeedPipeline {
 @private
-    uint64_t                   vclock_ticks;
-    struct sys0_virtual_clock *vclock;
+    VClock                    *clock_obj;
     struct sys0_clock_cal      clock_cal;
     vcore_set                  core_cap;
     varena_cap                 arena_cap;
@@ -39,7 +38,7 @@ veriObjC(sealed, final)
     HftMarketDataRxPollable   *rx_poll;
 }
 - (bool)bootWithParts:(struct hft_oo_pipeline_parts)parts
-                clock:(struct sys0_virtual_clock *)vclock_ptr
+                clock:(VClock *)clock_ptr
              arenaCap:(varena_cap)boot_arena_cap
          initialTicks:(uint64_t)initial_ticks veriObjC(cold, effect_io);
 
@@ -74,13 +73,13 @@ veriObjC(sealed, final)
 veriObjC(cold, effect_io)
 static inline HftFeedPipeline *hft_oo_wire_pipeline_(
     struct hft_oo_pipeline_parts parts,
-    struct sys0_virtual_clock *vclock_ptr,
+    VClock *clock_ptr,
     varena_cap boot_arena_cap,
     uint64_t initial_ticks
 );
 
 // Macro until Task 7f.6 closes LG-011 (`veriobjc_alloc_sealed` must expand in the owning `@cold` frame).
-#define hft_oo_create_pipeline(steady_arena_ptr, boot_arena_cap, vclock_ptr, initial_ticks) \
+#define hft_oo_create_pipeline(steady_arena_ptr, boot_arena_cap, clock_ptr, initial_ticks) \
     hft_oo_wire_pipeline_( \
         (struct hft_oo_pipeline_parts){ \
             .pipeline     = veriobjc_alloc_sealed(HftFeedPipeline, (steady_arena_ptr)), \
@@ -93,4 +92,4 @@ static inline HftFeedPipeline *hft_oo_wire_pipeline_(
             .rx_poll      = veriobjc_alloc_sealed(HftMarketDataRxPollable, (steady_arena_ptr)), \
             .ack_poll     = veriobjc_alloc_sealed(HftBatchAckPollable, (steady_arena_ptr)) \
         }, \
-        (vclock_ptr), (boot_arena_cap), (initial_ticks))
+        (clock_ptr), (boot_arena_cap), (initial_ticks))

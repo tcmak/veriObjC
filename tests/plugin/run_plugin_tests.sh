@@ -397,6 +397,8 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="@cold function 'pipeline_cold_audit_drain' cannot be called from non-@cold function"
     elif [[ "$base_name" == test_banned_sealed_dispatch_effects* ]]; then
         EXPECTED_MSG="VeriObjC Violation: Sealed message send"
+    elif [[ "$base_name" == test_banned_sealed_clock_blocking_now* ]]; then
+        EXPECTED_MSG="VeriObjC Violation: Sealed message send"
     elif [[ "$base_name" == test_banned_override_missing_effect_annotation* ]]; then
         EXPECTED_MSG="VeriObjC Violation: Method override contract mismatch"
     fi
@@ -541,6 +543,15 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
             for req_tok in "BadAdjacentScalarPartitions" "worker0_count" "BadUnpaddedWorkerArray" "workers" "shares cache line"; do
                 if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
                     echo "[FAIL] Missing expected @partitioned false-sharing token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_sealed_clock_blocking_now* ]]; then
+            for req_tok in "BlockingSleepClock" "usleep" "Banned blocking I/O in @nolatency context: 'usleep'"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing sealed-clock blocking rejection token '$req_tok' in $base_name!"
                     echo "$OUTPUT"
                     exit 1
                 fi

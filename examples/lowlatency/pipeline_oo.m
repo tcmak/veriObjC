@@ -151,19 +151,23 @@ static bool verify_compat_v1_full_and_checkpoint_replay_(
 veriObjC(cold, effect_io, effect_blocking)
 static int verify_nine_concurrent_orders_oo_(void) {
     static uint8_t arena_backing[65536] veriObjC(aligned(64));
-    struct sys0_virtual_clock vclk;
     varena_cap boot_cap;
     struct veriobjc_stack boot_arena;
     if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
         return 20;
     }
+    VVirtualClock *vclk = veriobjc_alloc_sealed(VVirtualClock, &boot_arena);
+    if (!vclk) {
+        return 20;
+    }
+    [vclk initAtTicks:5000ULL];
     HftFeedPipeline *pipeline =
-        hft_oo_create_pipeline(&boot_arena, boot_cap, &vclk, 5000ULL);
+        hft_oo_create_pipeline(&boot_arena, boot_cap, vclk, 5000ULL);
     if (!pipeline) {
         return 20;
     }
 
-    sys0_virtual_clock_advance(&vclk, 10ULL);
+    [vclk advanceBy:10ULL];
     if (!enqueue_synthetic_order_range_(pipeline, 0u, 5u) ||
         !hft_step_ok([pipeline stepSteady])) {
         return 21;
@@ -179,7 +183,7 @@ static int verify_nine_concurrent_orders_oo_(void) {
         return 23;
     }
 
-    sys0_virtual_clock_advance(&vclk, 10ULL);
+    [vclk advanceBy:10ULL];
     if (!enqueue_synthetic_order_range_(pipeline, 5u, 9u) ||
         !hft_step_ok([pipeline stepSteady])) {
         return 24;
@@ -213,20 +217,24 @@ static int verify_nine_concurrent_orders_oo_(void) {
 veriObjC(cold, effect_io, effect_blocking)
 int run_hft_oo_reference_pipeline(void) {
     static uint8_t arena_backing[65536] veriObjC(aligned(64));
-    struct sys0_virtual_clock vclk;
     varena_cap boot_cap;
     struct veriobjc_stack boot_arena;
     if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
         return 1;
     }
+    VVirtualClock *vclk = veriobjc_alloc_sealed(VVirtualClock, &boot_arena);
+    if (!vclk) {
+        return 1;
+    }
+    [vclk initAtTicks:1000ULL];
     HftFeedPipeline *pipeline =
-        hft_oo_create_pipeline(&boot_arena, boot_cap, &vclk, 1000ULL);
+        hft_oo_create_pipeline(&boot_arena, boot_cap, vclk, 1000ULL);
     if (!pipeline) {
         return 1;
     }
 
     // Tick 1010: resting Bid #101 (TTL 40 -> expires 1050) + resting Ask #102 (TTL 200)
-    sys0_virtual_clock_advance(&vclk, 10ULL);
+    [vclk advanceBy:10ULL];
     if (!hft_step_ok([pipeline enqueueWireFrame:(struct hft_wire_frame){
             .order_id      = 101ULL,
             .ttl_ticks     = 40ULL,
@@ -248,7 +256,7 @@ int run_hft_oo_reference_pipeline(void) {
     }
 
     // Tick 1020: tighter Bid #103 + Modify Ask #102 -> mark V1-compatible checkpoint (seq = 6)
-    sys0_virtual_clock_advance(&vclk, 10ULL);
+    [vclk advanceBy:10ULL];
     if (!hft_step_ok([pipeline enqueueWireFrame:(struct hft_wire_frame){
             .order_id      = 103ULL,
             .ttl_ticks     = 200ULL,
@@ -278,7 +286,7 @@ int run_hft_oo_reference_pipeline(void) {
     }
 
     // Tick 1030: Trade 20 lots on Bid #103 -> cold drain -> Tick 1060 expire #101 + cancel #103
-    sys0_virtual_clock_advance(&vclk, 10ULL);
+    [vclk advanceBy:10ULL];
     if (!hft_oo_pipeline_hot_step(pipeline, (struct hft_wire_frame){
             .order_id      = 103ULL,
             .ttl_ticks     = 0ULL,
@@ -295,7 +303,7 @@ int run_hft_oo_reference_pipeline(void) {
         return 6;
     }
 
-    sys0_virtual_clock_advance(&vclk, 30ULL);
+    [vclk advanceBy:30ULL];
     if (!hft_oo_pipeline_hot_step(pipeline, (struct hft_wire_frame){
             .order_id      = 103ULL,
             .ttl_ticks     = 0ULL,

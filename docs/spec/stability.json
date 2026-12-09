@@ -88,6 +88,12 @@
       "symbol_tiers": {}
     },
     {
+      "path": "vstd/include/vstd/clock_sealed.h",
+      "layer": "vstd",
+      "default_tier": "Experimental",
+      "symbol_tiers": {}
+    },
+    {
       "path": "vstd/include/vstd/contracts.h",
       "layer": "vstd",
       "default_tier": "Stable",

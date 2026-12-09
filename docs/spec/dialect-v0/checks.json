@@ -769,6 +769,7 @@
       "summary": "Reject Objective-C message sends whose closed-world @sealed/@final receiver hierarchy can dispatch to any implementation performing an effect or @cold call forbidden in the caller's context.",
       "diagnostic_substring": "VeriObjC Violation: Sealed message send",
       "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_sealed_clock_blocking_now.m",
         "tests/plugin/negative/test_banned_sealed_dispatch_effects.m"
       ],
       "ban_corpus_tests": [
