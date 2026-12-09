@@ -985,3 +985,146 @@ bool hft_oo_probe_sweep_b8_error_protocol(struct hft_oo_probe_b8_report *out_rep
         out_rep->valid_snapshot_returned_true;
     return true;
 }
+
+veriObjC(cold, effect_io, effect_blocking)
+static bool probe_saturate_journal_to_zero_room_(
+    HftFeedPipeline *pipeline,
+    struct sys0_virtual_clock *vclk,
+    uint64_t modify_order_id,
+    uint32_t *io_seq
+) {
+    static uint8_t scratch_ckpt[4096] veriObjC(aligned(8));
+    for (uint32_t k = 0u; k < 260u; ++k) {
+        if ([[pipeline eventLedger] hasRoomForRecords:2u]) {
+            sys0_virtual_clock_advance(vclk, 1ULL);
+            if (!hft_step_ok([pipeline hotStep:(struct hft_wire_frame){
+                    .order_id      = modify_order_id,
+                    .ttl_ticks     = 0ULL,
+                    .price_ticks   = 10000u,
+                    .qty_lots      = 20u + (k & 31u),
+                    .msg_kind      = HFT_MSG_MODIFY_QTY,
+                    .instrument_id = 1u,
+                    .wire_seq      = (*io_seq)++ }])) {
+                return false;
+            }
+        } else if ([[pipeline eventLedger] hasRoomForRecords:1u]) {
+            size_t ck_len = 0u;
+            uint64_t ck_seq = 0ULL;
+            if (![pipeline markCheckpointSteady:scratch_ckpt
+                                            cap:sizeof(scratch_ckpt)
+                                        written:&ck_len
+                                            seq:&ck_seq]) {
+                return false;
+            }
+        } else {
+            return true;
+        }
+    }
+    return ![[pipeline eventLedger] hasRoomForRecords:1u];
+}
+
+veriObjC(cold, effect_io, effect_blocking)
+bool hft_oo_probe_step2_journal_first_all_sources(struct hft_oo_probe_step2_report *out_rep) {
+    if (!out_rep) {
+        return false;
+    }
+    __builtin_memset(out_rep, 0, sizeof(*out_rep));
+
+    // 1. Timer expiry on a 100%-full journal MUST NOT mutate live book before journaling
+    {
+        static uint8_t arena_backing[65536] veriObjC(aligned(64));
+        struct sys0_virtual_clock vclk;
+        varena_cap boot_cap;
+        struct veriobjc_stack boot_arena;
+        if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
+            return false;
+        }
+        HftFeedPipeline *pipeline =
+            hft_oo_create_pipeline(&boot_arena, boot_cap, &vclk, 1000ULL);
+        if (!pipeline) {
+            return false;
+        }
+        uint32_t seq = 1u;
+        sys0_virtual_clock_advance(&vclk, 1ULL);
+        if (!hft_step_ok([pipeline enqueueWireFrame:(struct hft_wire_frame){
+                .order_id = 10ULL, .ttl_ticks = 600ULL, .price_ticks = 10010u,
+                .qty_lots = 30u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = seq++ }]) ||
+            !hft_step_ok([pipeline enqueueWireFrame:(struct hft_wire_frame){
+                .order_id = 20ULL, .ttl_ticks = 0ULL, .price_ticks = 10020u,
+                .qty_lots = 40u, .msg_kind = HFT_MSG_ADD_ASK, .instrument_id = 1u, .wire_seq = seq++ }]) ||
+            !hft_step_ok([pipeline stepSteady])) {
+            return false;
+        }
+        if (!probe_saturate_journal_to_zero_room_(pipeline, &vclk, 20ULL, &seq)) {
+            return false;
+        }
+        // Advance past order #10's TTL (1001 + 600 = 1601) while journal has 0 room
+        sys0_virtual_clock_advance(&vclk, 800ULL);
+        HftStepResult exp_step = [pipeline stepSteady];
+        out_rep->timer_step_err = !vresult_is_ok(exp_step) ? exp_step.err : 0u;
+
+        struct hft_book_snapshot_v1 snap;
+        if (![pipeline computeSnapshot:&snap]) {
+            return false;
+        }
+        out_rep->live_active_after_failed_expiry = snap.active_order_count;
+
+        static uint8_t final_vobj[4096] veriObjC(aligned(8));
+        size_t final_len = 0u;
+        static uint8_t jnl_vobj[32768] veriObjC(aligned(8));
+        size_t jnl_len = 0u;
+        if (!probe_export_state_and_journal_(
+                pipeline, final_vobj, sizeof(final_vobj), &final_len,
+                jnl_vobj, sizeof(jnl_vobj), &jnl_len)) {
+            return false;
+        }
+        out_rep->expiry_replay_matches_live = probe_verify_oo_full_replay_(
+            jnl_vobj, jnl_len, final_vobj, final_len, 1000ULL, NULL, NULL, NULL);
+    }
+
+    // 2. Batch ack on a 100%-full journal MUST check room before consuming from HftAuditChannel
+    {
+        static uint8_t arena_mem[65536] veriObjC(aligned(64));
+        struct veriobjc_stack arena;
+        veriobjc_stack_init(&arena, arena_mem, sizeof(arena_mem));
+        HftLedger           *ledger   = veriobjc_alloc_sealed(HftLedger, &arena);
+        HftAuditChannel     *audit    = veriobjc_alloc_sealed(HftAuditChannel, &arena);
+        HftBatchAckPollable *ack_poll = veriobjc_alloc_sealed(HftBatchAckPollable, &arena);
+        if (!ledger || !audit || !ack_poll || ![audit initChannel]) {
+            return false;
+        }
+        [ledger initAtTick:(vticks){ .raw = 1000ULL }];
+        if (![ack_poll initWithAudit:audit ledger:ledger]) {
+            return false;
+        }
+        // Fill ledger completely (256 records)
+        for (uint32_t i = 0u; i < HFT_OO_JOURNAL_RECORD_CAP; ++i) {
+            if (!vresult_is_ok([ledger recordTimerExpiry:1ULL + i at:(vticks){ .raw = 1001ULL + i }])) {
+                return false;
+            }
+        }
+        // Submit 1 trade fill and drain cold side so 1 ack sits in the return SPSC channel
+        if (!vresult_is_ok(([audit submitSteadyFill:(struct hft_audit_req){
+                .order_id = 1ULL, .price_ticks = 10000u, .fill_lots = 10u }]))) {
+            return false;
+        }
+        uint32_t cold_n = 0u;
+        if (![audit drainColdOnce:&cold_n] || cold_n != 1u) {
+            return false;
+        }
+        // Poll when journal is full -> must fail with JOURNAL_FULL AND leave the ack unconsumed!
+        HftPollResult pr = [ack_poll poll:(vticks){ .raw = 2000ULL } budget:8u];
+        out_rep->ack_step_err = !vresult_is_ok(pr) ? pr.err : 0u;
+
+        struct hft_audit_ack remaining[4];
+        uint32_t drained_after = 0u;
+        if (![audit pollSteadyCompletions:remaining maxItems:4u outDrained:&drained_after]) {
+            return false;
+        }
+        out_rep->unconsumed_acks_after_failed_poll = drained_after;
+        out_rep->ack_replay_matches_live =
+            (out_rep->ack_step_err == HFT_POLL_ERR_JOURNAL_FULL && drained_after == 1u);
+    }
+
+    return true;
+}

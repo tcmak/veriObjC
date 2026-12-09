@@ -105,12 +105,22 @@ struct hft_oo_probe_b8_report {
     bool     errors_are_distinct;
 };
 
+struct hft_oo_probe_step2_report {
+    uint32_t timer_step_err;
+    uint32_t ack_step_err;
+    uint32_t live_active_after_failed_expiry;
+    uint32_t unconsumed_acks_after_failed_poll;
+    bool     expiry_replay_matches_live;
+    bool     ack_replay_matches_live;
+};
+
 bool hft_oo_probe_sweep_a2_64bit_order_ids(struct hft_oo_probe_a2_report *out_rep);
 bool hft_oo_probe_sweep_a3_journal_first_invariants(struct hft_oo_probe_a3_report *out_rep);
 bool hft_oo_probe_sweep_a4_timer_refusal_fails_add(struct hft_oo_probe_a4_report *out_rep);
 bool hft_oo_probe_sweep_a6_unknown_modify_and_cancel(struct hft_oo_probe_a6_report *out_rep);
 bool hft_oo_probe_sweep_a1_slot_reclamation_65_cycles(struct hft_oo_probe_a1_report *out_rep);
 bool hft_oo_probe_sweep_b8_error_protocol(struct hft_oo_probe_b8_report *out_rep);
+bool hft_oo_probe_step2_journal_first_all_sources(struct hft_oo_probe_step2_report *out_rep);
 
 #ifdef __cplusplus
 }

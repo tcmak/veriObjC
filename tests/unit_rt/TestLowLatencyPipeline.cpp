@@ -445,3 +445,14 @@ TEST(LowLatencyPipelineTests, SweepB8StandardizedErrorProtocolPropagatesDistinct
     CHECK_TRUE(rep.valid_snapshot_returned_true);
     CHECK_TRUE(rep.errors_are_distinct);
 }
+
+TEST(LowLatencyPipelineTests, Step2JournalFirstHoldsForTimerExpiryAndBatchAcksOnJournalFull) {
+    struct hft_oo_probe_step2_report rep = {};
+    CHECK_TRUE(hft_oo_probe_step2_journal_first_all_sources(&rep));
+    CHECK_EQUAL(2u, rep.timer_step_err);
+    CHECK_EQUAL(2u, rep.live_active_after_failed_expiry);
+    CHECK_TRUE(rep.expiry_replay_matches_live);
+    CHECK_EQUAL(2u, rep.ack_step_err);
+    CHECK_EQUAL(1u, rep.unconsumed_acks_after_failed_poll);
+    CHECK_TRUE(rep.ack_replay_matches_live);
+}
