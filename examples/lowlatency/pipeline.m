@@ -1,16 +1,16 @@
-// pipeline.m — Task 7b.1 Flagship HFT-Shaped Feed-Handler Pipeline
-// Provenance: OS-seam low-latency feed-handler architecture + Task 5.2
-//   `order_book_snapshot` + Savine (Wiley 2019) Ch. 10/13 mark/checkpoint
-//   discipline (100% VeriObjC-native design; zero external code).
+// pipeline.m — FROZEN CALLBACK BASELINE (Task 7b.1 Flagship HFT Feed-Handler)
+// Status (Step 8 / A3): Frozen C/callback baseline retained for comparison vs.
+//   `pipeline_oo.m` and live `--effects-report` survivor baseline diffing;
+//   scheduled for removal in Tasks `7f.8`/`7f.9` after golden regeneration.
 //
 // Composes strictly shipped 7a + 7e primitives with zero compiler edits:
-//   - Boot (`@cold @io`): clock calibration (`7a.1`), sealed capability
-//     reservation (`7a.2`: `vcore_set`, `varena_cap`, `vmap_cap`).
+//   - Boot (`@cold @io`): clock calibration (`7a.1`), sealed capabilities (`7a.2`).
 //   - Steady (`@nolatency`): `vrunloop_step` (`7a.4`) over wire `vdma_ring`
 //     (`3.11`), `vblocklist` resting order book (`7e.1`), `vtimer_wheel` TTL
 //     expiry (`7a.3`), `vjournal` + mid-run `VOBJ v1` checkpoint (`7a.5`/`7e.3`),
 //     and non-blocking `vbatch_exchange` submission/ack polling (`7e.4`).
 //   - Cold (`@cold @io @blocking`): quarantined batch audit drain (`7e.4`).
+//   - Counterpart: `examples/lowlatency/pipeline_oo.m` (`feed_book_pipeline_oo.h`).
 
 #include "feed_book_pipeline.h"
 #include <host/journal_replay.h>

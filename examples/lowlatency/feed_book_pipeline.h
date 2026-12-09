@@ -1,10 +1,10 @@
 #pragma once
 // ---------------------------------------------------------------------------
-// feed_book_pipeline.h — Block 7b Reference HFT Feed-Handler & Order Book
-// Provenance: OS-seam low-latency feed-handler architecture + Task 5.2
-//   `order_book_snapshot` + Savine (Wiley 2019) Ch. 10/13 mark/checkpoint
-//   discipline. 100% VeriObjC-native over shipped 7a + 7e headers; zero
-//   compiler edits, zero external dependencies, zero dynamic allocations.
+// feed_book_pipeline.h — FROZEN CALLBACK BASELINE (Block 7b Reference)
+// Status (Step 8 / A3): Frozen C/callback baseline retained for comparison,
+//   survivor-baseline diffing, and deferred `pipeline_batch_drain.m` (`LG-017`);
+//   scheduled for removal in Tasks `7f.8`/`7f.9` after golden regeneration.
+//   All new low-latency code MUST use `feed_book_pipeline_oo.h`.
 // ---------------------------------------------------------------------------
 
 #include "veriobjc_runtime.h"

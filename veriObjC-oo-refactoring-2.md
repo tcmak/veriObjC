@@ -85,10 +85,10 @@ Done when: each item has a test or a line in the header comment that records the
 8. Move the two pipeline satellites onto HftFeedPipeline
 Depends on steps 1 and 2, and on task 7f.6.
 
-[ ] Convert pipeline_batch_drain.m from struct hft_pipeline_ctx to HftFeedPipeline.
-[ ] Convert pipeline_checkpoint_replay.m the same way, using HftReplayer for its four replays.
-[ ] Add both to the bare-metal link.
-[ ] Decide the fate of pipeline.m and feed_book_pipeline.h: delete them, or keep them labelled as the frozen callback baseline until the goldens are regenerated.
+[ ] Convert `pipeline_batch_drain.m` from `struct hft_pipeline_ctx` to `HftFeedPipeline` *(Deferred to Task `7f.6` per Decision A3 stop condition and logged as `LG-017` in `docs/veriobjc-lowlatency-frictions.md`: requires custom `hft_shim_cold_yield_or_wait` + `cold_persisted_lots` methods beyond `hft_oo_create_pipeline`)*.
+[x] Convert `pipeline_checkpoint_replay.m` onto `HftFeedPipeline` (`hft_oo_create_pipeline` + `VVirtualClock`), reusing one `HftReplayer` across all four replays (and renaming `HftShim{Hosted,BareMetal}Probe` to `.m` in commit `c0187af`).
+[x] Keep both in the bare-metal link (`tests/integration/check_bare_metal_freestanding.sh` `STEADY_OBJC_EXAMPLES` + `COMPOSED_ELF`).
+[x] Decide the fate of `pipeline.m` and `feed_book_pipeline.h`: kept and explicitly labelled at the top of both files as the **Frozen Callback Baseline** scheduled for removal in Tasks `7f.8`/`7f.9` once the goldens are regenerated.
 
 Done when: nothing except the labelled baseline includes feed_book_pipeline.h, and both converted examples pass the smoke test.
 9. Lift the object runloop into the kit, then convert the runloop example

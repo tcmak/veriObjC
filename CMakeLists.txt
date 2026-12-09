@@ -193,6 +193,8 @@ if(BUILD_TESTING)
         tests/unit_rt/TestRtFreestandingMem.cpp
         tests/unit_rt/HftShimHostedProbe.m
         tests/unit_rt/HftShimBareMetalProbe.m
+        tests/unit_rt/HftShimCkptHostedProbe.m
+        tests/unit_rt/HftShimCkptBareMetalProbe.m
         tests/unit_rt/HftOoPipelineProbe.m
         rt/src/veriobjc_runtime.c
         rt/src/veriobjc_mem.c
@@ -204,6 +206,8 @@ if(BUILD_TESTING)
     set_source_files_properties(
         tests/unit_rt/HftShimHostedProbe.m
         tests/unit_rt/HftShimBareMetalProbe.m
+        tests/unit_rt/HftShimCkptHostedProbe.m
+        tests/unit_rt/HftShimCkptBareMetalProbe.m
         tests/unit_rt/HftOoPipelineProbe.m
         PROPERTIES
             LANGUAGE C
