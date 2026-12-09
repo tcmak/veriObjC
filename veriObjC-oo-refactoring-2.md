@@ -108,10 +108,10 @@ These are classes with no state, which is the reverse smell.
 
 Done when: every class in examples/ either has at least one private ivar it protects or is a subclass in a sealed hierarchy.
 11. Write the struct-or-class test into the README
-[ ] Add the test to examples/README.md. A struct becomes a class when it has an init function plus two or more functions that must keep its fields consistent, or when it is passed as void *ctx, or when several callbacks share it. Otherwise it is data and stays a struct.
-[ ] List the examples that stay structs on purpose: blocklist_orderbook.m, arena_trace_sweep.m, both determinism examples, false_sharing_bench.m, journal_checkpoint_replay.m, static_dag_soa_pipeline.m, multiframe_packet_parser.m and the single-primitive kit demos.
-[ ] Take journal_ring_replay.m off the conversion list in docs/phase-7f4-object-vs-callback-comparison.md. In timer_wheel_deadlines.m, only the tick callback changes (step 5).
-[ ] Apply the test to the roughly 30 examples not yet read, and add any that fail it to this plan.
+[x] Add the test to `examples/README.md`. A struct becomes a class when it has an init function plus two or more functions that must keep its fields consistent, or when it is passed as `void *ctx`, or when several callbacks share it. Otherwise it is data and stays a struct (and conversely, every class protects `@private` state or participates in a `@sealed` hierarchy).
+[x] List the examples that stay structs on purpose: `blocklist_orderbook.m`, `arena_trace_sweep.m`, both determinism examples (`partitioned_parallel_determinism.m`, `lowlatency/parallel_partitioned_determinism.m`), `false_sharing_bench.m`, `journal_checkpoint_replay.m`, `static_dag_soa_pipeline.m`, `multiframe_packet_parser.m`, and the single-primitive kit demos (all `46` positive examples classified on one list or the other in `examples/README.md`).
+[x] Take `journal_ring_replay.m` off the conversion list in `docs/phase-7f4-object-vs-callback-comparison.md`. In `timer_wheel_deadlines.m`, only the tick callback changed (`PollStepClock : VClock` + `vtimer_spin_until_clock`, Step 5).
+[x] Apply the test to all remaining examples (`audio_pipeline.m`, `linear_channel_router.m`, `non_escaping_block_pipeline.m`, `constrained_generic_vault.m`, `simd_range_filter.m`, `ternary_glu_block.m` added and fixed under Step 10; zero remaining object-in-disguise structs or hollow classes across all `46` positive examples).
 
 Done when: the README has the test and the leave-alone list, and every example is on one list or the other.
 Out of scope
