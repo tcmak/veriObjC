@@ -120,7 +120,15 @@ bool hft_oo_probe_sweep_a4_timer_refusal_fails_add(struct hft_oo_probe_a4_report
 bool hft_oo_probe_sweep_a6_unknown_modify_and_cancel(struct hft_oo_probe_a6_report *out_rep);
 bool hft_oo_probe_sweep_a1_slot_reclamation_65_cycles(struct hft_oo_probe_a1_report *out_rep);
 bool hft_oo_probe_sweep_b8_error_protocol(struct hft_oo_probe_b8_report *out_rep);
+struct hft_oo_probe_step7_report {
+    uint32_t tob_records_after_unknown_events;
+    uint32_t tob_records_after_real_add;
+    uint32_t dropped_tob_ticks_after_burst;
+    bool     replay_ok;
+};
+
 bool hft_oo_probe_step2_journal_first_all_sources(struct hft_oo_probe_step2_report *out_rep);
+bool hft_oo_probe_step7_slice_fixes(struct hft_oo_probe_step7_report *out_rep);
 
 #ifdef __cplusplus
 }

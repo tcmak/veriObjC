@@ -1173,3 +1173,103 @@ bool hft_oo_probe_step2_journal_first_all_sources(struct hft_oo_probe_step2_repo
 
     return true;
 }
+
+veriObjC(cold)
+static uint32_t probe_count_tob_journal_records_(const uint8_t *jnl_vobj, size_t jnl_len) {
+    uint32_t rec_count = 0u;
+    const struct veriobjc_journal_record_v1 *recs =
+        (const struct veriobjc_journal_record_v1 *)veriobjc_from_bytes(
+            jnl_vobj, jnl_len, VERIOBJC_JOURNAL_V1_TAG,
+            (uint32_t)sizeof(struct veriobjc_journal_record_v1), &rec_count);
+    if (!recs) {
+        return 0u;
+    }
+    uint32_t tob_n = 0u;
+    for (uint32_t i = 0u; i < rec_count; ++i) {
+        if (recs[i].source_id == HFT_JSRC_TOB_DMA_TX) {
+            tob_n++;
+        }
+    }
+    return tob_n;
+}
+
+veriObjC(cold, effect_io, effect_blocking)
+bool hft_oo_probe_step7_slice_fixes(struct hft_oo_probe_step7_report *out_rep) {
+    if (!out_rep) {
+        return false;
+    }
+    __builtin_memset(out_rep, 0, sizeof(*out_rep));
+
+    static uint8_t arena_backing[65536] veriObjC(aligned(64));
+    varena_cap boot_cap;
+    struct veriobjc_stack boot_arena;
+    if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
+        return false;
+    }
+    VVirtualClock *vclk = veriobjc_alloc_sealed(VVirtualClock, &boot_arena);
+    if (!vclk) {
+        return false;
+    }
+    [vclk initAtTicks:1000ULL];
+    HftFeedPipeline *pipeline =
+        hft_oo_create_pipeline(&boot_arena, boot_cap, vclk, 1000ULL);
+    if (!pipeline) {
+        return false;
+    }
+
+    uint32_t seq = 1u;
+    [vclk advanceBy:1ULL];
+    if (!hft_step_ok([pipeline hotStep:(struct hft_wire_frame){
+            .order_id = 9991ULL, .ttl_ticks = 0ULL, .price_ticks = 10010u,
+            .qty_lots = 20u, .msg_kind = HFT_MSG_MODIFY_QTY, .instrument_id = 1u, .wire_seq = seq++ }])) {
+        return false;
+    }
+    [vclk advanceBy:1ULL];
+    if (!hft_step_ok([pipeline hotStep:(struct hft_wire_frame){
+            .order_id = 9992ULL, .ttl_ticks = 0ULL, .price_ticks = 0u,
+            .qty_lots = 0u, .msg_kind = HFT_MSG_CANCEL, .instrument_id = 1u, .wire_seq = seq++ }])) {
+        return false;
+    }
+    [vclk advanceBy:1ULL];
+    if (!hft_step_ok([pipeline hotStep:(struct hft_wire_frame){
+            .order_id = 9993ULL, .ttl_ticks = 0ULL, .price_ticks = 10010u,
+            .qty_lots = 5u, .msg_kind = HFT_MSG_TRADE, .instrument_id = 1u, .wire_seq = seq++ }])) {
+        return false;
+    }
+
+    static uint8_t jnl_vobj[32768] veriObjC(aligned(8));
+    size_t jnl_len = 0u;
+    if (![pipeline exportJournalVobj:jnl_vobj cap:sizeof(jnl_vobj) written:&jnl_len]) {
+        return false;
+    }
+    out_rep->tob_records_after_unknown_events = probe_count_tob_journal_records_(jnl_vobj, jnl_len);
+
+    // Real add + 19 modifies (20 real mutations > HFT_OO_DMA_RING_CAP = 16 -> 4 dropped TOB frames)
+    for (uint32_t i = 0u; i < 20u; ++i) {
+        [vclk advanceBy:1ULL];
+        if (!hft_step_ok([pipeline hotStep:(struct hft_wire_frame){
+                .order_id = 500ULL, .ttl_ticks = 0ULL, .price_ticks = 10050u,
+                .qty_lots = 10u + i,
+                .msg_kind = (i == 0u) ? HFT_MSG_ADD_BID : HFT_MSG_MODIFY_QTY,
+                .instrument_id = 1u, .wire_seq = seq++ }])) {
+            return false;
+        }
+        if (i == 0u) {
+            if (![pipeline exportJournalVobj:jnl_vobj cap:sizeof(jnl_vobj) written:&jnl_len]) {
+                return false;
+            }
+            out_rep->tob_records_after_real_add = probe_count_tob_journal_records_(jnl_vobj, jnl_len);
+        }
+    }
+
+    static uint8_t final_vobj[4096] veriObjC(aligned(8));
+    size_t final_len = 0u;
+    if (!probe_export_state_and_journal_(
+            pipeline, final_vobj, sizeof(final_vobj), &final_len,
+            jnl_vobj, sizeof(jnl_vobj), &jnl_len)) {
+        return false;
+    }
+    out_rep->replay_ok = probe_verify_oo_full_replay_(
+        jnl_vobj, jnl_len, final_vobj, final_len, 1000ULL, NULL, NULL, NULL);
+    return true;
+}

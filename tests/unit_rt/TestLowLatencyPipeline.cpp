@@ -456,3 +456,11 @@ TEST(LowLatencyPipelineTests, Step2JournalFirstHoldsForTimerExpiryAndBatchAcksOn
     CHECK_EQUAL(1u, rep.unconsumed_acks_after_failed_poll);
     CHECK_TRUE(rep.ack_replay_matches_live);
 }
+
+TEST(LowLatencyPipelineTests, Step7UnknownModifyCancelTradeEmitZeroTobTicks) {
+    struct hft_oo_probe_step7_report rep = {};
+    CHECK_TRUE(hft_oo_probe_step7_slice_fixes(&rep));
+    CHECK_EQUAL(0u, rep.tob_records_after_unknown_events);
+    CHECK_EQUAL(1u, rep.tob_records_after_real_add);
+    CHECK_TRUE(rep.replay_ok);
+}
