@@ -191,8 +191,8 @@ if(BUILD_TESTING)
         tests/unit_rt/TestVstdPartition.cpp
         tests/unit_rt/TestLowLatencyPipeline.cpp
         tests/unit_rt/TestRtFreestandingMem.cpp
-        tests/unit_rt/HftShimHostedProbe.c
-        tests/unit_rt/HftShimBareMetalProbe.c
+        tests/unit_rt/HftShimHostedProbe.m
+        tests/unit_rt/HftShimBareMetalProbe.m
         tests/unit_rt/HftOoPipelineProbe.m
         rt/src/veriobjc_runtime.c
         rt/src/veriobjc_mem.c
@@ -202,6 +202,8 @@ if(BUILD_TESTING)
         PROPERTIES COMPILE_OPTIONS "-fno-builtin"
     )
     set_source_files_properties(
+        tests/unit_rt/HftShimHostedProbe.m
+        tests/unit_rt/HftShimBareMetalProbe.m
         tests/unit_rt/HftOoPipelineProbe.m
         PROPERTIES
             LANGUAGE C
