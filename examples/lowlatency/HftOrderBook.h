@@ -35,12 +35,12 @@ veriObjC(sealed, final)
           outOrderIds:(uint64_t *)out_ids
            maxExpired:(uint32_t)cap
              outCount:(uint32_t *)out_expired veriObjC(nolatency);
-- (bool)computeSnapshot:(struct hft_book_snapshot_v1 *)out_snap
-               lastTick:(uint64_t)last_tick
-           ackedBatches:(uint16_t)acked_batches veriObjC(nolatency);
-- (bool)buildPersistedState:(struct hft_oo_persisted_state *)out_state
-                   lastTick:(uint64_t)last_tick
-               ackedBatches:(uint16_t)acked_batches veriObjC(nolatency);
+- (bool)computeSnapshot:(struct hft_book_snapshot_v1 *)out_snap veriObjC(nolatency);
+- (bool)buildPersistedState:(struct hft_oo_persisted_state *)out_state veriObjC(nolatency);
+
+// Offline replay-only checkpoint restore: intentionally leaves `timer_slot = HFT_TIMER_NONE`
+// disarmed because offline replay consumes recorded `HFT_JSRC_TIMER_EXPIRE` journal entries
+// rather than re-arming live TTL deadlines (live failover restart requires a v2 expiry schema).
 - (bool)restoreFromPersistedState:(const struct hft_oo_persisted_state *)state
                            atTick:(vticks)tick veriObjC(cold);
 

@@ -306,8 +306,30 @@ if clang-23 -std=gnu23 -O2 -Werror -fblocks \
     echo "[FAIL] Outside code was able to access @private HftOrderBook->orders!"
     exit 1
 fi
+
+cat > "$TMP_ENCAP_SRC" << 'EOF'
+#include "feed_book_pipeline_oo.h"
+veriObjC(nolatency)
+void illegal_call_private_ledger_append(HftLedger *ledger, const uint8_t *buf) {
+    if (ledger && buf) {
+        (void)[ledger appendJournalSource:1u sourceId:1u payload:buf bytes:8u at:(vticks){ .raw = 1ULL }];
+    }
+}
+EOF
+if clang-23 -std=gnu23 -O2 -Werror -fblocks \
+            -Xclang -load -Xclang "$PLUGIN_PATH" \
+            -Xclang -add-plugin -Xclang veriobjc-check \
+            -I"$REPO_ROOT/examples/lowlatency" \
+            -I"$REPO_ROOT/rt/include" \
+            -I"$REPO_ROOT/vstd/include" \
+            -I"$REPO_ROOT/sys0/include" \
+            -fsyntax-only "$TMP_ENCAP_SRC" >/dev/null 2>&1; then
+    rm -f "$TMP_ENCAP_SRC"
+    echo "[FAIL] Outside code was able to call private HftLedger appendJournalSource:...!"
+    exit 1
+fi
 rm -f "$TMP_ENCAP_SRC"
-echo "[PASS] Outside code cannot reach a live HftOrderBook slot or @private ivars."
+echo "[PASS] Outside code cannot reach a live HftOrderBook slot, private HftLedger append, or @private ivars."
 
 # 7. Step 4 Header-Split Gate: zero @implementation blocks in any .h under examples/lowlatency/
 echo "[RUN] Low-Latency Per-Class Header Split Audit"

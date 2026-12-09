@@ -59,9 +59,11 @@ static inline bool hft_oo_compat_v1_build_state(
         return false;
     }
     __builtin_memset(out_state, 0, sizeof(*out_state));
-    if (![book computeSnapshot:&out_state->summary lastTick:last_tick ackedBatches:acked_batches]) {
+    if (![book computeSnapshot:&out_state->summary]) {
         return false;
     }
+    out_state->summary.last_tick     = last_tick;
+    out_state->summary.acked_batches = acked_batches;
     for (uint32_t i = 0u; i < total; ++i) {
         struct hft_book_order ord;
         if ([book readOrderSlotAt:i outOrder:&ord]) {

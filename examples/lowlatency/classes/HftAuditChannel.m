@@ -36,10 +36,16 @@ static inline bool hft_oo_cold_audit_handler_(const void *req_raw, void *resp_ra
 - (bool)pollSteadyCompletions:(struct hft_audit_ack *)out_acks
                      maxItems:(uint32_t)cap
                    outDrained:(uint32_t *)out_drained veriObjC(nolatency) {
+    if (!out_acks || !out_drained) {
+        return false;
+    }
     return vbatch_poll_completions_steady(&self->exchange, out_acks, cap, out_drained) == VBATCH_OK;
 }
 
 - (bool)drainColdOnce:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking) {
+    if (!out_drained) {
+        return false;
+    }
     return vbatch_cold_drain_batch(
                &self->exchange, HFT_OO_AUDIT_CHANNEL_CAP, hft_oo_cold_audit_handler_,
                &self->cold_persisted_lots, NULL, NULL, out_drained) == VBATCH_OK;

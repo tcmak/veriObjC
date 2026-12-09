@@ -92,6 +92,10 @@
     return self->book ? [self->book unknownCancelCount] : 0u;
 }
 
+- (uint32_t)droppedTobTickCount veriObjC(nolatency) {
+    return self->rx_poll ? [self->rx_poll droppedTobTickCount] : 0u;
+}
+
 - (HftOrderBook *)orderBook veriObjC(pure, nolatency) {
     return self->book;
 }
@@ -105,21 +109,27 @@
 }
 
 - (bool)capturePersistedState:(struct hft_oo_persisted_state *)out_state veriObjC(nolatency) {
-    if (!out_state || !self->runloop) {
+    if (!out_state || !self->runloop || !self->book || !self->ledger) {
         return false;
     }
-    return [self->book buildPersistedState:out_state
-                                  lastTick:[self->ledger lastEventTick]
-                              ackedBatches:[self->ledger ackedBatches]];
+    if (![self->book buildPersistedState:out_state]) {
+        return false;
+    }
+    out_state->summary.last_tick     = [self->ledger lastEventTick];
+    out_state->summary.acked_batches = [self->ledger ackedBatches];
+    return true;
 }
 
 - (bool)computeSnapshot:(struct hft_book_snapshot_v1 *)out_snap veriObjC(nolatency) {
-    if (!out_snap || !self->runloop) {
+    if (!out_snap || !self->runloop || !self->book || !self->ledger) {
         return false;
     }
-    return [self->book computeSnapshot:out_snap
-                              lastTick:[self->ledger lastEventTick]
-                          ackedBatches:[self->ledger ackedBatches]];
+    if (![self->book computeSnapshot:out_snap]) {
+        return false;
+    }
+    out_snap->last_tick     = [self->ledger lastEventTick];
+    out_snap->acked_batches = [self->ledger ackedBatches];
+    return true;
 }
 
 - (bool)serializeStateVobj:(void *)out_buf
@@ -142,7 +152,7 @@
                          cap:(size_t)out_cap
                      written:(size_t *)out_written
                          seq:(uint64_t *)out_checkpoint_seq veriObjC(nolatency) {
-    if (!out_state_vobj) {
+    if (!out_state_vobj || !out_written || !self->ledger || !self->clock_obj) {
         return false;
     }
     struct hft_oo_persisted_state st;
@@ -166,14 +176,14 @@
 - (bool)exportJournalVobj:(void *)out_buf
                       cap:(size_t)out_cap
                   written:(size_t *)out_written veriObjC(nolatency) {
-    if (!self->runloop) {
+    if (!out_buf || !out_written || !self->runloop || !self->ledger) {
         return false;
     }
     return [self->ledger exportJournalVobj:out_buf cap:out_cap written:out_written];
 }
 
 - (bool)drainColdAuditOnce:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking) {
-    if (!self->runloop) {
+    if (!out_drained || !self->runloop || !self->audit) {
         return false;
     }
     return [self->audit drainColdOnce:out_drained];

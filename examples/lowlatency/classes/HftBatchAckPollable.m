@@ -14,7 +14,7 @@
 }
 
 - (HftPollResult)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency) {
-    if (!self->audit) {
+    if (!self->audit || !self->ledger) {
         return vresult_err(HftPollResult, HFT_POLL_ERR_INVALID_STATE);
     }
     uint32_t cap = (budget <= HFT_OO_ACK_POLL_BUDGET) ? budget : HFT_OO_ACK_POLL_BUDGET;
@@ -23,11 +23,11 @@
         return vresult_ok(HftPollResult, 0u);
     }
     if (![self->ledger hasRoomForRecords:1u]) {
-        return vresult_err(HftPollResult, HFT_POLL_ERR_JOURNAL_FULL);
+        return hft_poll_err_journal_full(0u);
     }
     uint32_t target = (pending <= cap) ? pending : cap;
     if (!vresult_is_ok([self->ledger recordBatchAcks:target at:now])) {
-        return vresult_err(HftPollResult, HFT_POLL_ERR_JOURNAL_FULL);
+        return hft_poll_err_journal_full(0u);
     }
     struct hft_audit_ack acks[HFT_OO_ACK_POLL_BUDGET];
     uint32_t drained = 0u;

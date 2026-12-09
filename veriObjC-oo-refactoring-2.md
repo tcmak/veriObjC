@@ -73,13 +73,13 @@ Done when: llvm-objdump -d shows no indirect call in the hot step, and no exampl
 
 Done when: each return code maps to exactly one check, and no function in pipeline_oo.m takes more than five parameters.
 7. Smaller fixes in the slice
-[ ] Return a changed flag from applyDecodedEvent:at:, so an unknown modify, cancel or trade does not emit a top-of-book tick. Add a test.
-[ ] Remove lastTick: and ackedBatches: from computeSnapshot:…. The book fills the book fields; the pipeline adds the ledger fields.
-[ ] Move the drop-oldest rule for the transmit ring out of HftLedger, or name it in the method and count the drops.
-[ ] Make the NULL guards consistent: all of them, or none once LG-013 is solved.
-[ ] Put the journal-full result mapping in one helper. It is written out four times.
-[ ] Make appendJournalSource:… private to HftLedger.
-[ ] Decide what restore does with timers. A book restored from a checkpoint has none armed, which is fine for replay and wrong for a live restart. Either re-arm them or document that restore is replay-only.
+[x] Return a changed flag (`book_changed`) from `applyDecodedEvent:at:`, so an unknown modify, cancel or trade does not emit a top-of-book tick. Add a test (`Step7UnknownModifyCancelTradeEmitZeroTobTicks`).
+[x] Remove `lastTick:` and `ackedBatches:` from `computeSnapshot:` (and `buildPersistedState:`). The book fills the book fields; the pipeline and replayer add the ledger fields.
+[x] Move the drop-oldest rule for the transmit ring out of `HftLedger` into `HftMarketDataRxPollable` (`hft_rx_drop_oldest_tx_if_full_`) and count the drops (`droppedTobTickCount`).
+[x] Make the NULL guards consistent: all public methods check pointer parameters and wired collaborator witnesses uniformly until `LG-013` is solved (documented in `feed_book_pipeline_oo.h`).
+[x] Put the journal-full result mapping in one helper (`hft_poll_err_journal_full` in `hft_oo_types.h`). It is written out four times.
+[x] Make `appendJournalSource:…` private to `HftLedger` (`hft_ledger_append_source_` inside `@implementation HftLedger`, verified by compile-fail check in `run_examples_smoke_test.sh`).
+[x] Decide what restore does with timers: documented on `restoreFromPersistedState:atTick:` and in `feed_book_pipeline_oo.h` that checkpoint restore is **offline replay-only** (timers intentionally stay disarmed because replay consumes recorded `HFT_JSRC_TIMER_EXPIRE` entries).
 
 Done when: each item has a test or a line in the header comment that records the decision.
 8. Move the two pipeline satellites onto HftFeedPipeline

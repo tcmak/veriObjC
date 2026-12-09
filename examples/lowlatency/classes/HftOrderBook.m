@@ -202,7 +202,7 @@ static inline void hft_book_slide_idle_timer_horizon_(
 
 - (HftBookApplyResult)applyDecodedEvent:(HftDecodedEvent)ev
                                      at:(vticks)now veriObjC(nolatency) {
-    struct hft_book_apply_outcome out = { 0ULL, 0u, 0u };
+    struct hft_book_apply_outcome out = { 0ULL, 0u, 0u, 0u, 0u };
     vmatch(ev) {
         case HFT_EV_ADD_BID:
         case HFT_EV_ADD_ASK: {
@@ -210,16 +210,25 @@ static inline void hft_book_slide_idle_timer_horizon_(
             HftBookAddResult add_res = [self addOrder:ev.payload.add side:side at:now];
             if (vresult_is_ok(add_res)) {
                 (void)vresult_unwrap_checked(add_res);
+                out.book_changed = 1u;
                 return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
             }
             return (HftBookApplyResult){ .is_ok = false, .value = out, .err = add_res.err };
         }
         case HFT_EV_MODIFY_QTY: {
-            (void)[self modifyOrder:ev.payload.mod];
+            HftBookOpResult mod_res = [self modifyOrder:ev.payload.mod];
+            if (vresult_is_ok(mod_res)) {
+                (void)vresult_unwrap_checked(mod_res);
+                out.book_changed = 1u;
+            }
             return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
         }
         case HFT_EV_CANCEL: {
-            (void)[self cancelOrder:ev.payload.cancel];
+            HftBookOpResult can_res = [self cancelOrder:ev.payload.cancel];
+            if (vresult_is_ok(can_res)) {
+                (void)vresult_unwrap_checked(can_res);
+                out.book_changed = 1u;
+            }
             return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
         }
         case HFT_EV_TRADE: {
@@ -228,6 +237,7 @@ static inline void hft_book_slide_idle_timer_horizon_(
                 out.traded_order_id    = ev.payload.mod.order_id;
                 out.traded_price_ticks = ev.payload.mod.price_ticks;
                 out.fill_lots          = vresult_unwrap_checked(tr);
+                out.book_changed       = 1u;
             }
             return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
         }
@@ -303,17 +313,13 @@ static inline void hft_book_slide_idle_timer_horizon_(
     return true;
 }
 
-- (bool)computeSnapshot:(struct hft_book_snapshot_v1 *)out_snap
-               lastTick:(uint64_t)last_tick
-           ackedBatches:(uint16_t)acked_batches veriObjC(nolatency) {
+- (bool)computeSnapshot:(struct hft_book_snapshot_v1 *)out_snap veriObjC(nolatency) {
     if (!out_snap) {
         return false;
     }
     *out_snap = (struct hft_book_snapshot_v1){
-        .last_tick       = last_tick,
         .traded_notional = self->traded_notional,
-        .expired_count   = self->expired_count,
-        .acked_batches   = acked_batches
+        .expired_count   = self->expired_count
     };
 
     uint32_t total = vblocklist_len(&self->orders);
@@ -327,9 +333,7 @@ static inline void hft_book_slide_idle_timer_horizon_(
     return true;
 }
 
-- (bool)buildPersistedState:(struct hft_oo_persisted_state *)out_state
-                   lastTick:(uint64_t)last_tick
-               ackedBatches:(uint16_t)acked_batches veriObjC(nolatency) {
+- (bool)buildPersistedState:(struct hft_oo_persisted_state *)out_state veriObjC(nolatency) {
     if (!out_state) {
         return false;
     }
@@ -338,7 +342,7 @@ static inline void hft_book_slide_idle_timer_horizon_(
         return false;
     }
     __builtin_memset(out_state, 0, sizeof(*out_state));
-    if (![self computeSnapshot:&out_state->summary lastTick:last_tick ackedBatches:acked_batches]) {
+    if (![self computeSnapshot:&out_state->summary]) {
         return false;
     }
     out_state->allocated_slots      = total;
@@ -362,6 +366,8 @@ static inline void hft_book_slide_idle_timer_horizon_(
     return true;
 }
 
+// Offline replay-only restore: timers remain disarmed (`HFT_TIMER_NONE`) because
+// checkpoint replay consumes recorded `HFT_JSRC_TIMER_EXPIRE` entries from the journal.
 - (bool)restoreFromPersistedState:(const struct hft_oo_persisted_state *)state
                            atTick:(vticks)tick veriObjC(cold) {
     if (!state || !self->backing_arena || state->allocated_slots > HFT_OO_MAX_ORDERS) {

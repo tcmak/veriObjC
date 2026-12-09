@@ -20,12 +20,17 @@
     return (self->journal.core.count + needed) <= self->journal.core.capacity;
 }
 
-- (HftLedgerResult)appendJournalSource:(uint8_t)src_kind
-                              sourceId:(uint16_t)src_id
-                               payload:(const void *)payload
-                                 bytes:(uint32_t)bytes
-                                    at:(vticks)now veriObjC(nolatency) {
-    if (!payload) {
+// Private journal-append helper (hidden from `@interface HftLedger`; see LG-015).
+veriObjC(nolatency)
+static inline HftLedgerResult hft_ledger_append_source_(
+    HftLedger *self,
+    uint8_t src_kind,
+    uint16_t src_id,
+    const void *payload,
+    uint32_t bytes,
+    vticks now
+) {
+    if (!self || !payload) {
         return vresult_err(HftLedgerResult, HFT_LEDGER_ERR_INVALID_ARG);
     }
     if (vjournal_append_raw(&self->journal, now, src_kind, src_id, payload, bytes) != VJOURNAL_OK) {
@@ -36,29 +41,23 @@
 }
 
 - (HftLedgerResult)recordWireFrame:(const struct hft_wire_frame *)frame at:(vticks)now veriObjC(nolatency) {
-    return [self appendJournalSource:VJOURNAL_SRC_DMA_RING
-                            sourceId:HFT_JSRC_WIRE_RX
-                             payload:frame
-                               bytes:(uint32_t)sizeof(*frame)
-                                  at:now];
+    if (!frame) {
+        return vresult_err(HftLedgerResult, HFT_LEDGER_ERR_INVALID_ARG);
+    }
+    return hft_ledger_append_source_(
+        self, VJOURNAL_SRC_DMA_RING, HFT_JSRC_WIRE_RX, frame, (uint32_t)sizeof(*frame), now);
 }
 
 - (HftLedgerResult)recordTimerExpiry:(uint64_t)order_id at:(vticks)now veriObjC(nolatency) {
     struct hft_timer_expire_jrec jrec = { .order_id = order_id };
-    return [self appendJournalSource:VJOURNAL_SRC_SPSC
-                            sourceId:HFT_JSRC_TIMER_EXPIRE
-                             payload:&jrec
-                               bytes:(uint32_t)sizeof(jrec)
-                                  at:now];
+    return hft_ledger_append_source_(
+        self, VJOURNAL_SRC_SPSC, HFT_JSRC_TIMER_EXPIRE, &jrec, (uint32_t)sizeof(jrec), now);
 }
 
 - (HftLedgerResult)recordBatchAcks:(uint32_t)ack_count at:(vticks)now veriObjC(nolatency) {
     struct hft_batch_ack_jrec jrec = { .ack_count = ack_count, ._pad = 0u };
-    HftLedgerResult res = [self appendJournalSource:VJOURNAL_SRC_SPSC
-                                           sourceId:HFT_JSRC_BATCH_ACK
-                                            payload:&jrec
-                                              bytes:(uint32_t)sizeof(jrec)
-                                                 at:now];
+    HftLedgerResult res = hft_ledger_append_source_(
+        self, VJOURNAL_SRC_SPSC, HFT_JSRC_BATCH_ACK, &jrec, (uint32_t)sizeof(jrec), now);
     if (vresult_is_ok(res)) {
         (void)vresult_unwrap_checked(res);
         self->acked_batches = (uint16_t)(self->acked_batches + (uint16_t)ack_count);
@@ -72,11 +71,6 @@
                               at:(vticks)now veriObjC(nolatency) {
     if (!tob || !tx_ring) {
         return vresult_err(HftLedgerResult, HFT_LEDGER_ERR_INVALID_ARG);
-    }
-    if ((tx_ring->head - tx_ring->tail) >= tx_ring->ring_cap) {
-        uint8_t discard[HFT_OO_DMA_FRAME_BYTES];
-        uint32_t dlen = 0u;
-        (void)vdma_ring_poll(tx_ring, discard, sizeof(discard), &dlen);
     }
     if (vjournal_submit_dma(
             &self->journal, now, HFT_JSRC_TOB_DMA_TX,

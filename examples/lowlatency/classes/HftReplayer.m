@@ -167,9 +167,12 @@ static inline bool hft_replayer_bind_journal_bounds_(
         return false;
     }
     self->state_build_count++;
-    return [self->book buildPersistedState:out_state
-                                  lastTick:self->last_tick
-                              ackedBatches:self->acked_batches];
+    if (![self->book buildPersistedState:out_state]) {
+        return false;
+    }
+    out_state->summary.last_tick     = self->last_tick;
+    out_state->summary.acked_batches = self->acked_batches;
+    return true;
 }
 
 - (uint64_t)lastTick veriObjC(pure, nolatency) {

@@ -462,5 +462,6 @@ TEST(LowLatencyPipelineTests, Step7UnknownModifyCancelTradeEmitZeroTobTicks) {
     CHECK_TRUE(hft_oo_probe_step7_slice_fixes(&rep));
     CHECK_EQUAL(0u, rep.tob_records_after_unknown_events);
     CHECK_EQUAL(1u, rep.tob_records_after_real_add);
+    CHECK_EQUAL(4u, rep.dropped_tob_ticks_after_burst);
     CHECK_TRUE(rep.replay_ok);
 }

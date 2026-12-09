@@ -31,6 +31,20 @@
 //        `recordBatchAcks:at:`).
 //     3. Mutate live state (`expireOrderId:`, `applyDecodedEvent:at:`,
 //        `pollSteadyCompletions:maxItems:outDrained:`).
+//
+// Precondition & Replay-Restore Contracts (Step 7):
+//   - All public methods validate pointer arguments and collaborator wiring
+//     fail-closed (uniform NULL guards across all classes until `LG-013` adds a
+//     compile-time `@wired` object invariant).
+//   - `-[HftOrderBook computeSnapshot:]` and `-[HftOrderBook buildPersistedState:]`
+//     populate book-owned fields only; `HftFeedPipeline` and `HftReplayer` stamp
+//     ledger-owned `last_tick` and `acked_batches`.
+//   - `-[HftMarketDataRxPollable emitTopOfBookAt:]` owns the `tx_ring` drop-oldest
+//     policy (`droppedTobTickCount`) and emits `TOB_DMA_TX` only when
+//     `applyDecodedEvent:at:` reports `book_changed != 0`.
+//   - `-[HftOrderBook restoreFromPersistedState:atTick:]` is **offline replay-only**:
+//     restored orders intentionally keep `timer_slot = HFT_TIMER_NONE` disarmed
+//     because checkpoint replay consumes recorded `HFT_JSRC_TIMER_EXPIRE` entries.
 // ---------------------------------------------------------------------------
 
 #include "hft_oo_types.h"

@@ -989,12 +989,10 @@ bool hft_oo_probe_sweep_b8_error_protocol(struct hft_oo_probe_b8_report *out_rep
         out_rep->unknown_trade_err = !vresult_is_ok(unk_tr) ? unk_tr.err : 0u;
 
         out_rep->null_snapshot_returned_false =
-            ![book computeSnapshot:(struct hft_book_snapshot_v1 *)NULL
-                          lastTick:1000ULL
-                      ackedBatches:0u];
+            ![book computeSnapshot:(struct hft_book_snapshot_v1 *)NULL];
         struct hft_book_snapshot_v1 valid_snap;
         out_rep->valid_snapshot_returned_true =
-            [book computeSnapshot:&valid_snap lastTick:1000ULL ackedBatches:0u];
+            [book computeSnapshot:&valid_snap];
 
         for (uint32_t k = 0u; k < 260u; ++k) {
             [vclk advanceBy:1ULL];
@@ -1261,6 +1259,8 @@ bool hft_oo_probe_step7_slice_fixes(struct hft_oo_probe_step7_report *out_rep) {
             out_rep->tob_records_after_real_add = probe_count_tob_journal_records_(jnl_vobj, jnl_len);
         }
     }
+
+    out_rep->dropped_tob_ticks_after_burst = [pipeline droppedTobTickCount];
 
     static uint8_t final_vobj[4096] veriObjC(aligned(8));
     size_t final_len = 0u;

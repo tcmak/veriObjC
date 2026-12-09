@@ -49,6 +49,7 @@ veriObjC(sealed, final)
 - (uint32_t)rejectedAddCount veriObjC(nolatency);
 - (uint32_t)unknownModifyCount veriObjC(nolatency);
 - (uint32_t)unknownCancelCount veriObjC(nolatency);
+- (uint32_t)droppedTobTickCount veriObjC(nolatency);
 
 - (bool)capturePersistedState:(struct hft_oo_persisted_state *)out_state veriObjC(nolatency);
 - (bool)computeSnapshot:(struct hft_book_snapshot_v1 *)out_snap veriObjC(nolatency);

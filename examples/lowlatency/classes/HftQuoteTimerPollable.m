@@ -14,7 +14,7 @@
 }
 
 - (HftPollResult)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency) {
-    if (!self->book) {
+    if (!self->book || !self->ledger) {
         return vresult_err(HftPollResult, HFT_POLL_ERR_INVALID_STATE);
     }
     uint64_t expired_order_ids[HFT_OO_TIMER_POLL_BUDGET];
@@ -28,11 +28,11 @@
         return vresult_ok(HftPollResult, 0u);
     }
     if (![self->ledger hasRoomForRecords:expired_n]) {
-        return vresult_err(HftPollResult, HFT_POLL_ERR_JOURNAL_FULL);
+        return hft_poll_err_journal_full(0u);
     }
     for (uint32_t i = 0u; i < expired_n; ++i) {
         if (!vresult_is_ok([self->ledger recordTimerExpiry:expired_order_ids[i] at:now])) {
-            return (HftPollResult){ .is_ok = false, .value = i, .err = HFT_POLL_ERR_JOURNAL_FULL };
+            return hft_poll_err_journal_full(i);
         }
         (void)[self->book expireOrderId:expired_order_ids[i]];
     }

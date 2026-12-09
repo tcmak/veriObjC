@@ -139,6 +139,8 @@ struct veriObjC(flat) hft_book_apply_outcome {
     uint64_t traded_order_id;
     uint32_t traded_price_ticks;
     uint32_t fill_lots;
+    uint32_t book_changed;
+    uint32_t _pad;
 };
 
 vresult_def(HftDecodeResult, HftDecodedEvent, uint32_t);
@@ -153,6 +155,15 @@ vresult_def(HftStepResult, uint32_t, uint32_t);
 veriObjC(pure, nolatency)
 static inline bool hft_step_ok(HftStepResult res) {
     return vresult_is_ok(res);
+}
+
+veriObjC(pure, nolatency)
+static inline HftPollResult hft_poll_err_journal_full(uint32_t partial_work) {
+    return (HftPollResult){
+        .is_ok = false,
+        .value = partial_work,
+        .err   = HFT_POLL_ERR_JOURNAL_FULL
+    };
 }
 
 struct veriObjC(flat) hft_book_order {
