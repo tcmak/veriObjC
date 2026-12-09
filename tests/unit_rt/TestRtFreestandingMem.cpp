@@ -16,6 +16,10 @@ extern "C" void hft_probe_hosted_full_replay_summary_on_dirty_out(
 extern "C" void hft_probe_baremetal_full_replay_summary_on_dirty_out(
     const uint8_t *jnl_buf, size_t jnl_len,
     uint32_t *out_status, uint32_t *out_records_replayed, uint32_t *out_final_hash);
+extern "C" void hft_probe_hosted_ckpt_replay_summary_on_dirty_out(
+    uint32_t *out_status, uint32_t *out_records_replayed, uint32_t *out_final_hash);
+extern "C" void hft_probe_baremetal_ckpt_replay_summary_on_dirty_out(
+    uint32_t *out_status, uint32_t *out_records_replayed, uint32_t *out_final_hash);
 
 // Direct entrypoints to rt/src/veriobjc_mem.c via standard C symbols linked from libveriobjc_rt.a
 extern "C" void *memcpy(void *dst, const void *src, size_t n);
@@ -124,4 +128,16 @@ TEST(RtFreestandingMemTests, HostedAndBareMetalShimsEmitIdenticalJournalBytes) {
     CHECK_EQUAL(hosted_st, bm_st);
     CHECK_EQUAL(hosted_recs, bm_recs);
     CHECK_EQUAL(hosted_hash, bm_hash);
+
+    uint32_t hosted_ck_st = 99u, hosted_ck_recs = 0u, hosted_ck_hash = 0u;
+    uint32_t bm_ck_st     = 99u, bm_ck_recs     = 0u, bm_ck_hash     = 0u;
+    hft_probe_hosted_ckpt_replay_summary_on_dirty_out(
+        &hosted_ck_st, &hosted_ck_recs, &hosted_ck_hash);
+    hft_probe_baremetal_ckpt_replay_summary_on_dirty_out(
+        &bm_ck_st, &bm_ck_recs, &bm_ck_hash);
+    CHECK_EQUAL(0u, hosted_ck_st);
+    CHECK_EQUAL(1u, hosted_ck_recs);
+    CHECK_EQUAL(hosted_ck_st, bm_ck_st);
+    CHECK_EQUAL(hosted_ck_recs, bm_ck_recs);
+    CHECK_EQUAL(hosted_ck_hash, bm_ck_hash);
 }

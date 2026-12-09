@@ -135,7 +135,7 @@ static bool verify_oo_full_and_checkpoint_replay_(
     }
 
     static struct hft_oo_persisted_state full_st;
-    struct hft_shim_replay_summary rep_full;
+    struct hft_shim_replay_summary rep_full = {};
     struct hft_oo_replayer_cb_box box = { .replayer = harness.replayer };
     if (![harness.replayer prepareFullJournal:tapes.journal.data
                                           len:tapes.journal.len
@@ -150,7 +150,7 @@ static bool verify_oo_full_and_checkpoint_replay_(
     }
 
     static struct hft_oo_persisted_state chk_st;
-    struct hft_shim_replay_summary rep_chk;
+    struct hft_shim_replay_summary rep_chk = {};
     if (![harness.replayer prepareCheckpointJournal:tapes.journal.data
                                                 len:tapes.journal.len
                                        workingState:&chk_st] ||
@@ -183,7 +183,7 @@ static bool verify_compat_v1_full_and_checkpoint_replay_(
 
     struct hft_persisted_state_v1 full_st;
     struct hft_oo_compat_v1_replay_ctx v1_rctx_full;
-    struct hft_shim_replay_summary rep_full;
+    struct hft_shim_replay_summary rep_full = {};
     if (!hft_oo_compat_v1_replay_init(
             &v1_rctx_full, harness.replayer, harness.book, harness.arena,
             tapes.journal.data, tapes.journal.len, &full_st, initial_ticks, false) ||
@@ -197,7 +197,7 @@ static bool verify_compat_v1_full_and_checkpoint_replay_(
 
     struct hft_persisted_state_v1 chk_st;
     struct hft_oo_compat_v1_replay_ctx v1_rctx_chk;
-    struct hft_shim_replay_summary rep_chk;
+    struct hft_shim_replay_summary rep_chk = {};
     return hft_oo_compat_v1_replay_init(
                &v1_rctx_chk, harness.replayer, harness.book, harness.arena,
                tapes.journal.data, tapes.journal.len, &chk_st, 0ULL, true) &&

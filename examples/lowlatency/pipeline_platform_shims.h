@@ -99,6 +99,54 @@ static inline enum hft_shim_replay_status hft_shim_verify_state_bytes_bm_(
     return HFT_SHIM_REPLAY_OK;
 }
 
+static inline enum hft_shim_replay_status hft_shim_validate_and_step_record_bm_(
+    const struct veriobjc_journal_record_v1 *r,
+    uint32_t idx,
+    bool check_tick_regression,
+    uint64_t prev_tick,
+    uint32_t expected_prev_hash,
+    hft_shim_replay_step_fn step_fn,
+    void *step_ctx,
+    struct hft_shim_replay_summary *sum
+) {
+    if (r->prev_chain_hash != expected_prev_hash ||
+        r->chain_hash != veriobjc_journal_record_hash(r)) {
+        sum->status = HFT_SHIM_REPLAY_ERR_CHAIN_HASH;
+        return sum->status;
+    }
+    if (r->seq != (uint64_t)idx) {
+        sum->status = HFT_SHIM_REPLAY_ERR_SEQ_GAP;
+        return sum->status;
+    }
+    if (check_tick_regression && r->tick_raw < prev_tick) {
+        sum->status = HFT_SHIM_REPLAY_ERR_CLOCK_REGRESSION;
+        return sum->status;
+    }
+    if (r->payload_len > VERIOBJC_JOURNAL_PAYLOAD_CAP) {
+        sum->status = HFT_SHIM_REPLAY_ERR_PAYLOAD_LEN;
+        return sum->status;
+    }
+    if (r->source_kind == VERIOBJC_JOURNAL_SRC_CHECKPOINT) {
+        if (r->payload_len != sizeof(struct veriobjc_journal_checkpoint_v1)) {
+            sum->status = HFT_SHIM_REPLAY_ERR_CHECKPOINT_MISMATCH;
+            return sum->status;
+        }
+        sum->final_chain_hash = r->chain_hash;
+        return HFT_SHIM_REPLAY_OK;
+    }
+    if (r->source_kind != 1u && r->source_kind != 2u) {
+        sum->status = HFT_SHIM_REPLAY_ERR_SOURCE_KIND;
+        return sum->status;
+    }
+    if (!step_fn(r, step_ctx)) {
+        sum->status = HFT_SHIM_REPLAY_ERR_CALLBACK_ABORT;
+        return sum->status;
+    }
+    sum->records_replayed++;
+    sum->final_chain_hash = r->chain_hash;
+    return HFT_SHIM_REPLAY_OK;
+}
+
 veriObjC(cold, effect_io)
 static inline enum hft_shim_replay_status hft_shim_verify_full_replay(
     const void *journal_buf,
@@ -113,30 +161,34 @@ static inline enum hft_shim_replay_status hft_shim_verify_full_replay(
     size_t expected_vobj_len,
     struct hft_shim_replay_summary *out_sum
 ) {
-    struct hft_shim_replay_summary local_sum = { HFT_SHIM_REPLAY_ERR_INVALID_ARG, 0u, VERIOBJC_JOURNAL_GENESIS_HASH };
+    struct hft_shim_replay_summary local_sum;
     struct hft_shim_replay_summary *sum = out_sum ? out_sum : &local_sum;
+    sum->status           = HFT_SHIM_REPLAY_ERR_INVALID_ARG;
+    sum->records_replayed = 0u;
+    sum->final_chain_hash = VERIOBJC_JOURNAL_GENESIS_HASH;
     if (!journal_buf || !step_fn || !actual_state_payload || actual_elem_size == 0u || !expected_vobj_buf) {
-        sum->status = HFT_SHIM_REPLAY_ERR_INVALID_ARG;
         return sum->status;
     }
     uint32_t rec_count = 0u;
-    uint32_t final_hash = 0u;
-    if (vjournal_validate_bytes(journal_buf, journal_len, &rec_count, &final_hash) != VJOURNAL_OK) {
-        sum->status = HFT_SHIM_REPLAY_ERR_TAPE_FRAME;
-        return sum->status;
-    }
     const struct veriobjc_journal_record_v1 *recs =
         (const struct veriobjc_journal_record_v1 *)veriobjc_from_bytes(
             journal_buf, journal_len, VERIOBJC_JOURNAL_V1_TAG,
             (uint32_t)sizeof(struct veriobjc_journal_record_v1), &rec_count);
-    for (uint32_t i = 0u; i < rec_count; ++i) {
-        if (!step_fn(&recs[i], step_ctx)) {
-            sum->status = HFT_SHIM_REPLAY_ERR_CALLBACK_ABORT;
-            return sum->status;
-        }
-        sum->records_replayed++;
+    if (!recs) {
+        sum->status = HFT_SHIM_REPLAY_ERR_TAPE_FRAME;
+        return sum->status;
     }
-    sum->final_chain_hash = final_hash;
+    uint32_t expected_prev = VERIOBJC_JOURNAL_GENESIS_HASH;
+    uint64_t prev_tick = 0ULL;
+    for (uint32_t i = 0u; i < rec_count; ++i) {
+        enum hft_shim_replay_status rc = hft_shim_validate_and_step_record_bm_(
+            &recs[i], i, i > 0u, prev_tick, expected_prev, step_fn, step_ctx, sum);
+        if (rc != HFT_SHIM_REPLAY_OK) {
+            return rc;
+        }
+        expected_prev = recs[i].chain_hash;
+        prev_tick = recs[i].tick_raw;
+    }
     sum->status = hft_shim_verify_state_bytes_bm_(
         actual_state_payload, actual_elem_size, actual_elem_count,
         state_type_tag, expected_vobj_buf, expected_vobj_len);
@@ -160,11 +212,13 @@ static inline enum hft_shim_replay_status hft_shim_verify_checkpoint_replay(
     size_t expected_final_vobj_len,
     struct hft_shim_replay_summary *out_sum
 ) {
-    struct hft_shim_replay_summary local_sum = { HFT_SHIM_REPLAY_ERR_INVALID_ARG, 0u, VERIOBJC_JOURNAL_GENESIS_HASH };
+    struct hft_shim_replay_summary local_sum;
     struct hft_shim_replay_summary *sum = out_sum ? out_sum : &local_sum;
+    sum->status           = HFT_SHIM_REPLAY_ERR_INVALID_ARG;
+    sum->records_replayed = 0u;
+    sum->final_chain_hash = VERIOBJC_JOURNAL_GENESIS_HASH;
     if (!journal_buf || !checkpoint_vobj_buf || !step_fn || !working_state_payload ||
         state_elem_size == 0u || !expected_final_vobj_buf) {
-        sum->status = HFT_SHIM_REPLAY_ERR_INVALID_ARG;
         return sum->status;
     }
     uint32_t rec_count = 0u;
@@ -188,6 +242,11 @@ static inline enum hft_shim_replay_status hft_shim_verify_checkpoint_replay(
         return sum->status;
     }
     const struct veriobjc_journal_record_v1 *ckpt_rec = &recs[checkpoint_seq];
+    if (ckpt_rec->chain_hash != veriobjc_journal_record_hash(ckpt_rec) ||
+        ckpt_rec->seq != (uint64_t)checkpoint_seq) {
+        sum->status = HFT_SHIM_REPLAY_ERR_CHAIN_HASH;
+        return sum->status;
+    }
     if (ckpt_rec->source_kind != VERIOBJC_JOURNAL_SRC_CHECKPOINT ||
         ckpt_rec->payload_len != sizeof(struct veriobjc_journal_checkpoint_v1)) {
         sum->status = HFT_SHIM_REPLAY_ERR_CHECKPOINT_MISMATCH;
@@ -207,27 +266,18 @@ static inline enum hft_shim_replay_status hft_shim_verify_checkpoint_replay(
         return sum->status;
     }
     sys0_memcpy(working_state_payload, ckpt_payload, (size_t)ckpt_hdr.payload_bytes);
+    sum->final_chain_hash = ckpt_rec->chain_hash;
     uint32_t expected_prev = ckpt_rec->chain_hash;
     uint64_t prev_tick = ckpt_rec->tick_raw;
     for (uint32_t i = checkpoint_seq + 1u; i < rec_count; ++i) {
-        if (recs[i].prev_chain_hash != expected_prev ||
-            recs[i].chain_hash != veriobjc_journal_record_hash(&recs[i])) {
-            sum->status = HFT_SHIM_REPLAY_ERR_CHAIN_HASH;
-            return sum->status;
+        enum hft_shim_replay_status rc = hft_shim_validate_and_step_record_bm_(
+            &recs[i], i, true, prev_tick, expected_prev, step_fn, step_ctx, sum);
+        if (rc != HFT_SHIM_REPLAY_OK) {
+            return rc;
         }
-        if (recs[i].seq != (uint64_t)i || recs[i].tick_raw < prev_tick) {
-            sum->status = HFT_SHIM_REPLAY_ERR_SEQ_GAP;
-            return sum->status;
-        }
-        if (!step_fn(&recs[i], step_ctx)) {
-            sum->status = HFT_SHIM_REPLAY_ERR_CALLBACK_ABORT;
-            return sum->status;
-        }
-        sum->records_replayed++;
         expected_prev = recs[i].chain_hash;
         prev_tick = recs[i].tick_raw;
     }
-    sum->final_chain_hash = expected_prev;
     sum->status = hft_shim_verify_state_bytes_bm_(
         working_state_payload, state_elem_size, state_elem_count,
         state_type_tag, expected_final_vobj_buf, expected_final_vobj_len);

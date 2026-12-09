@@ -111,7 +111,7 @@ int run_pipeline_checkpoint_replay_to_journal(uint8_t *out_jnl, size_t jnl_cap, 
     static struct hft_oo_persisted_state working_st;
 
     // 1. Full replay from t = 2000
-    struct hft_shim_replay_summary rep_full;
+    struct hft_shim_replay_summary rep_full = {};
     if (![replayer prepareFullJournal:jnl_vobj len:jnl_len initialTicks:2000ULL outState:&working_st] ||
         hft_shim_verify_full_replay(
             jnl_vobj, jnl_len,
@@ -122,7 +122,7 @@ int run_pipeline_checkpoint_replay_to_journal(uint8_t *out_jnl, size_t jnl_cap, 
     }
 
     // 2. Checkpoint #1 replay (reuses same `replayer` via `prepareCheckpointJournal:` reset)
-    struct hft_shim_replay_summary rep_c1;
+    struct hft_shim_replay_summary rep_c1 = {};
     if (![replayer prepareCheckpointJournal:jnl_vobj len:jnl_len workingState:&working_st] ||
         hft_shim_verify_checkpoint_replay(
             jnl_vobj, jnl_len, (uint32_t)ckpt1_seq, ckpt1_vobj, ckpt1_len,
@@ -133,7 +133,7 @@ int run_pipeline_checkpoint_replay_to_journal(uint8_t *out_jnl, size_t jnl_cap, 
     }
 
     // 3. Checkpoint #2 replay (reuses same `replayer` via `prepareCheckpointJournal:` reset)
-    struct hft_shim_replay_summary rep_c2;
+    struct hft_shim_replay_summary rep_c2 = {};
     if (![replayer prepareCheckpointJournal:jnl_vobj len:jnl_len workingState:&working_st] ||
         hft_shim_verify_checkpoint_replay(
             jnl_vobj, jnl_len, (uint32_t)ckpt2_seq, ckpt2_vobj, ckpt2_len,
@@ -152,7 +152,7 @@ int run_pipeline_checkpoint_replay_to_journal(uint8_t *out_jnl, size_t jnl_cap, 
 
     // 4. Tampered checkpoint image must fail closed (`HFT_SHIM_REPLAY_ERR_CHECKPOINT_MISMATCH`)
     ckpt2_vobj[ckpt2_len - 1u] ^= 0x55u;
-    struct hft_shim_replay_summary rep_bad;
+    struct hft_shim_replay_summary rep_bad = {};
     if (![replayer prepareCheckpointJournal:jnl_vobj len:jnl_len workingState:&working_st] ||
         hft_shim_verify_checkpoint_replay(
             jnl_vobj, jnl_len, (uint32_t)ckpt2_seq, ckpt2_vobj, ckpt2_len,
