@@ -10,6 +10,12 @@ extern "C" int hft_probe_batch_drain_hosted_journal(uint8_t *out_buf, size_t cap
 extern "C" int hft_probe_batch_drain_baremetal_journal(uint8_t *out_buf, size_t cap, size_t *out_len);
 extern "C" int hft_probe_ckpt_replay_hosted_journal(uint8_t *out_buf, size_t cap, size_t *out_len);
 extern "C" int hft_probe_ckpt_replay_baremetal_journal(uint8_t *out_buf, size_t cap, size_t *out_len);
+extern "C" void hft_probe_hosted_full_replay_summary_on_dirty_out(
+    const uint8_t *jnl_buf, size_t jnl_len,
+    uint32_t *out_status, uint32_t *out_records_replayed, uint32_t *out_final_hash);
+extern "C" void hft_probe_baremetal_full_replay_summary_on_dirty_out(
+    const uint8_t *jnl_buf, size_t jnl_len,
+    uint32_t *out_status, uint32_t *out_records_replayed, uint32_t *out_final_hash);
 
 // Direct entrypoints to rt/src/veriobjc_mem.c via standard C symbols linked from libveriobjc_rt.a
 extern "C" void *memcpy(void *dst, const void *src, size_t n);
@@ -88,11 +94,34 @@ TEST(RtFreestandingMemTests, HostedAndBareMetalShimsEmitIdenticalJournalBytes) {
     size_t len_hosted_ckpt = 0u;
     size_t len_bm_ckpt = 0u;
 
+    // Spray descending non-zero stack residue across the callee frame region so any
+    // uninitialized local `hft_shim_replay_summary` (`rep_c2` at lower %rsp, `rep_c1` and
+    // `rep_full` at higher %rsp) deterministically catches uninitialized `out_sum` bugs.
+    auto spray_descending_stack_residue = []() __attribute__((noinline)) {
+        volatile uint32_t dirty_frame[192];
+        for (uint32_t i = 0u; i < 192u; ++i) {
+            dirty_frame[i] = (200u - i) * 1024u;
+        }
+    };
+
+    spray_descending_stack_residue();
     CHECK_EQUAL(0, hft_probe_ckpt_replay_hosted_journal(
                        jnl_hosted_ckpt, sizeof(jnl_hosted_ckpt), &len_hosted_ckpt));
+    spray_descending_stack_residue();
     CHECK_EQUAL(0, hft_probe_ckpt_replay_baremetal_journal(
                        jnl_bm_ckpt, sizeof(jnl_bm_ckpt), &len_bm_ckpt));
     CHECK_TRUE(len_hosted_ckpt > sizeof(struct veriobjc_tape_header));
     CHECK_EQUAL(len_hosted_ckpt, len_bm_ckpt);
     CHECK_EQUAL(0, memcmp(jnl_hosted_ckpt, jnl_bm_ckpt, len_hosted_ckpt));
+
+    uint32_t hosted_st = 99u, hosted_recs = 0u, hosted_hash = 0u;
+    uint32_t bm_st     = 99u, bm_recs     = 0u, bm_hash     = 0u;
+    hft_probe_hosted_full_replay_summary_on_dirty_out(
+        jnl_hosted_ckpt, len_hosted_ckpt, &hosted_st, &hosted_recs, &hosted_hash);
+    hft_probe_baremetal_full_replay_summary_on_dirty_out(
+        jnl_bm_ckpt, len_bm_ckpt, &bm_st, &bm_recs, &bm_hash);
+    CHECK_EQUAL(0u, hosted_st);
+    CHECK_EQUAL(hosted_st, bm_st);
+    CHECK_EQUAL(hosted_recs, bm_recs);
+    CHECK_EQUAL(hosted_hash, bm_hash);
 }
