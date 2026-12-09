@@ -809,6 +809,20 @@ static inline void hft_book_slide_idle_timer_horizon_(
 // `HftLedger` & `HftAuditChannel` — First-Class Collaborator Objects
 // ===========================================================================
 
+struct hft_ledger_checkpoint_req {
+    const void *payload;
+    uint32_t    payload_bytes;
+    uint16_t    type_tag;
+    vticks      at_tick;
+};
+
+struct hft_ledger_checkpoint_out {
+    void     *buf;
+    size_t    cap;
+    size_t   *written;
+    uint64_t *seq;
+};
+
 __attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface HftLedger {
@@ -835,14 +849,8 @@ veriObjC(sealed, final)
                           toRing:(HftOoOutboundDmaRing *)tx_ring
                               at:(vticks)now veriObjC(nolatency);
 
-- (bool)markCheckpointPayload:(const void *)payload
-                 payloadBytes:(uint32_t)payload_bytes
-                      typeTag:(uint16_t)tag
-                           at:(vticks)now
-                       outBuf:(void *)out_vobj
-                          cap:(size_t)out_cap
-                      written:(size_t *)out_written
-                          seq:(uint64_t *)out_seq veriObjC(nolatency);
+- (bool)markCheckpoint:(struct hft_ledger_checkpoint_req)req
+                output:(struct hft_ledger_checkpoint_out)out veriObjC(nolatency);
 - (bool)exportJournalVobj:(void *)out_buf
                       cap:(size_t)out_cap
                   written:(size_t *)out_written veriObjC(nolatency);
@@ -934,26 +942,20 @@ veriObjC(sealed, final)
     return vresult_ok(HftLedgerResult, 1u);
 }
 
-- (bool)markCheckpointPayload:(const void *)payload
-                 payloadBytes:(uint32_t)payload_bytes
-                      typeTag:(uint16_t)tag
-                           at:(vticks)now
-                       outBuf:(void *)out_vobj
-                          cap:(size_t)out_cap
-                      written:(size_t *)out_written
-                          seq:(uint64_t *)out_seq veriObjC(nolatency) {
-    if (!payload || !out_vobj) {
+- (bool)markCheckpoint:(struct hft_ledger_checkpoint_req)req
+                output:(struct hft_ledger_checkpoint_out)out veriObjC(nolatency) {
+    if (!req.payload || !out.buf) {
         return false;
     }
     struct veriobjc_journal_checkpoint_v1 desc;
     if (vjournal_mark_checkpoint(
-            &self->journal, now, HFT_JSRC_CHECKPOINT,
-            payload, payload_bytes, HFT_OO_SCHEMA_VERSION, tag,
-            out_vobj, out_cap, out_written, &desc) != VJOURNAL_OK) {
+            &self->journal, req.at_tick, HFT_JSRC_CHECKPOINT,
+            req.payload, req.payload_bytes, HFT_OO_SCHEMA_VERSION, req.type_tag,
+            out.buf, out.cap, out.written, &desc) != VJOURNAL_OK) {
         return false;
     }
-    if (out_seq) {
-        *out_seq = desc.journal_seq;
+    if (out.seq) {
+        *out.seq = desc.journal_seq;
     }
     return true;
 }
@@ -1364,6 +1366,20 @@ veriObjC(sealed, final)
 
 // --- `HftFeedPipeline` (`@final` Class Orchestrating Object Collaborators) -
 
+@class HftFeedPipeline;
+
+struct hft_oo_pipeline_parts {
+    HftFeedPipeline         *pipeline;
+    struct veriobjc_stack   *steady_arena;
+    HftOrderBook            *book;
+    HftLedger               *ledger;
+    HftAuditChannel         *audit;
+    HftPollableRunloop      *runloop;
+    HftQuoteTimerPollable   *timer_poll;
+    HftMarketDataRxPollable *rx_poll;
+    HftBatchAckPollable     *ack_poll;
+};
+
 __attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface HftFeedPipeline {
@@ -1381,17 +1397,10 @@ veriObjC(sealed, final)
     HftPollableRunloop        *runloop;
     HftMarketDataRxPollable   *rx_poll;
 }
-- (bool)bootWithClock:(struct sys0_virtual_clock *)vclock_ptr
+- (bool)bootWithParts:(struct hft_oo_pipeline_parts)parts
+                clock:(struct sys0_virtual_clock *)vclock_ptr
              arenaCap:(varena_cap)boot_arena_cap
-          steadyArena:(struct veriobjc_stack *)steady_arena
-         initialTicks:(uint64_t)initial_ticks
-                 book:(HftOrderBook *)book_obj
-               ledger:(HftLedger *)ledger_obj
-                audit:(HftAuditChannel *)audit_obj
-              runloop:(HftPollableRunloop *)runloop_obj
-            timerPoll:(HftQuoteTimerPollable *)timer_poll
-               rxPoll:(HftMarketDataRxPollable *)rx_poll_obj
-              ackPoll:(HftBatchAckPollable *)ack_poll veriObjC(cold, effect_io);
+         initialTicks:(uint64_t)initial_ticks veriObjC(cold, effect_io);
 
 - (HftStepResult)enqueueWireFrame:(struct hft_wire_frame)frame veriObjC(nolatency);
 - (HftStepResult)stepSteady veriObjC(nolatency);
@@ -1423,20 +1432,13 @@ veriObjC(sealed, final)
 
 @implementation HftFeedPipeline
 
-- (bool)bootWithClock:(struct sys0_virtual_clock *)vclock_ptr
+- (bool)bootWithParts:(struct hft_oo_pipeline_parts)parts
+                clock:(struct sys0_virtual_clock *)vclock_ptr
              arenaCap:(varena_cap)boot_arena_cap
-          steadyArena:(struct veriobjc_stack *)steady_arena
-         initialTicks:(uint64_t)initial_ticks
-                 book:(HftOrderBook *)book_obj
-               ledger:(HftLedger *)ledger_obj
-                audit:(HftAuditChannel *)audit_obj
-              runloop:(HftPollableRunloop *)runloop_obj
-            timerPoll:(HftQuoteTimerPollable *)timer_poll
-               rxPoll:(HftMarketDataRxPollable *)rx_poll_obj
-              ackPoll:(HftBatchAckPollable *)ack_poll veriObjC(cold, effect_io) {
+         initialTicks:(uint64_t)initial_ticks veriObjC(cold, effect_io) {
     self->runloop = (HftPollableRunloop *)NULL;
-    if (!vclock_ptr || !steady_arena || !book_obj || !ledger_obj ||
-        !audit_obj || !runloop_obj || !timer_poll || !rx_poll_obj || !ack_poll) {
+    if (!vclock_ptr || !parts.steady_arena || !parts.book || !parts.ledger ||
+        !parts.audit || !parts.runloop || !parts.timer_poll || !parts.rx_poll || !parts.ack_poll) {
         return false;
     }
 
@@ -1460,30 +1462,30 @@ veriObjC(sealed, final)
         return false;
     }
 
-    if (![book_obj initWithArena:steady_arena startTick:start_vt] ||
-        ![audit_obj initChannel]) {
+    if (![parts.book initWithArena:parts.steady_arena startTick:start_vt] ||
+        ![parts.audit initChannel]) {
         return false;
     }
-    [ledger_obj initAtTick:start_vt];
-    [runloop_obj initAtTick:start_vt];
+    [parts.ledger initAtTick:start_vt];
+    [parts.runloop initAtTick:start_vt];
 
-    if (![timer_poll initWithBook:book_obj ledger:ledger_obj] ||
-        ![rx_poll_obj initWithBook:book_obj ledger:ledger_obj audit:audit_obj] ||
-        ![ack_poll initWithAudit:audit_obj ledger:ledger_obj]) {
+    if (![parts.timer_poll initWithBook:parts.book ledger:parts.ledger] ||
+        ![parts.rx_poll initWithBook:parts.book ledger:parts.ledger audit:parts.audit] ||
+        ![parts.ack_poll initWithAudit:parts.audit ledger:parts.ledger]) {
         return false;
     }
-    if (![runloop_obj registerPollable:timer_poll budget:HFT_OO_TIMER_POLL_BUDGET] ||
-        ![runloop_obj registerPollable:rx_poll_obj budget:HFT_OO_RX_POLL_BUDGET] ||
-        ![runloop_obj registerPollable:ack_poll budget:HFT_OO_ACK_POLL_BUDGET]) {
+    if (![parts.runloop registerPollable:parts.timer_poll budget:HFT_OO_TIMER_POLL_BUDGET] ||
+        ![parts.runloop registerPollable:parts.rx_poll budget:HFT_OO_RX_POLL_BUDGET] ||
+        ![parts.runloop registerPollable:parts.ack_poll budget:HFT_OO_ACK_POLL_BUDGET]) {
         return false;
     }
 
     self->vclock  = vclock_ptr;
-    self->book    = book_obj;
-    self->ledger  = ledger_obj;
-    self->audit   = audit_obj;
-    self->rx_poll = rx_poll_obj;
-    self->runloop = runloop_obj;
+    self->book    = parts.book;
+    self->ledger  = parts.ledger;
+    self->audit   = parts.audit;
+    self->rx_poll = parts.rx_poll;
+    self->runloop = parts.runloop;
     return true;
 }
 
@@ -1581,14 +1583,18 @@ veriObjC(sealed, final)
     if (![self capturePersistedState:&st]) {
         return false;
     }
-    return [self->ledger markCheckpointPayload:&st
-                                  payloadBytes:(uint32_t)sizeof(st)
-                                       typeTag:HFT_OO_BOOK_SNAPSHOT_TAG
-                                            at:sys0_virtual_clock_read(self->vclock)
-                                        outBuf:out_state_vobj
-                                           cap:out_cap
-                                       written:out_written
-                                           seq:out_checkpoint_seq];
+    return [self->ledger markCheckpoint:(struct hft_ledger_checkpoint_req){
+                                            .payload       = &st,
+                                            .payload_bytes = (uint32_t)sizeof(st),
+                                            .type_tag      = HFT_OO_BOOK_SNAPSHOT_TAG,
+                                            .at_tick       = sys0_virtual_clock_read(self->vclock)
+                                        }
+                                 output:(struct hft_ledger_checkpoint_out){
+                                            .buf     = out_state_vobj,
+                                            .cap     = out_cap,
+                                            .written = out_written,
+                                            .seq     = out_checkpoint_seq
+                                        }];
 }
 
 - (bool)exportJournalVobj:(void *)out_buf
@@ -1625,55 +1631,38 @@ static inline bool hft_oo_bind_pinned_arena(
     return sys0_arena_cap_bind_stack(*out_cap, out_arena);
 }
 
-struct hft_oo_pipeline_parts {
-    HftFeedPipeline         *pipeline;
-    HftOrderBook            *book;
-    HftLedger               *ledger;
-    HftAuditChannel         *audit;
-    HftPollableRunloop      *runloop;
-    HftQuoteTimerPollable   *timer_poll;
-    HftMarketDataRxPollable *rx_poll;
-    HftBatchAckPollable     *ack_poll;
-};
-
 veriObjC(cold, effect_io)
 static inline HftFeedPipeline *hft_oo_wire_pipeline_(
     struct hft_oo_pipeline_parts parts,
     struct sys0_virtual_clock *vclock_ptr,
     varena_cap boot_arena_cap,
-    struct veriobjc_stack *steady_arena,
     uint64_t initial_ticks
 ) {
     if (!parts.pipeline ||
-        ![parts.pipeline bootWithClock:vclock_ptr
+        ![parts.pipeline bootWithParts:parts
+                                 clock:vclock_ptr
                               arenaCap:boot_arena_cap
-                           steadyArena:steady_arena
-                          initialTicks:initial_ticks
-                                  book:parts.book
-                                ledger:parts.ledger
-                                 audit:parts.audit
-                               runloop:parts.runloop
-                             timerPoll:parts.timer_poll
-                                rxPoll:parts.rx_poll
-                               ackPoll:parts.ack_poll]) {
+                          initialTicks:initial_ticks]) {
         return (HftFeedPipeline *)NULL;
     }
     return parts.pipeline;
 }
 
+// Macro until Task 7f.6 closes LG-011 (`veriobjc_alloc_sealed` must expand in the owning `@cold` frame).
 #define hft_oo_create_pipeline(steady_arena_ptr, boot_arena_cap, vclock_ptr, initial_ticks) \
     hft_oo_wire_pipeline_( \
         (struct hft_oo_pipeline_parts){ \
-            .pipeline   = veriobjc_alloc_sealed(HftFeedPipeline, (steady_arena_ptr)), \
-            .book       = veriobjc_alloc_sealed(HftOrderBook, (steady_arena_ptr)), \
-            .ledger     = veriobjc_alloc_sealed(HftLedger, (steady_arena_ptr)), \
-            .audit      = veriobjc_alloc_sealed(HftAuditChannel, (steady_arena_ptr)), \
-            .runloop    = veriobjc_alloc_sealed(HftPollableRunloop, (steady_arena_ptr)), \
-            .timer_poll = veriobjc_alloc_sealed(HftQuoteTimerPollable, (steady_arena_ptr)), \
-            .rx_poll    = veriobjc_alloc_sealed(HftMarketDataRxPollable, (steady_arena_ptr)), \
-            .ack_poll   = veriobjc_alloc_sealed(HftBatchAckPollable, (steady_arena_ptr)) \
+            .pipeline     = veriobjc_alloc_sealed(HftFeedPipeline, (steady_arena_ptr)), \
+            .steady_arena = (steady_arena_ptr), \
+            .book         = veriobjc_alloc_sealed(HftOrderBook, (steady_arena_ptr)), \
+            .ledger       = veriobjc_alloc_sealed(HftLedger, (steady_arena_ptr)), \
+            .audit        = veriobjc_alloc_sealed(HftAuditChannel, (steady_arena_ptr)), \
+            .runloop      = veriobjc_alloc_sealed(HftPollableRunloop, (steady_arena_ptr)), \
+            .timer_poll   = veriobjc_alloc_sealed(HftQuoteTimerPollable, (steady_arena_ptr)), \
+            .rx_poll      = veriobjc_alloc_sealed(HftMarketDataRxPollable, (steady_arena_ptr)), \
+            .ack_poll     = veriobjc_alloc_sealed(HftBatchAckPollable, (steady_arena_ptr)) \
         }, \
-        (vclock_ptr), (boot_arena_cap), (steady_arena_ptr), (initial_ticks))
+        (vclock_ptr), (boot_arena_cap), (initial_ticks))
 
 // ===========================================================================
 // `HftReplayer` — Dedicated `@final` Journal Replay Class

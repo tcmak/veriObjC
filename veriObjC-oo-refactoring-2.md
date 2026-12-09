@@ -41,8 +41,8 @@ Done when: the journal-full test passes for expiry and for acks, and expireOrder
 3. Finish the boot parameter object
 Construction has three layers: a macro, a parts struct, and an eleven-argument boot method.
 
-[ ] Change bootWithClock:… to take struct hft_oo_pipeline_parts plus the clock, arena capability and start tick.
-[ ] Add a one-line comment at hft_oo_create_pipeline that names LG-011 as the reason it is a macro.
+[x] Change bootWithClock:… to take struct hft_oo_pipeline_parts plus the clock, arena capability and start tick.
+[x] Add a one-line comment at hft_oo_create_pipeline that names LG-011 as the reason it is a macro.
 [ ] When task 7f.6 closes LG-011, turn the macro into a cold function.
 
 Done when: no method in the example takes more than five arguments, and the macro carries its reason.

@@ -121,14 +121,18 @@ static inline bool hft_oo_compat_v1_mark_checkpoint(
     if (!out_state_vobj || !hft_oo_compat_v1_capture_pipeline_state_(pipeline, &st)) {
         return false;
     }
-    return [[pipeline eventLedger] markCheckpointPayload:&st
-                                            payloadBytes:(uint32_t)sizeof(st)
-                                                 typeTag:HFT_BOOK_SNAPSHOT_V1_TAG
-                                                      at:[pipeline currentClockTicks]
-                                                  outBuf:out_state_vobj
-                                                     cap:out_cap
-                                                 written:out_written
-                                                     seq:out_checkpoint_seq];
+    return [[pipeline eventLedger] markCheckpoint:(struct hft_ledger_checkpoint_req){
+                                                      .payload       = &st,
+                                                      .payload_bytes = (uint32_t)sizeof(st),
+                                                      .type_tag      = HFT_BOOK_SNAPSHOT_V1_TAG,
+                                                      .at_tick       = [pipeline currentClockTicks]
+                                                  }
+                                           output:(struct hft_ledger_checkpoint_out){
+                                                      .buf     = out_state_vobj,
+                                                      .cap     = out_cap,
+                                                      .written = out_written,
+                                                      .seq     = out_checkpoint_seq
+                                                  }];
 }
 
 struct hft_oo_compat_v1_replay_ctx {
