@@ -66,10 +66,10 @@ The clock read is the last indirect call in the hot loop, and its ctx points int
 
 Done when: llvm-objdump -d shows no indirect call in the hot step, and no example defines a tick callback that takes void *ctx.
 6. Clean up the driver
-[ ] Replace the three buffer-and-length pairs in verify_oo_full_and_checkpoint_replay_ with a span type.
-[ ] Extract the replay setup, which is written out four times, into one helper.
-[ ] Give every failure its own named code. Codes 1, 7, 20 and 27 each stand for two failures today.
-[ ] Delete verify_compat_v1_full_and_checkpoint_replay_ together with the compat header.
+[x] Replace the three buffer-and-length pairs in `verify_oo_full_and_checkpoint_replay_` with a span type (`HftConstByteSpan` / `struct hft_oo_replay_tapes`).
+[x] Extract the replay setup, which is written out four times, into one helper (`HFT_OO_SETUP_REPLAY_HARNESS` + `init_oo_replay_harness_`, reusing one `HftReplayer` across full + checkpoint replay).
+[x] Give every failure its own named code (`enum hft_oo_driver_rc`). Codes 1, 7, 20 and 27 each stand for two failures today.
+[ ] Delete `verify_compat_v1_full_and_checkpoint_replay_` together with the compat header *(Deferred to Tasks `7f.8`/`7f.9` per Decision A2 so committed `fixtures/journal_v1/accept/hft_pipeline_v1*` goldens remain bit-exact verified)*.
 
 Done when: each return code maps to exactly one check, and no function in pipeline_oo.m takes more than five parameters.
 7. Smaller fixes in the slice
