@@ -360,6 +360,8 @@ TEST(LowLatencyPipelineTests, ObjectStyleOrderBookNineOrdersFullBookRejectionAnd
     CHECK_TRUE(nine_rep.compat_v1_rejected_truncation);
     CHECK_TRUE(nine_rep.full_replay_ok);
     CHECK_TRUE(nine_rep.ckpt_replay_ok);
+    CHECK_EQUAL(1u, nine_rep.full_state_builds);
+    CHECK_EQUAL(1u, nine_rep.ckpt_state_builds);
     CHECK_TRUE(nine_rep.ckpt_records_replayed > 0u);
     CHECK_TRUE(nine_rep.ckpt_records_replayed < nine_rep.full_records_replayed);
 

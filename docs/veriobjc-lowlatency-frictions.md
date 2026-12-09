@@ -118,3 +118,11 @@ Per Phase 7a Rule 8 and the Part C friction-log discipline (`phase-7-kickoff-7a-
 - Candidate:     7c / Dialect v0 (`veriObjC(abstract)`)
 - Recommendation: defer to post-7f dialect backlog — add a `veriObjC(abstract)` method/class annotation for `@sealed` bases so `VeriObjCVisitor` / `finalizeTranslationUnitAudits()` rejects both (a) direct `veriobjc_alloc_sealed` instantiation of an abstract base and (b) any concrete `@sealed` leaf subclass that fails to implement an inherited `veriObjC(abstract)` selector at compile time.
 - Status:        open
+
+### LG-015: Anonymous Class Extensions (`@interface Cls ()`) Are Rejected Alongside Open-World Categories, Leaving No Private Objective-C Method Declarations
+- Found while:   OO Refactoring Plan 2 Step 1 (`veriObjC-oo-refactoring-2.md` §1) / `examples/lowlatency/feed_book_pipeline_oo.h` (`HftOrderBook`), `compiler/src/AstBanChecks.cpp:1712-1715`
+- Symptom:       Standard Objective-C hides private helper methods from a header's public `@interface` by declaring them in an anonymous class extension `@interface HftOrderBook () ... @end` inside the implementation unit. However, `VeriObjCVisitor::VisitObjCCategoryDecl` (`AstBanChecks.cpp:1712`) unconditionally rejects every `ObjCCategoryDecl` with `VOBJC-DYN-006` (`"Banned categories"`), without distinguishing open-world named categories (`!D->IsClassExtension()`) from closed-world anonymous class extensions (`D->IsClassExtension()`) bound to the primary `@implementation` in the same TU.
+- Workaround:    Write private implementation helpers as `static inline` C functions defined inside the `@implementation HftOrderBook ... @end` block taking `HftOrderBook *self` (where Clang allows direct access to `@private` ivars while keeping the symbols out of the public `@interface`).
+- Candidate:     7c / Dialect v0
+- Recommendation: defer to post-7f dialect backlog — permit anonymous class extensions (`D->IsClassExtension()`) when paired 1-to-1 with the primary `@implementation` in the same translation unit (while continuing to ban all named categories `@interface Cls (Cat)` under `VOBJC-DYN-006`).
+- Status:        open

@@ -15,6 +15,8 @@ struct hft_oo_probe_nine_report {
     uint32_t replayed_best_bid_ticks;
     uint32_t full_records_replayed;
     uint32_t ckpt_records_replayed;
+    uint32_t full_state_builds;
+    uint32_t ckpt_state_builds;
     bool     compat_v1_rejected_truncation;
     bool     full_replay_ok;
     bool     ckpt_replay_ok;

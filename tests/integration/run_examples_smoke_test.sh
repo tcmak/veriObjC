@@ -260,5 +260,54 @@ fi
 rm -f "$TMP_SURV_LIVE" "$TMP_SURV_BAD_SRC" "$TMP_SURV_BAD_OUT"
 echo "[PASS] Live survivor report matches committed baseline (injected @io regression rejected)."
 
+# 6. Step 1 Encapsulation Compile-Fail Self-Tests: outside code cannot reach a live HftOrderBook slot
+echo "[RUN] HftOrderBook Live-Slot Encapsulation Compile-Fail Checks"
+TMP_ENCAP_SRC=$(mktemp /tmp/veriobjc_encap_XXXXXX.m)
+cat > "$TMP_ENCAP_SRC" << 'EOF'
+#include "feed_book_pipeline_oo.h"
+veriObjC(nolatency)
+void illegal_reach_live_slot(HftOrderBook *book) {
+    if (book) {
+        (void)[book findActiveOrderId:101ULL];
+    }
+}
+EOF
+if clang-23 -std=gnu23 -O2 -Werror -fblocks \
+            -Xclang -load -Xclang "$PLUGIN_PATH" \
+            -Xclang -add-plugin -Xclang veriobjc-check \
+            -I"$REPO_ROOT/examples/lowlatency" \
+            -I"$REPO_ROOT/rt/include" \
+            -I"$REPO_ROOT/vstd/include" \
+            -I"$REPO_ROOT/sys0/include" \
+            -fsyntax-only "$TMP_ENCAP_SRC" >/dev/null 2>&1; then
+    rm -f "$TMP_ENCAP_SRC"
+    echo "[FAIL] Outside code was able to reach a live HftOrderBook slot via findActiveOrderId:!"
+    exit 1
+fi
+
+cat > "$TMP_ENCAP_SRC" << 'EOF'
+#include "feed_book_pipeline_oo.h"
+veriObjC(nolatency)
+void illegal_reach_private_ivar(HftOrderBook *book) {
+    if (book) {
+        (void)vblocklist_len(&book->orders);
+    }
+}
+EOF
+if clang-23 -std=gnu23 -O2 -Werror -fblocks \
+            -Xclang -load -Xclang "$PLUGIN_PATH" \
+            -Xclang -add-plugin -Xclang veriobjc-check \
+            -I"$REPO_ROOT/examples/lowlatency" \
+            -I"$REPO_ROOT/rt/include" \
+            -I"$REPO_ROOT/vstd/include" \
+            -I"$REPO_ROOT/sys0/include" \
+            -fsyntax-only "$TMP_ENCAP_SRC" >/dev/null 2>&1; then
+    rm -f "$TMP_ENCAP_SRC"
+    echo "[FAIL] Outside code was able to access @private HftOrderBook->orders!"
+    exit 1
+fi
+rm -f "$TMP_ENCAP_SRC"
+echo "[PASS] Outside code cannot reach a live HftOrderBook slot or @private ivars."
+
 echo "=== All Examples Smoke & Acceptance Tests Passed! ==="
 exit 0

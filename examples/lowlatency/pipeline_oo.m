@@ -61,14 +61,16 @@ static bool verify_oo_full_and_checkpoint_replay_(
     struct veriobjc_stack replay_arena_full;
     veriobjc_stack_init(&replay_arena_full, replay_mem_full, sizeof(replay_mem_full));
     HftOrderBook *replay_book_full = veriobjc_alloc_sealed(HftOrderBook, &replay_arena_full);
+    HftReplayer  *replayer_full    = veriobjc_alloc_sealed(HftReplayer, &replay_arena_full);
     static struct hft_oo_persisted_state full_st;
-    struct hft_oo_book_replay_ctx rctx_full;
     struct hft_shim_replay_summary rep_full;
-    if (!hft_oo_book_replay_init(
-            &rctx_full, replay_book_full, &replay_arena_full, &full_st, initial_ticks, false) ||
+    struct hft_oo_replayer_cb_box box_full = { .replayer = replayer_full };
+    if (!replayer_full ||
+        ![replayer_full initWithBook:replay_book_full arena:&replay_arena_full initialTicks:initial_ticks] ||
+        ![replayer_full prepareFullJournal:jnl_vobj len:jnl_len initialTicks:initial_ticks outState:&full_st] ||
         hft_shim_verify_full_replay(
             jnl_vobj, jnl_len,
-            hft_oo_replay_apply_journal_record, &rctx_full,
+            hft_oo_replayer_step_adapter, &box_full,
             &full_st, sizeof(full_st), HFT_OO_SCHEMA_VERSION, HFT_OO_BOOK_SNAPSHOT_TAG,
             final_vobj, final_len, &rep_full) != HFT_SHIM_REPLAY_OK) {
         return false;
@@ -78,14 +80,16 @@ static bool verify_oo_full_and_checkpoint_replay_(
     struct veriobjc_stack replay_arena_chk;
     veriobjc_stack_init(&replay_arena_chk, replay_mem_chk, sizeof(replay_mem_chk));
     HftOrderBook *replay_book_chk = veriobjc_alloc_sealed(HftOrderBook, &replay_arena_chk);
+    HftReplayer  *replayer_chk    = veriobjc_alloc_sealed(HftReplayer, &replay_arena_chk);
     static struct hft_oo_persisted_state chk_st;
-    struct hft_oo_book_replay_ctx rctx_chk;
     struct hft_shim_replay_summary rep_chk;
-    if (!hft_oo_book_replay_init(
-            &rctx_chk, replay_book_chk, &replay_arena_chk, &chk_st, 0ULL, true) ||
+    struct hft_oo_replayer_cb_box box_chk = { .replayer = replayer_chk };
+    if (!replayer_chk ||
+        ![replayer_chk initWithBook:replay_book_chk arena:&replay_arena_chk initialTicks:0ULL] ||
+        ![replayer_chk prepareCheckpointJournal:jnl_vobj len:jnl_len workingState:&chk_st] ||
         hft_shim_verify_checkpoint_replay(
             jnl_vobj, jnl_len, chk_seq, mid_vobj, mid_len,
-            hft_oo_replay_apply_journal_record, &rctx_chk,
+            hft_oo_replayer_step_adapter, &box_chk,
             &chk_st, sizeof(chk_st), HFT_OO_SCHEMA_VERSION, HFT_OO_BOOK_SNAPSHOT_TAG,
             final_vobj, final_len, &rep_chk) != HFT_SHIM_REPLAY_OK) {
         return false;
@@ -109,12 +113,14 @@ static bool verify_compat_v1_full_and_checkpoint_replay_(
     static uint8_t v1_mem_full[8192] veriObjC(aligned(64));
     struct veriobjc_stack v1_arena_full;
     veriobjc_stack_init(&v1_arena_full, v1_mem_full, sizeof(v1_mem_full));
-    HftOrderBook *v1_book_full = veriobjc_alloc_sealed(HftOrderBook, &v1_arena_full);
+    HftOrderBook *v1_book_full     = veriobjc_alloc_sealed(HftOrderBook, &v1_arena_full);
+    HftReplayer  *v1_replayer_full = veriobjc_alloc_sealed(HftReplayer, &v1_arena_full);
     struct hft_persisted_state_v1 full_st;
     struct hft_oo_compat_v1_replay_ctx v1_rctx_full;
     struct hft_shim_replay_summary rep_full;
     if (!hft_oo_compat_v1_replay_init(
-            &v1_rctx_full, v1_book_full, &v1_arena_full, &full_st, initial_ticks, false) ||
+            &v1_rctx_full, v1_replayer_full, v1_book_full, &v1_arena_full,
+            jnl_vobj, jnl_len, &full_st, initial_ticks, false) ||
         hft_shim_verify_full_replay(
             jnl_vobj, jnl_len,
             hft_oo_compat_v1_replay_apply_journal_record, &v1_rctx_full,
@@ -126,12 +132,14 @@ static bool verify_compat_v1_full_and_checkpoint_replay_(
     static uint8_t v1_mem_chk[8192] veriObjC(aligned(64));
     struct veriobjc_stack v1_arena_chk;
     veriobjc_stack_init(&v1_arena_chk, v1_mem_chk, sizeof(v1_mem_chk));
-    HftOrderBook *v1_book_chk = veriobjc_alloc_sealed(HftOrderBook, &v1_arena_chk);
+    HftOrderBook *v1_book_chk     = veriobjc_alloc_sealed(HftOrderBook, &v1_arena_chk);
+    HftReplayer  *v1_replayer_chk = veriobjc_alloc_sealed(HftReplayer, &v1_arena_chk);
     struct hft_persisted_state_v1 chk_st;
     struct hft_oo_compat_v1_replay_ctx v1_rctx_chk;
     struct hft_shim_replay_summary rep_chk;
     return hft_oo_compat_v1_replay_init(
-               &v1_rctx_chk, v1_book_chk, &v1_arena_chk, &chk_st, 0ULL, true) &&
+               &v1_rctx_chk, v1_replayer_chk, v1_book_chk, &v1_arena_chk,
+               jnl_vobj, jnl_len, &chk_st, 0ULL, true) &&
            hft_shim_verify_checkpoint_replay(
                jnl_vobj, jnl_len, chk_seq, mid_vobj, mid_len,
                hft_oo_compat_v1_replay_apply_journal_record, &v1_rctx_chk,

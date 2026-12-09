@@ -28,27 +28,34 @@ static bool probe_verify_oo_full_replay_(
     size_t final_len,
     uint64_t initial_ticks,
     struct hft_oo_persisted_state *out_state,
-    uint32_t *out_records_replayed
+    uint32_t *out_records_replayed,
+    uint32_t *out_state_builds
 ) {
     static uint8_t mem_rb[8192] veriObjC(aligned(64));
     struct veriobjc_stack arena_rb;
     veriobjc_stack_init(&arena_rb, mem_rb, sizeof(mem_rb));
-    HftOrderBook *rb = veriobjc_alloc_sealed(HftOrderBook, &arena_rb);
+    HftOrderBook *rb       = veriobjc_alloc_sealed(HftOrderBook, &arena_rb);
+    HftReplayer  *replayer = veriobjc_alloc_sealed(HftReplayer, &arena_rb);
     static struct hft_oo_persisted_state local_st;
     struct hft_oo_persisted_state *st_ptr = out_state ? out_state : &local_st;
-    struct hft_oo_book_replay_ctx rctx;
-    if (!hft_oo_book_replay_init(&rctx, rb, &arena_rb, st_ptr, initial_ticks, false)) {
+    if (!replayer ||
+        ![replayer initWithBook:rb arena:&arena_rb initialTicks:initial_ticks] ||
+        ![replayer prepareFullJournal:jnl_vobj len:jnl_len initialTicks:initial_ticks outState:st_ptr]) {
         return false;
     }
+    struct hft_oo_replayer_cb_box box = { .replayer = replayer };
     struct rt_journal_replay_report rep;
     if (rt_journal_replay_and_verify_vobj(
-            jnl_vobj, jnl_len, hft_oo_replay_apply_journal_record, &rctx,
+            jnl_vobj, jnl_len, hft_oo_replayer_step_adapter, &box,
             st_ptr, sizeof(*st_ptr), HFT_OO_SCHEMA_VERSION, HFT_OO_BOOK_SNAPSHOT_TAG,
             final_vobj, final_len, &rep) != RT_JOURNAL_REPLAY_OK) {
         return false;
     }
     if (out_records_replayed) {
         *out_records_replayed = rep.records_replayed;
+    }
+    if (out_state_builds) {
+        *out_state_builds = [replayer stateBuildCount];
     }
     return true;
 }
@@ -62,27 +69,34 @@ static bool probe_verify_oo_checkpoint_replay_(
     size_t ckpt_len,
     const uint8_t *final_vobj,
     size_t final_len,
-    uint32_t *out_records_replayed
+    uint32_t *out_records_replayed,
+    uint32_t *out_state_builds
 ) {
     static uint8_t mem_rb[8192] veriObjC(aligned(64));
     struct veriobjc_stack arena_rb;
     veriobjc_stack_init(&arena_rb, mem_rb, sizeof(mem_rb));
-    HftOrderBook *rb = veriobjc_alloc_sealed(HftOrderBook, &arena_rb);
+    HftOrderBook *rb       = veriobjc_alloc_sealed(HftOrderBook, &arena_rb);
+    HftReplayer  *replayer = veriobjc_alloc_sealed(HftReplayer, &arena_rb);
     static struct hft_oo_persisted_state st_ckpt;
-    struct hft_oo_book_replay_ctx rctx;
-    if (!hft_oo_book_replay_init(&rctx, rb, &arena_rb, &st_ckpt, 0ULL, true)) {
+    if (!replayer ||
+        ![replayer initWithBook:rb arena:&arena_rb initialTicks:0ULL] ||
+        ![replayer prepareCheckpointJournal:jnl_vobj len:jnl_len workingState:&st_ckpt]) {
         return false;
     }
+    struct hft_oo_replayer_cb_box box_ckpt = { .replayer = replayer };
     struct rt_journal_replay_report rep;
     if (rt_journal_replay_from_checkpoint_vobj(
             jnl_vobj, jnl_len, ckpt_seq, ckpt_vobj, ckpt_len,
-            hft_oo_replay_apply_journal_record, &rctx,
+            hft_oo_replayer_step_adapter, &box_ckpt,
             &st_ckpt, sizeof(st_ckpt), HFT_OO_SCHEMA_VERSION, HFT_OO_BOOK_SNAPSHOT_TAG,
             final_vobj, final_len, &rep) != RT_JOURNAL_REPLAY_OK) {
         return false;
     }
     if (out_records_replayed) {
         *out_records_replayed = rep.records_replayed;
+    }
+    if (out_state_builds) {
+        *out_state_builds = [replayer stateBuildCount];
     }
     return true;
 }
@@ -255,12 +269,14 @@ bool hft_oo_probe_run_reference_feed(
     static uint8_t v1_mem_full[8192] veriObjC(aligned(64));
     struct veriobjc_stack v1_arena_full;
     veriobjc_stack_init(&v1_arena_full, v1_mem_full, sizeof(v1_mem_full));
-    HftOrderBook *v1_book_full = veriobjc_alloc_sealed(HftOrderBook, &v1_arena_full);
+    HftOrderBook *v1_book_full     = veriobjc_alloc_sealed(HftOrderBook, &v1_arena_full);
+    HftReplayer  *v1_replayer_full = veriobjc_alloc_sealed(HftReplayer, &v1_arena_full);
     struct hft_persisted_state_v1 v1_full_st;
     struct hft_oo_compat_v1_replay_ctx v1_rctx_full;
     struct rt_journal_replay_report rep_full;
     if (!hft_oo_compat_v1_replay_init(
-            &v1_rctx_full, v1_book_full, &v1_arena_full, &v1_full_st, 1000ULL, false) ||
+            &v1_rctx_full, v1_replayer_full, v1_book_full, &v1_arena_full,
+            out_jnl, *out_jnl_len, &v1_full_st, 1000ULL, false) ||
         rt_journal_replay_and_verify_vobj(
             out_jnl, *out_jnl_len,
             hft_oo_compat_v1_replay_apply_journal_record, &v1_rctx_full,
@@ -272,12 +288,14 @@ bool hft_oo_probe_run_reference_feed(
     static uint8_t v1_mem_chk[8192] veriObjC(aligned(64));
     struct veriobjc_stack v1_arena_chk;
     veriobjc_stack_init(&v1_arena_chk, v1_mem_chk, sizeof(v1_mem_chk));
-    HftOrderBook *v1_book_chk = veriobjc_alloc_sealed(HftOrderBook, &v1_arena_chk);
+    HftOrderBook *v1_book_chk     = veriobjc_alloc_sealed(HftOrderBook, &v1_arena_chk);
+    HftReplayer  *v1_replayer_chk = veriobjc_alloc_sealed(HftReplayer, &v1_arena_chk);
     struct hft_persisted_state_v1 v1_chk_st;
     struct hft_oo_compat_v1_replay_ctx v1_rctx_chk;
     struct rt_journal_replay_report rep_chk;
     return hft_oo_compat_v1_replay_init(
-               &v1_rctx_chk, v1_book_chk, &v1_arena_chk, &v1_chk_st, 0ULL, true) &&
+               &v1_rctx_chk, v1_replayer_chk, v1_book_chk, &v1_arena_chk,
+               out_jnl, *out_jnl_len, &v1_chk_st, 0ULL, true) &&
            rt_journal_replay_from_checkpoint_vobj(
                out_jnl, *out_jnl_len, (uint32_t)(*out_ckpt_seq), out_ckpt, *out_ckpt_len,
                hft_oo_compat_v1_replay_apply_journal_record, &v1_rctx_chk,
@@ -378,14 +396,14 @@ bool hft_oo_probe_run_nine_orders_and_replay(
     static struct hft_oo_persisted_state full_st;
     if (probe_verify_oo_full_replay_(
             jnl_vobj, jnl_len, final_vobj, final_len, 4000ULL,
-            &full_st, &out_rep->full_records_replayed)) {
+            &full_st, &out_rep->full_records_replayed, &out_rep->full_state_builds)) {
         out_rep->full_replay_ok          = true;
         out_rep->replayed_active_orders  = full_st.summary.active_order_count;
         out_rep->replayed_best_bid_ticks = full_st.summary.best_bid_ticks;
     }
     out_rep->ckpt_replay_ok = probe_verify_oo_checkpoint_replay_(
         jnl_vobj, jnl_len, (uint32_t)ckpt_seq, mid_vobj, mid_len,
-        final_vobj, final_len, &out_rep->ckpt_records_replayed);
+        final_vobj, final_len, &out_rep->ckpt_records_replayed, &out_rep->ckpt_state_builds);
     return true;
 }
 
@@ -474,7 +492,7 @@ bool hft_oo_probe_run_full_book_and_journal_error_checks(
 
     static struct hft_oo_persisted_state replay_st;
     if (probe_verify_oo_full_replay_(
-            jnl_vobj, jnl_len, final_vobj, final_len, 8000ULL, &replay_st, NULL)) {
+            jnl_vobj, jnl_len, final_vobj, final_len, 8000ULL, &replay_st, NULL, NULL)) {
         out_rep->full_book_replay_ok    = true;
         out_rep->replayed_active_orders = replay_st.summary.active_order_count;
     }
@@ -577,9 +595,9 @@ bool hft_oo_probe_sweep_a2_64bit_order_ids(struct hft_oo_probe_a2_report *out_re
     }
 
     out_rep->full_replay_ok = probe_verify_oo_full_replay_(
-        jnl_vobj, jnl_len, final_vobj, final_len, 10000ULL, NULL, NULL);
+        jnl_vobj, jnl_len, final_vobj, final_len, 10000ULL, NULL, NULL, NULL);
     out_rep->ckpt_replay_ok = probe_verify_oo_checkpoint_replay_(
-        jnl_vobj, jnl_len, (uint32_t)ckpt_seq, mid_vobj, mid_len, final_vobj, final_len, NULL);
+        jnl_vobj, jnl_len, (uint32_t)ckpt_seq, mid_vobj, mid_len, final_vobj, final_len, NULL, NULL);
     return true;
 }
 
@@ -639,7 +657,7 @@ bool hft_oo_probe_sweep_a3_journal_first_invariants(struct hft_oo_probe_a3_repor
 
         static struct hft_oo_persisted_state st_rb;
         out_rep->rejected_add_replay_matches = probe_verify_oo_full_replay_(
-            jnl_vobj, jnl_len, final_vobj, final_len, 12000ULL, &st_rb, NULL);
+            jnl_vobj, jnl_len, final_vobj, final_len, 12000ULL, &st_rb, NULL, NULL);
         out_rep->replayed_rejected_adds = st_rb.rejected_adds;
     }
 
@@ -693,7 +711,7 @@ bool hft_oo_probe_sweep_a3_journal_first_invariants(struct hft_oo_probe_a3_repor
         }
         out_rep->failed_append_replay_matches_live =
             saw_fail && probe_verify_oo_full_replay_(
-                jnl_vobj, jnl_len, final_vobj, final_len, 15000ULL, NULL, NULL);
+                jnl_vobj, jnl_len, final_vobj, final_len, 15000ULL, NULL, NULL, NULL);
     }
     return true;
 }
@@ -743,7 +761,7 @@ bool hft_oo_probe_sweep_a4_timer_refusal_fails_add(struct hft_oo_probe_a4_report
     }
 
     out_rep->replay_ok = probe_verify_oo_full_replay_(
-        jnl_vobj, jnl_len, final_vobj, final_len, 20000ULL, NULL, NULL);
+        jnl_vobj, jnl_len, final_vobj, final_len, 20000ULL, NULL, NULL, NULL);
     return true;
 }
 
@@ -793,7 +811,7 @@ bool hft_oo_probe_sweep_a6_unknown_modify_and_cancel(struct hft_oo_probe_a6_repo
 
     static struct hft_oo_persisted_state st_rb;
     out_rep->replay_ok = probe_verify_oo_full_replay_(
-        jnl_vobj, jnl_len, final_vobj, final_len, 25000ULL, &st_rb, NULL);
+        jnl_vobj, jnl_len, final_vobj, final_len, 25000ULL, &st_rb, NULL, NULL);
     out_rep->replayed_unknown_modifies = st_rb.unknown_modify_count;
     out_rep->replayed_unknown_cancels  = st_rb.unknown_cancel_count;
     return true;
@@ -874,9 +892,9 @@ bool hft_oo_probe_sweep_a1_slot_reclamation_65_cycles(struct hft_oo_probe_a1_rep
     }
 
     out_rep->full_replay_ok = probe_verify_oo_full_replay_(
-        jnl_vobj, jnl_len, final_vobj, final_len, 30000ULL, NULL, NULL);
+        jnl_vobj, jnl_len, final_vobj, final_len, 30000ULL, NULL, NULL, NULL);
     out_rep->ckpt_replay_ok = probe_verify_oo_checkpoint_replay_(
-        jnl_vobj, jnl_len, (uint32_t)ckpt_seq, mid_vobj, mid_len, final_vobj, final_len, NULL);
+        jnl_vobj, jnl_len, (uint32_t)ckpt_seq, mid_vobj, mid_len, final_vobj, final_len, NULL, NULL);
     return true;
 }
 

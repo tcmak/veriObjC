@@ -3,16 +3,23 @@
 // feed_book_pipeline_compat_v1.h — Legacy 8-Slot V1 Golden Scaffolding
 //
 // Purpose:
-//   Bridges `HftFeedPipeline` / `HftOrderBook` (`feed_book_pipeline_oo.h`) to
-//   the committed 8-slot `0x4842` ("HB") `VOBJ v1` golden files in
+//   Bridges `HftFeedPipeline` / `HftOrderBook` / `HftReplayer` to the
+//   committed 8-slot `0x4842` ("HB") `VOBJ v1` golden files in
 //   `fixtures/journal_v1/accept/hft_pipeline_v1{,_ckpt,_state}.bin`.
-//   Replay delegates record application to `-[HftOrderBook applyJournalRecord:...]`
-//   so zero order-book or journal-decoding logic is duplicated here.
+//   Replay delegates record stepping to `-[HftReplayer stepJournalRecord:]`
+//   and builds `hft_persisted_state_v1` once at the final journal sequence.
 //
-// Deletion Condition:
-//   Delete this header in Task `7f.8` / `7f.9` when `fixtures/journal_v1/`
-//   goldens are regenerated once over the thicker byte-parsing reference app
-//   using `HFT_OO_BOOK_SNAPSHOT_TAG` (`0x484F`).
+// Deletion Checklist (Tasks `7f.8` / `7f.9` once `fixtures/journal_v1/` goldens
+// are regenerated on `HFT_OO_BOOK_SNAPSHOT_TAG` `0x484F`):
+//   1. Delete `examples/lowlatency/feed_book_pipeline_compat_v1.h`.
+//   2. Delete compat-only `HftOrderBook` methods:
+//        - `-[HftOrderBook slotCountUsed]`
+//        - `-[HftOrderBook readOrderSlotAt:outOrder:]`
+//        - `-[HftOrderBook restoreRawOrderSlot:tradedNotional:expiredCount:]`
+//   3. Delete compat-only `HftFeedPipeline` getters:
+//        - `-[HftFeedPipeline orderBook]`
+//        - `-[HftFeedPipeline eventLedger]`
+//        - `-[HftFeedPipeline currentClockTicks]`
 // ---------------------------------------------------------------------------
 
 #include "feed_book_pipeline_oo.h"
@@ -125,38 +132,46 @@ static inline bool hft_oo_compat_v1_mark_checkpoint(
 }
 
 struct hft_oo_compat_v1_replay_ctx {
-    HftOrderBook                  *book;
+    HftReplayer                   *replayer;
     struct veriobjc_stack         *replay_arena;
     struct hft_persisted_state_v1 *working_state;
-    uint64_t                       last_tick;
-    uint16_t                       acked_batches;
+    uint64_t                       final_seq;
+    bool                           has_final_seq;
     bool                           hydrate_from_working_state;
 };
 
 veriObjC(cold)
 static inline bool hft_oo_compat_v1_replay_init(
     struct hft_oo_compat_v1_replay_ctx *rctx,
+    HftReplayer *replayer,
     HftOrderBook *book,
     struct veriobjc_stack *replay_arena,
+    const void *journal_buf,
+    size_t journal_len,
     struct hft_persisted_state_v1 *working_state,
     uint64_t initial_ticks,
     bool from_checkpoint
 ) {
-    if (!rctx || !book || !replay_arena || !working_state) {
+    if (!rctx || !replayer || !book || !replay_arena || !working_state) {
         return false;
     }
-    if (![book initWithArena:replay_arena startTick:(vticks){ .raw = initial_ticks }]) {
+    if (![replayer initWithBook:book arena:replay_arena initialTicks:initial_ticks]) {
         return false;
     }
     __builtin_memset(working_state, 0, sizeof(*working_state));
     working_state->summary.last_tick = initial_ticks;
 
+    uint32_t rec_count = 0u;
+    const void *recs = veriobjc_from_bytes(
+        journal_buf, journal_len, VERIOBJC_JOURNAL_V1_TAG,
+        (uint32_t)sizeof(struct veriobjc_journal_record_v1), &rec_count);
+
     *rctx = (struct hft_oo_compat_v1_replay_ctx){
-        .book                       = book,
+        .replayer                   = replayer,
         .replay_arena               = replay_arena,
         .working_state              = working_state,
-        .last_tick                  = initial_ticks,
-        .acked_batches              = 0u,
+        .final_seq                  = (recs && rec_count > 0u) ? (uint64_t)(rec_count - 1u) : 0ULL,
+        .has_final_seq              = (recs != NULL && rec_count > 0u),
         .hydrate_from_working_state = from_checkpoint
     };
     return true;
@@ -164,12 +179,25 @@ static inline bool hft_oo_compat_v1_replay_init(
 
 veriObjC(cold)
 static inline bool hft_oo_compat_v1_hydrate_book_(struct hft_oo_compat_v1_replay_ctx *rctx) {
-    rctx->last_tick     = rctx->working_state->summary.last_tick;
-    rctx->acked_batches = rctx->working_state->summary.acked_batches;
-    if (![rctx->book initWithArena:rctx->replay_arena
-                         startTick:(vticks){ .raw = rctx->last_tick }]) {
+    uint64_t tick  = rctx->working_state->summary.last_tick;
+    uint16_t acked = rctx->working_state->summary.acked_batches;
+    if (![rctx->replayer resetAtTick:tick]) {
         return false;
     }
+    if (acked > 0u) {
+        struct veriobjc_journal_record_v1 synth = {
+            .tick_raw    = tick,
+            .source_kind = VJOURNAL_SRC_SPSC,
+            .source_id   = HFT_JSRC_BATCH_ACK,
+            .payload_len = (uint16_t)sizeof(struct hft_batch_ack_jrec)
+        };
+        struct hft_batch_ack_jrec aj = { .ack_count = acked, ._pad = 0u };
+        __builtin_memcpy(synth.payload, &aj, sizeof(aj));
+        if (![rctx->replayer stepJournalRecord:&synth]) {
+            return false;
+        }
+    }
+    HftOrderBook *book = [rctx->replayer book];
     for (uint32_t i = 0u; i < HFT_SNAPSHOT_MAX_ORDERS; ++i) {
         const struct hft_compact_order_v1 *src = &rctx->working_state->slots[i];
         if (src->order_id_lo == 0u) {
@@ -184,9 +212,9 @@ static inline bool hft_oo_compat_v1_hydrate_book_(struct hft_oo_compat_v1_replay
             .timer_slot  = HFT_TIMER_NONE,
             ._pad        = 0ULL
         };
-        if (![rctx->book restoreRawOrderSlot:ord
-                              tradedNotional:rctx->working_state->summary.traded_notional
-                                expiredCount:rctx->working_state->summary.expired_count]) {
+        if (![book restoreRawOrderSlot:ord
+                        tradedNotional:rctx->working_state->summary.traded_notional
+                          expiredCount:rctx->working_state->summary.expired_count]) {
             return false;
         }
     }
@@ -200,23 +228,21 @@ static inline bool hft_oo_compat_v1_replay_apply_journal_record(
     void *ctx
 ) {
     struct hft_oo_compat_v1_replay_ctx *rctx = (struct hft_oo_compat_v1_replay_ctx *)ctx;
-    if (!rctx || !rctx->book || !rctx->replay_arena || !rctx->working_state || !rec) {
+    if (!rctx || !rctx->replayer || !rctx->working_state || !rec) {
         return false;
     }
     if (rctx->hydrate_from_working_state && !hft_oo_compat_v1_hydrate_book_(rctx)) {
         return false;
     }
-    if (rec->source_kind == VJOURNAL_SRC_CHECKPOINT) {
-        return true;
-    }
-    if (rec->source_id == HFT_JSRC_TOB_DMA_TX) {
-        return rec->payload_len == sizeof(struct hft_tob_tick);
-    }
-    if (![rctx->book applyJournalRecord:rec
-                             ioLastTick:&rctx->last_tick
-                         ioAckedBatches:&rctx->acked_batches]) {
+    if (![rctx->replayer stepJournalRecord:rec]) {
         return false;
     }
-    return hft_oo_compat_v1_build_state(
-        rctx->book, rctx->last_tick, rctx->acked_batches, rctx->working_state);
+    if (!rctx->has_final_seq || rec->seq == rctx->final_seq) {
+        return hft_oo_compat_v1_build_state(
+            [rctx->replayer book],
+            [rctx->replayer lastTick],
+            [rctx->replayer ackedBatches],
+            rctx->working_state);
+    }
+    return true;
 }

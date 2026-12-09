@@ -373,10 +373,6 @@ veriObjC(sealed, final)
 - (bool)initWithArena:(struct veriobjc_stack *)arena
             startTick:(vticks)start_tick veriObjC(cold);
 
-- (struct hft_book_order *)findActiveOrderId:(uint64_t)order_id veriObjC(nolatency);
-- (struct hft_book_order *)findReclaimableSlotOutIndex:(uint32_t *)out_idx veriObjC(nolatency);
-- (void)deactivateOrderSlot:(struct hft_book_order *)ord veriObjC(nolatency);
-
 - (HftBookAddResult)addOrder:(struct hft_ev_add_payload)add
                         side:(uint16_t)side
                           at:(vticks)now veriObjC(nolatency);
@@ -386,22 +382,15 @@ veriObjC(sealed, final)
 - (HftBookOpResult)expireOrderId:(uint64_t)order_id veriObjC(nolatency);
 - (HftBookApplyResult)applyDecodedEvent:(HftDecodedEvent)ev
                                      at:(vticks)now veriObjC(nolatency);
-- (void)syncReplayClockTo:(vticks)now veriObjC(nolatency);
-- (bool)applyJournalRecord:(const struct veriobjc_journal_record_v1 *)rec
-                ioLastTick:(uint64_t *)io_last_tick
-            ioAckedBatches:(uint16_t *)io_acked_batches veriObjC(nolatency);
 
 - (uint32_t)rejectedAddCount veriObjC(pure, nolatency);
 - (uint32_t)unknownModifyCount veriObjC(pure, nolatency);
 - (uint32_t)unknownCancelCount veriObjC(pure, nolatency);
-- (uint32_t)slotCountUsed veriObjC(nolatency);
 
 - (bool)pollExpiredAt:(vticks)now
           outOrderIds:(uint64_t *)out_ids
            maxExpired:(uint32_t)cap
              outCount:(uint32_t *)out_expired veriObjC(nolatency);
-- (bool)readOrderSlotAt:(uint32_t)idx
-               outOrder:(struct hft_book_order *)out_order veriObjC(nolatency);
 - (bool)computeSnapshot:(struct hft_book_snapshot_v1 *)out_snap
                lastTick:(uint64_t)last_tick
            ackedBatches:(uint16_t)acked_batches veriObjC(nolatency);
@@ -410,12 +399,80 @@ veriObjC(sealed, final)
                ackedBatches:(uint16_t)acked_batches veriObjC(nolatency);
 - (bool)restoreFromPersistedState:(const struct hft_oo_persisted_state *)state
                            atTick:(vticks)tick veriObjC(cold);
+
+// Compat-V1 hooks only — delete with `feed_book_pipeline_compat_v1.h` in Tasks 7f.8 / 7f.9:
+- (uint32_t)slotCountUsed veriObjC(nolatency);
+- (bool)readOrderSlotAt:(uint32_t)idx
+               outOrder:(struct hft_book_order *)out_order veriObjC(nolatency);
 - (bool)restoreRawOrderSlot:(struct hft_book_order)ord
              tradedNotional:(uint64_t)notional
                expiredCount:(uint16_t)expired veriObjC(cold);
 @end
 
 @implementation HftOrderBook
+
+veriObjC(nolatency)
+static inline struct hft_book_order *hft_book_find_active_order_(
+    HftOrderBook *self,
+    uint64_t order_id
+) {
+    uint32_t total = vblocklist_len(&self->orders);
+    for (uint32_t i = 0u; i < total; ++i) {
+        struct hft_book_order *ord = (struct hft_book_order *)vblocklist_at(&self->orders, i);
+        if (ord && ord->active != 0u && ord->order_id == order_id) {
+            return ord;
+        }
+    }
+    return (struct hft_book_order *)NULL;
+}
+
+veriObjC(nolatency)
+static inline struct hft_book_order *hft_book_find_reclaimable_slot_(
+    HftOrderBook *self,
+    uint32_t *out_idx
+) {
+    uint32_t total = vblocklist_len(&self->orders);
+    for (uint32_t i = 0u; i < total; ++i) {
+        struct hft_book_order *cand = (struct hft_book_order *)vblocklist_at(&self->orders, i);
+        if (cand && cand->active == 0u) {
+            *out_idx = i;
+            return cand;
+        }
+    }
+    *out_idx = total;
+    return (struct hft_book_order *)NULL;
+}
+
+veriObjC(nolatency)
+static inline void hft_book_deactivate_slot_(
+    HftOrderBook *self,
+    struct hft_book_order *ord
+) {
+    if (ord->timer_slot != HFT_TIMER_NONE) {
+        (void)vtimer_wheel_cancel(&self->timers, ord->timer_slot);
+        ord->timer_slot = HFT_TIMER_NONE;
+    }
+    ord->active = 0u;
+}
+
+veriObjC(nolatency)
+static inline void hft_book_slide_idle_timer_horizon_(
+    HftOrderBook *self,
+    vticks now
+) {
+    if (!vticks_lt(self->timers.core.now, now)) {
+        return;
+    }
+    for (uint32_t i = 0u; i < HFT_OO_MAX_ORDERS; ++i) {
+        if (self->timers.entries[i].active &&
+            !vticks_lt(now, self->timers.entries[i].deadline)) {
+            return;
+        }
+    }
+    uint32_t dummy[HFT_OO_MAX_ORDERS];
+    uint32_t n = 0u;
+    (void)vtimer_wheel_advance(&self->timers, now, dummy, HFT_OO_MAX_ORDERS, &n);
+}
 
 - (bool)initWithArena:(struct veriobjc_stack *)arena
             startTick:(vticks)start_tick veriObjC(cold) {
@@ -432,38 +489,6 @@ veriObjC(sealed, final)
     return true;
 }
 
-- (struct hft_book_order *)findActiveOrderId:(uint64_t)order_id veriObjC(nolatency) {
-    uint32_t total = vblocklist_len(&self->orders);
-    for (uint32_t i = 0u; i < total; ++i) {
-        struct hft_book_order *ord = (struct hft_book_order *)vblocklist_at(&self->orders, i);
-        if (ord && ord->active != 0u && ord->order_id == order_id) {
-            return ord;
-        }
-    }
-    return (struct hft_book_order *)NULL;
-}
-
-- (struct hft_book_order *)findReclaimableSlotOutIndex:(uint32_t *)out_idx veriObjC(nolatency) {
-    uint32_t total = vblocklist_len(&self->orders);
-    for (uint32_t i = 0u; i < total; ++i) {
-        struct hft_book_order *cand = (struct hft_book_order *)vblocklist_at(&self->orders, i);
-        if (cand && cand->active == 0u) {
-            *out_idx = i;
-            return cand;
-        }
-    }
-    *out_idx = total;
-    return (struct hft_book_order *)NULL;
-}
-
-- (void)deactivateOrderSlot:(struct hft_book_order *)ord veriObjC(nolatency) {
-    if (ord->timer_slot != HFT_TIMER_NONE) {
-        (void)vtimer_wheel_cancel(&self->timers, ord->timer_slot);
-        ord->timer_slot = HFT_TIMER_NONE;
-    }
-    ord->active = 0u;
-}
-
 - (HftBookAddResult)addOrder:(struct hft_ev_add_payload)add
                         side:(uint16_t)side
                           at:(vticks)now veriObjC(nolatency) {
@@ -473,9 +498,9 @@ veriObjC(sealed, final)
     }
 
     uint32_t target_idx = 0u;
-    struct hft_book_order *reuse_slot = [self findReclaimableSlotOutIndex:&target_idx];
+    struct hft_book_order *reuse_slot = hft_book_find_reclaimable_slot_(self, &target_idx);
     if (reuse_slot) {
-        [self deactivateOrderSlot:reuse_slot];
+        hft_book_deactivate_slot_(self, reuse_slot);
     } else if (target_idx >= HFT_OO_MAX_ORDERS) {
         self->rejected_adds++;
         return vresult_err(HftBookAddResult, HFT_BOOK_ERR_CAPACITY_FULL);
@@ -484,6 +509,7 @@ veriObjC(sealed, final)
     // Schedule any requested TTL before committing the slot so the book never holds a timerless order.
     uint32_t tslot = HFT_TIMER_NONE;
     if (add.ttl_ticks > 0ULL) {
+        hft_book_slide_idle_timer_horizon_(self, now);
         vdeadline dl = vdeadline_after(now, (vticks){ .raw = add.ttl_ticks });
         if (vtimer_wheel_schedule(&self->timers, target_idx, dl) != VTIMER_OK) {
             self->rejected_adds++;
@@ -514,7 +540,7 @@ veriObjC(sealed, final)
 }
 
 - (HftBookOpResult)modifyOrder:(struct hft_ev_mod_payload)mod veriObjC(nolatency) {
-    struct hft_book_order *ord = [self findActiveOrderId:mod.order_id];
+    struct hft_book_order *ord = hft_book_find_active_order_(self, mod.order_id);
     if (!ord) {
         self->unknown_modify_count++;
         return vresult_err(HftBookOpResult, HFT_BOOK_ERR_NOT_FOUND);
@@ -527,35 +553,35 @@ veriObjC(sealed, final)
 }
 
 - (HftBookOpResult)cancelOrder:(struct hft_ev_cancel_payload)cancel veriObjC(nolatency) {
-    struct hft_book_order *ord = [self findActiveOrderId:cancel.order_id];
+    struct hft_book_order *ord = hft_book_find_active_order_(self, cancel.order_id);
     if (!ord) {
         self->unknown_cancel_count++;
         return vresult_err(HftBookOpResult, HFT_BOOK_ERR_NOT_FOUND);
     }
-    [self deactivateOrderSlot:ord];
+    hft_book_deactivate_slot_(self, ord);
     return vresult_ok(HftBookOpResult, 1u);
 }
 
 - (HftBookOpResult)tradeOrder:(struct hft_ev_mod_payload)trade veriObjC(nolatency) {
-    struct hft_book_order *ord = [self findActiveOrderId:trade.order_id];
+    struct hft_book_order *ord = hft_book_find_active_order_(self, trade.order_id);
     if (!ord) {
         return vresult_err(HftBookOpResult, HFT_BOOK_ERR_NOT_FOUND);
     }
     uint32_t fill = (trade.qty_lots < ord->qty_lots) ? trade.qty_lots : ord->qty_lots;
     ord->qty_lots -= fill;
     if (ord->qty_lots == 0u) {
-        [self deactivateOrderSlot:ord];
+        hft_book_deactivate_slot_(self, ord);
     }
     self->traded_notional += (uint64_t)trade.price_ticks * (uint64_t)fill;
     return vresult_ok(HftBookOpResult, fill);
 }
 
 - (HftBookOpResult)expireOrderId:(uint64_t)order_id veriObjC(nolatency) {
-    struct hft_book_order *ord = [self findActiveOrderId:order_id];
+    struct hft_book_order *ord = hft_book_find_active_order_(self, order_id);
     if (!ord) {
         return vresult_err(HftBookOpResult, HFT_BOOK_ERR_NOT_FOUND);
     }
-    [self deactivateOrderSlot:ord];
+    hft_book_deactivate_slot_(self, ord);
     self->expired_count++;
     return vresult_ok(HftBookOpResult, 1u);
 }
@@ -593,64 +619,6 @@ veriObjC(sealed, final)
         }
     }
     return (HftBookApplyResult){ .is_ok = false, .value = out, .err = HFT_BOOK_ERR_INVALID_ARG };
-}
-
-- (void)syncReplayClockTo:(vticks)now veriObjC(nolatency) {
-    if (vticks_lt(self->timers.core.now, now)) {
-        uint32_t dummy[HFT_OO_MAX_ORDERS];
-        uint32_t n = 0u;
-        (void)vtimer_wheel_advance(&self->timers, now, dummy, HFT_OO_MAX_ORDERS, &n);
-    }
-}
-
-- (bool)applyJournalRecord:(const struct veriobjc_journal_record_v1 *)rec
-                ioLastTick:(uint64_t *)io_last_tick
-            ioAckedBatches:(uint16_t *)io_acked_batches veriObjC(nolatency) {
-    if (!rec || !io_last_tick || !io_acked_batches) {
-        return false;
-    }
-    if (rec->source_id == HFT_JSRC_TIMER_EXPIRE) {
-        if (rec->payload_len != sizeof(struct hft_timer_expire_jrec)) {
-            return false;
-        }
-        struct hft_timer_expire_jrec jrec;
-        __builtin_memcpy(&jrec, rec->payload, sizeof(jrec));
-        if (vresult_is_ok([self expireOrderId:jrec.order_id])) {
-            *io_last_tick = rec->tick_raw;
-        }
-        return true;
-    }
-    if (rec->source_id == HFT_JSRC_BATCH_ACK) {
-        if (rec->payload_len != sizeof(struct hft_batch_ack_jrec)) {
-            return false;
-        }
-        struct hft_batch_ack_jrec jrec;
-        __builtin_memcpy(&jrec, rec->payload, sizeof(jrec));
-        *io_acked_batches = (uint16_t)(*io_acked_batches + (uint16_t)jrec.ack_count);
-        *io_last_tick     = rec->tick_raw;
-        return true;
-    }
-    if (rec->source_id == HFT_JSRC_WIRE_RX) {
-        if (rec->payload_len != sizeof(struct hft_wire_frame)) {
-            return false;
-        }
-        struct hft_wire_frame wf;
-        __builtin_memcpy(&wf, rec->payload, sizeof(wf));
-        HftDecodeResult dec = hft_oo_decode_wire_frame(&wf);
-        if (vresult_is_ok(dec)) {
-            HftDecodedEvent ev = vresult_unwrap_checked(dec);
-            vticks ev_tick = { .raw = rec->tick_raw };
-            [self syncReplayClockTo:ev_tick];
-            HftBookApplyResult app = [self applyDecodedEvent:ev at:ev_tick];
-            *io_last_tick = rec->tick_raw;
-            if (vresult_is_ok(app)) {
-                (void)vresult_unwrap_checked(app);
-            }
-            return true;
-        }
-        return false;
-    }
-    return false;
 }
 
 - (uint32_t)rejectedAddCount veriObjC(pure, nolatency) {
@@ -1399,9 +1367,6 @@ veriObjC(sealed, final)
 - (uint32_t)rejectedAddCount veriObjC(nolatency);
 - (uint32_t)unknownModifyCount veriObjC(nolatency);
 - (uint32_t)unknownCancelCount veriObjC(nolatency);
-- (HftOrderBook *)orderBook veriObjC(pure, nolatency);
-- (HftLedger *)eventLedger veriObjC(pure, nolatency);
-- (vticks)currentClockTicks veriObjC(nolatency);
 
 - (bool)capturePersistedState:(struct hft_oo_persisted_state *)out_state veriObjC(nolatency);
 - (bool)computeSnapshot:(struct hft_book_snapshot_v1 *)out_snap veriObjC(nolatency);
@@ -1416,6 +1381,11 @@ veriObjC(sealed, final)
                       cap:(size_t)out_cap
                   written:(size_t *)out_written veriObjC(nolatency);
 - (bool)drainColdAuditOnce:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking);
+
+// Compat-V1 hooks only — delete with `feed_book_pipeline_compat_v1.h` in Tasks 7f.8 / 7f.9:
+- (HftOrderBook *)orderBook veriObjC(pure, nolatency);
+- (HftLedger *)eventLedger veriObjC(pure, nolatency);
+- (vticks)currentClockTicks veriObjC(nolatency);
 @end
 
 @implementation HftFeedPipeline
@@ -1673,76 +1643,244 @@ static inline HftFeedPipeline *hft_oo_wire_pipeline_(
         (vclock_ptr), (boot_arena_cap), (steady_arena_ptr), (initial_ticks))
 
 // ===========================================================================
-// Single-OrderBook Deterministic Journal Replay Adapter
+// `HftReplayer` — Dedicated `@final` Journal Replay Class
 // ===========================================================================
+// Owns an `HftOrderBook` instance, `last_tick`, and `acked_batches`, interprets
+// journal records outside `HftOrderBook`, and builds `hft_oo_persisted_state`
+// ONCE at the final journal sequence (`rec->seq == final_seq`) rather than on
+// every intermediate record.
 
-struct hft_oo_book_replay_ctx {
+__attribute__((objc_root_class))
+veriObjC(sealed, final)
+@interface HftReplayer {
+@private
     HftOrderBook                  *book;
+    struct veriobjc_stack         *replay_arena;
+    uint8_t                       *arena_mark;
     struct hft_oo_persisted_state *working_state;
     uint64_t                       last_tick;
+    uint64_t                       final_seq;
+    uint32_t                       state_build_count;
     uint16_t                       acked_batches;
     bool                           hydrate_from_working_state;
-};
+    bool                           has_final_seq;
+}
+- (bool)initWithBook:(HftOrderBook *)book_obj
+               arena:(struct veriobjc_stack *)arena
+        initialTicks:(uint64_t)initial_ticks veriObjC(cold);
+- (bool)resetAtTick:(uint64_t)initial_ticks veriObjC(cold);
+- (bool)prepareFullJournal:(const void *)journal_buf
+                       len:(size_t)journal_len
+              initialTicks:(uint64_t)initial_ticks
+                  outState:(struct hft_oo_persisted_state *)out_state veriObjC(cold);
+- (bool)prepareCheckpointJournal:(const void *)journal_buf
+                             len:(size_t)journal_len
+                    workingState:(struct hft_oo_persisted_state *)io_working_state veriObjC(cold);
+- (bool)stepJournalRecord:(const struct veriobjc_journal_record_v1 *)rec veriObjC(cold);
+- (bool)applyRecord:(const struct veriobjc_journal_record_v1 *)rec veriObjC(cold);
+- (bool)buildFinalState:(struct hft_oo_persisted_state *)out_state veriObjC(cold);
+- (uint64_t)lastTick veriObjC(pure, nolatency);
+- (uint16_t)ackedBatches veriObjC(pure, nolatency);
+- (uint32_t)stateBuildCount veriObjC(pure, nolatency);
+- (HftOrderBook *)book veriObjC(pure, nolatency);
+@end
+
+@implementation HftReplayer
 
 veriObjC(cold)
-static inline bool hft_oo_book_replay_init(
-    struct hft_oo_book_replay_ctx *rctx,
-    HftOrderBook *book,
-    struct veriobjc_stack *replay_arena,
-    struct hft_oo_persisted_state *working_state,
-    uint64_t initial_ticks,
-    bool from_checkpoint
+static inline bool hft_replayer_bind_journal_bounds_(
+    HftReplayer *self,
+    const void *journal_buf,
+    size_t journal_len
 ) {
-    if (!rctx || !book || !replay_arena || !working_state) {
-        return false;
+    uint32_t rec_count = 0u;
+    const void *recs = veriobjc_from_bytes(
+        journal_buf, journal_len, VERIOBJC_JOURNAL_V1_TAG,
+        (uint32_t)sizeof(struct veriobjc_journal_record_v1), &rec_count);
+    if (!recs || rec_count == 0u) {
+        self->final_seq     = 0ULL;
+        self->has_final_seq = false;
+        return true;
     }
-    if (![book initWithArena:replay_arena startTick:(vticks){ .raw = initial_ticks }]) {
-        return false;
-    }
-    __builtin_memset(working_state, 0, sizeof(*working_state));
-    working_state->summary.last_tick = initial_ticks;
-
-    *rctx = (struct hft_oo_book_replay_ctx){
-        .book                       = book,
-        .working_state              = working_state,
-        .last_tick                  = initial_ticks,
-        .acked_batches              = 0u,
-        .hydrate_from_working_state = from_checkpoint
-    };
+    self->final_seq     = (uint64_t)(rec_count - 1u);
+    self->has_final_seq = true;
     return true;
 }
 
-veriObjC(cold)
-static inline bool hft_oo_replay_apply_journal_record(
-    const struct veriobjc_journal_record_v1 *rec,
-    void *ctx
-) {
-    struct hft_oo_book_replay_ctx *rctx = (struct hft_oo_book_replay_ctx *)ctx;
-    if (!rctx || !rctx->book || !rctx->working_state || !rec) {
+- (bool)initWithBook:(HftOrderBook *)book_obj
+               arena:(struct veriobjc_stack *)arena
+        initialTicks:(uint64_t)initial_ticks veriObjC(cold) {
+    if (!book_obj || !arena) {
         return false;
     }
-    if (rctx->hydrate_from_working_state) {
-        rctx->last_tick     = rctx->working_state->summary.last_tick;
-        rctx->acked_batches = rctx->working_state->summary.acked_batches;
-        if (![rctx->book restoreFromPersistedState:rctx->working_state
-                                            atTick:(vticks){ .raw = rctx->last_tick }]) {
-            return false;
-        }
-        rctx->hydrate_from_working_state = false;
-    }
+    self->book         = book_obj;
+    self->replay_arena = arena;
+    self->arena_mark   = arena->top;
+    return [self resetAtTick:initial_ticks];
+}
 
+- (bool)resetAtTick:(uint64_t)initial_ticks veriObjC(cold) {
+    if (!self->book || !self->replay_arena || !self->arena_mark) {
+        return false;
+    }
+    veriobjc_stack_reset(self->replay_arena, self->arena_mark);
+    if (![self->book initWithArena:self->replay_arena
+                         startTick:(vticks){ .raw = initial_ticks }]) {
+        return false;
+    }
+    self->working_state              = (struct hft_oo_persisted_state *)NULL;
+    self->last_tick                  = initial_ticks;
+    self->final_seq                  = 0ULL;
+    self->state_build_count          = 0u;
+    self->acked_batches              = 0u;
+    self->hydrate_from_working_state = false;
+    self->has_final_seq              = false;
+    return true;
+}
+
+- (bool)prepareFullJournal:(const void *)journal_buf
+                       len:(size_t)journal_len
+              initialTicks:(uint64_t)initial_ticks
+                  outState:(struct hft_oo_persisted_state *)out_state veriObjC(cold) {
+    if (!out_state || ![self resetAtTick:initial_ticks]) {
+        return false;
+    }
+    __builtin_memset(out_state, 0, sizeof(*out_state));
+    out_state->summary.last_tick = initial_ticks;
+    self->working_state = out_state;
+    return hft_replayer_bind_journal_bounds_(self, journal_buf, journal_len);
+}
+
+- (bool)prepareCheckpointJournal:(const void *)journal_buf
+                             len:(size_t)journal_len
+                    workingState:(struct hft_oo_persisted_state *)io_working_state veriObjC(cold) {
+    if (!io_working_state || ![self resetAtTick:0ULL]) {
+        return false;
+    }
+    __builtin_memset(io_working_state, 0, sizeof(*io_working_state));
+    self->working_state              = io_working_state;
+    self->hydrate_from_working_state = true;
+    return hft_replayer_bind_journal_bounds_(self, journal_buf, journal_len);
+}
+
+- (bool)stepJournalRecord:(const struct veriobjc_journal_record_v1 *)rec veriObjC(cold) {
+    if (!rec || !self->book) {
+        return false;
+    }
     if (rec->source_kind == VJOURNAL_SRC_CHECKPOINT) {
         return true;
     }
     if (rec->source_id == HFT_JSRC_TOB_DMA_TX) {
         return rec->payload_len == sizeof(struct hft_tob_tick);
     }
-    if (![rctx->book applyJournalRecord:rec
-                             ioLastTick:&rctx->last_tick
-                         ioAckedBatches:&rctx->acked_batches]) {
+    if (rec->source_id == HFT_JSRC_TIMER_EXPIRE) {
+        if (rec->payload_len != sizeof(struct hft_timer_expire_jrec)) {
+            return false;
+        }
+        struct hft_timer_expire_jrec jrec;
+        __builtin_memcpy(&jrec, rec->payload, sizeof(jrec));
+        if (vresult_is_ok([self->book expireOrderId:jrec.order_id])) {
+            self->last_tick = rec->tick_raw;
+        }
+        return true;
+    }
+    if (rec->source_id == HFT_JSRC_BATCH_ACK) {
+        if (rec->payload_len != sizeof(struct hft_batch_ack_jrec)) {
+            return false;
+        }
+        struct hft_batch_ack_jrec jrec;
+        __builtin_memcpy(&jrec, rec->payload, sizeof(jrec));
+        self->acked_batches = (uint16_t)(self->acked_batches + (uint16_t)jrec.ack_count);
+        self->last_tick     = rec->tick_raw;
+        return true;
+    }
+    if (rec->source_id == HFT_JSRC_WIRE_RX) {
+        if (rec->payload_len != sizeof(struct hft_wire_frame)) {
+            return false;
+        }
+        struct hft_wire_frame wf;
+        __builtin_memcpy(&wf, rec->payload, sizeof(wf));
+        HftDecodeResult dec = hft_oo_decode_wire_frame(&wf);
+        if (vresult_is_ok(dec)) {
+            HftDecodedEvent ev = vresult_unwrap_checked(dec);
+            HftBookApplyResult app =
+                [self->book applyDecodedEvent:ev at:(vticks){ .raw = rec->tick_raw }];
+            self->last_tick = rec->tick_raw;
+            if (vresult_is_ok(app)) {
+                (void)vresult_unwrap_checked(app);
+            }
+            return true;
+        }
         return false;
     }
-    return [rctx->book buildPersistedState:rctx->working_state
-                                  lastTick:rctx->last_tick
-                              ackedBatches:rctx->acked_batches];
+    return false;
+}
+
+- (bool)applyRecord:(const struct veriobjc_journal_record_v1 *)rec veriObjC(cold) {
+    if (!rec || !self->book) {
+        return false;
+    }
+    if (self->hydrate_from_working_state) {
+        if (!self->working_state) {
+            return false;
+        }
+        self->last_tick     = self->working_state->summary.last_tick;
+        self->acked_batches = self->working_state->summary.acked_batches;
+        if (![self->book restoreFromPersistedState:self->working_state
+                                            atTick:(vticks){ .raw = self->last_tick }]) {
+            return false;
+        }
+        self->hydrate_from_working_state = false;
+    }
+    if (![self stepJournalRecord:rec]) {
+        return false;
+    }
+    // Materialize `working_state` ONCE at the final record rather than after every record.
+    if (self->working_state && (!self->has_final_seq || rec->seq == self->final_seq)) {
+        return [self buildFinalState:self->working_state];
+    }
+    return true;
+}
+
+- (bool)buildFinalState:(struct hft_oo_persisted_state *)out_state veriObjC(cold) {
+    if (!out_state || !self->book) {
+        return false;
+    }
+    self->state_build_count++;
+    return [self->book buildPersistedState:out_state
+                                  lastTick:self->last_tick
+                              ackedBatches:self->acked_batches];
+}
+
+- (uint64_t)lastTick veriObjC(pure, nolatency) {
+    return self->last_tick;
+}
+
+- (uint16_t)ackedBatches veriObjC(pure, nolatency) {
+    return self->acked_batches;
+}
+
+- (uint32_t)stateBuildCount veriObjC(pure, nolatency) {
+    return self->state_build_count;
+}
+
+- (HftOrderBook *)book veriObjC(pure, nolatency) {
+    return self->book;
+}
+
+@end
+
+// Single thin C adapter required by Stable `<host/journal_replay.h>` (`rt_journal_replay_step_fn`).
+// Typed 1-field box avoids casting `void *` directly to `@final` `HftReplayer *` (`VOBJC-DYN-018`).
+struct hft_oo_replayer_cb_box {
+    HftReplayer *replayer;
+};
+
+veriObjC(cold)
+static inline bool hft_oo_replayer_step_adapter(
+    const struct veriobjc_journal_record_v1 *rec,
+    void *ctx
+) {
+    const struct hft_oo_replayer_cb_box *box = (const struct hft_oo_replayer_cb_box *)ctx;
+    return (box && box->replayer) ? [box->replayer applyRecord:rec] : false;
 }
