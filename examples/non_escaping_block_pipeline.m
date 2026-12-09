@@ -3,19 +3,24 @@
 __attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface TickStreamProcessor {
-@public
+@private
     int32_t threshold;
 }
+- (void)initWithThreshold:(int32_t)min_tick;
 - (int32_t)filterAndAccumulate:(const int32_t *)ticks count:(uint32_t)n;
 @end
 
 @implementation TickStreamProcessor
+- (void)initWithThreshold:(int32_t)min_tick {
+    self->threshold = min_tick;
+}
+
 - (int32_t)filterAndAccumulate:(const int32_t *)ticks count:(uint32_t)n {
     if (!ticks) {
         return 0;
     }
 
-    int32_t min_tick = threshold;
+    int32_t min_tick = self->threshold;
     int32_t (^score_tick)(int32_t) = ^int32_t(int32_t t) {
         return (t > min_tick) ? (t - min_tick) : 0;
     };
@@ -32,5 +37,6 @@ int32_t run_block_tick_pipeline(TickStreamProcessor *proc, const int32_t *ticks,
     if (!proc || !ticks) {
         return 0;
     }
+    [proc initWithThreshold:10];
     return [proc filterAndAccumulate:ticks count:n];
 }

@@ -7,19 +7,27 @@ typedef struct {
     float    gain;
 } AudioPacket;
 
-// Freestanding Objective-C root class (No NSObject inheritance)
+// Freestanding Objective-C root class protecting @private filter decay state
 __attribute__((objc_root_class))
-@interface AudioSynthesizer
+@interface AudioSynthesizer {
+@private
+    float decay_factor;
+}
+- (void)initWithDecay:(float)decay;
 - (void)processPacket:(AudioPacket *)packet;
 - (float)calculatePeakGain:(const AudioPacket *)packet;
 @end
 
 @implementation AudioSynthesizer
+- (void)initWithDecay:(float)decay {
+    self->decay_factor = decay;
+}
+
 - (void)processPacket:(AudioPacket *)packet {
     if (!packet) {
         return;
     }
-    packet->gain = packet->gain * 0.95f;
+    packet->gain = packet->gain * self->decay_factor;
 }
 
 - (float)calculatePeakGain:(const AudioPacket *)packet {
@@ -35,10 +43,8 @@ void run_audio_pipeline(struct veriobjc_stack *stack, AudioSynthesizer *synth) {
     if (!stack || !synth) {
         return;
     }
+    [synth initWithDecay:0.95f];
 
-    // Demonstrates @scoped data-stack RAII:
-    // Memory allocated inside this block automatically resets with a single
-    // store instruction when the scope exits.
     VERIOBJC_SCOPED_STACK(stack);
 
     AudioPacket *pkt = (AudioPacket *)veriobjc_stack_alloc(stack, sizeof(AudioPacket));
@@ -50,6 +56,5 @@ void run_audio_pipeline(struct veriobjc_stack *stack, AudioSynthesizer *synth) {
     pkt->payload_len = 512;
     pkt->gain = 1.0f;
 
-    // Nominally-typed message dispatch verified by VeriObjCPlugin
     [synth processPacket:pkt];
 }

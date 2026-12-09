@@ -1,6 +1,7 @@
-// clock_domain_calibration.m — Task 7a.1 & OO Refactoring Step 5 (<sys0/time.h>, <vstd/clock_sealed.h>)
+// clock_domain_calibration.m — Task 7a.1 & OO Refactoring Steps 5/10 (<sys0/time.h>, <vstd/clock_sealed.h>)
 // Demonstrates typed clock domains (vticks, vns) with @cold boot calibration
-// and deterministic VVirtualClock reads (zero `void *ctx` tick callbacks).
+// owned inside `@final` `LatencyProbe` (`@private` `sys0_clock_cal`, zero globals)
+// and deterministic `VVirtualClock` reads (`0` `void *ctx` tick callbacks).
 //
 // Build:
 //   clang-23 -std=gnu23 -O2 -Werror -fblocks \
@@ -15,29 +16,35 @@
 #include <sys0/time.h>
 #include <vstd/clock_sealed.h>
 
-static struct sys0_clock_cal g_cal;
-
-veriObjC(cold)
-static bool boot_calibrate(vticks epoch) {
-    return sys0_clock_cal_init(&g_cal, 3000000000ULL, epoch);
+__attribute__((objc_root_class))
+veriObjC(sealed, final)
+@interface LatencyProbe {
+@private
+    struct sys0_clock_cal cal;
 }
-
-// --- Steady-state measurement (uses calibrated record, never touches the OS) ---
-
-__attribute__((objc_root_class)) veriObjC(sealed)
-@interface LatencyProbe
+- (bool)initWithFrequencyHz:(uint64_t)freq_hz epoch:(vticks)epoch veriObjC(cold);
 - (vns)measureDelta:(vticks)start end:(vticks)end veriObjC(pure, nolatency);
+- (vns)measureDeltaRounded:(vticks)start end:(vticks)end veriObjC(pure, nolatency);
 - (vticks)nsToTicks:(vns)ns_val veriObjC(pure, nolatency);
 @end
 
 @implementation LatencyProbe
+- (bool)initWithFrequencyHz:(uint64_t)freq_hz epoch:(vticks)epoch veriObjC(cold) {
+    return sys0_clock_cal_init(&self->cal, freq_hz, epoch);
+}
+
 - (vns)measureDelta:(vticks)start end:(vticks)end veriObjC(pure, nolatency) {
     vticks delta = vticks_sub(end, start);
-    return sys0_ticks_to_ns(&g_cal, delta);
+    return sys0_ticks_to_ns(&self->cal, delta);
+}
+
+- (vns)measureDeltaRounded:(vticks)start end:(vticks)end veriObjC(pure, nolatency) {
+    vticks delta = vticks_sub(end, start);
+    return sys0_ticks_to_ns_round(&self->cal, delta);
 }
 
 - (vticks)nsToTicks:(vns)ns_val veriObjC(pure, nolatency) {
-    return sys0_ns_to_ticks(&g_cal, ns_val);
+    return sys0_ns_to_ticks(&self->cal, ns_val);
 }
 @end
 
@@ -57,7 +64,7 @@ int run_clock_domain_calibration_demo(void) veriObjC(cold) {
         return 1;
     }
     [vclk initAtTicks:0ULL];
-    if (!boot_calibrate(steady_sample_clock(vclk))) {
+    if (![probe initWithFrequencyHz:3000000000ULL epoch:steady_sample_clock(vclk)]) {
         return 2;
     }
 
@@ -68,8 +75,9 @@ int run_clock_domain_calibration_demo(void) veriObjC(cold) {
     vticks end = steady_sample_clock(vclk);
 
     vns elapsed = [probe measureDelta:start end:end];
+    vns rounded = [probe measureDeltaRounded:start end:end];
     vticks back = [probe nsToTicks:elapsed];
-    return (elapsed.raw == 100ULL && back.raw == 300ULL) ? 0 : 3;
+    return (elapsed.raw == 100ULL && rounded.raw == 100ULL && back.raw == 300ULL) ? 0 : 3;
 }
 
 #ifdef VERIOBJC_EXAMPLE_MAIN

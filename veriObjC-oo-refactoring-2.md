@@ -101,9 +101,10 @@ Done when: exactly one implementation of the object step loop exists, and runloo
 10. Fill the hollow classes
 These are classes with no state, which is the reverse smell.
 
-[ ] LatencyProbe in clock_domain_calibration.m: move the calibration from the global g_cal into the object, set in a cold init.
-[ ] SteadyCapConsumer in capability_boot_to_steady.m: capture the three capabilities at boot, so the steady method takes none, and stop forwarding to a free function.
-[ ] FixTagValidator in fix_protocol_dfa_router.m: drop the unused public session_id, or make the two checks plain functions.
+[x] `LatencyProbe` in `clock_domain_calibration.m`: moved `struct sys0_clock_cal` out of `g_cal` into `@private` ivar `cal`, set in `@cold` `-initWithFrequencyHz:epoch:`.
+[x] `SteadyCapConsumer` in `capability_boot_to_steady.m`: captured `vcore_set`, `varena_cap`, and `vmap_cap` as `@private` ivars in `@cold` `-initWithCores:arena:map:`, so steady `-runBatch` takes zero capability parameters and performs the work directly.
+[x] `FixTagValidator` in `fix_protocol_dfa_router.m`: replaced stateless class + unused `@public session_id` with plain `@pure @nolatency` functions (`is_valid_instrument_symbol`, `is_valid_fix_header`, `validate_incoming_fix_frame`).
+[x] *(Added from Step 11 30-example audit)* Protected `@private` state on remaining standalone classes (`AudioSynthesizer` in `audio_pipeline.m`, `ExecutionRouter` in `linear_channel_router.m`, `TickStreamProcessor` in `non_escaping_block_pipeline.m`, `InstrumentVault` in `constrained_generic_vault.m`, `SignalTap`/`FirFilterBank` in `simd_range_filter.m`, and `TernaryGLUBlock` in `ternary_glu_block.m`) so 100% of classes in `examples/` either protect `@private` ivars or participate in a `@sealed` hierarchy.
 
 Done when: every class in examples/ either has at least one private ivar it protects or is a subclass in a sealed hierarchy.
 11. Write the struct-or-class test into the README

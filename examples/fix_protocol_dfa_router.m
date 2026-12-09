@@ -1,37 +1,27 @@
+// fix_protocol_dfa_router.m — Compile-Time Regular Expressions (`vregex`) to `.rodata` DFA
+// Stateless FIX tag checks are plain functions (Step 10: no hollow class wrapper).
+
 #include "veriobjc_runtime.h"
 
-__attribute__((objc_root_class))
-veriObjC(sealed, final)
-@interface FixTagValidator {
-@public
-    uint32_t session_id;
-}
-- (bool)isValidInstrumentSymbol:(const char *)buf length:(size_t)len;
-- (bool)isValidFixHeader:(const char *)buf length:(size_t)len;
-@end
-
-@implementation FixTagValidator
-- (bool)isValidInstrumentSymbol:(const char *)buf length:(size_t)len {
-    return vregex_match("[A-Z]+[0-9]*", buf, len);
+veriObjC(pure, nolatency)
+bool is_valid_instrument_symbol(const char *buf, size_t len) {
+    return buf && vregex_match("[A-Z]+[0-9]*", buf, len);
 }
 
-- (bool)isValidFixHeader:(const char *)buf length:(size_t)len {
-    return vregex_match("8=FIX(42|44|50)", buf, len);
+veriObjC(pure, nolatency)
+bool is_valid_fix_header(const char *buf, size_t len) {
+    return buf && vregex_match("8=FIX(42|44|50)", buf, len);
 }
-@end
 
+veriObjC(pure, nolatency)
 bool validate_incoming_fix_frame(
-    FixTagValidator *validator,
     const char *hdr_buf,
     size_t hdr_len,
     const char *sym_buf,
     size_t sym_len
 ) {
-    if (!validator) {
+    if (!is_valid_fix_header(hdr_buf, hdr_len)) {
         return false;
     }
-    if (![validator isValidFixHeader:hdr_buf length:hdr_len]) {
-        return false;
-    }
-    return [validator isValidInstrumentSymbol:sym_buf length:sym_len];
+    return is_valid_instrument_symbol(sym_buf, sym_len);
 }

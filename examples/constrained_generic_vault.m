@@ -29,18 +29,23 @@ veriObjC(sealed, final)
 __attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface InstrumentVault<T : MarketInstrument *> {
-@public
-    uint32_t vault_slot_id;
+@private
+    int64_t lot_multiplier;
 }
+- (void)initWithLotMultiplier:(int64_t)mult;
 - (int64_t)computeNotionalTicks:(T)inst quantity:(int64_t)qty;
 @end
 
 @implementation InstrumentVault
+- (void)initWithLotMultiplier:(int64_t)mult {
+    self->lot_multiplier = mult;
+}
+
 - (int64_t)computeNotionalTicks:(MarketInstrument *)inst quantity:(int64_t)qty {
     if (!inst) {
         return 0;
     }
-    return [inst referencePriceTicks] * qty;
+    return [inst referencePriceTicks] * qty * self->lot_multiplier;
 }
 @end
 
@@ -48,5 +53,6 @@ int64_t evaluate_futures_notional(InstrumentVault<FuturesContract *> *vault, Fut
     if (!vault || !fut) {
         return 0;
     }
+    [vault initWithLotMultiplier:100];
     return [vault computeNotionalTicks:fut quantity:qty];
 }

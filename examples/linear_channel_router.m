@@ -12,18 +12,34 @@ typedef struct {
 __attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface ExecutionRouter {
-@public
+@private
     uint32_t router_node_id;
+    uint32_t forwarded_count;
 }
+- (void)initWithNodeId:(uint32_t)node_id;
+- (uint32_t)forwardedCount;
 - (bool)forwardReport:(ExecutionReport)report toChannel:(struct veriobjc_channel *)ch;
 @end
 
 @implementation ExecutionRouter
+- (void)initWithNodeId:(uint32_t)node_id {
+    self->router_node_id  = node_id;
+    self->forwarded_count = 0u;
+}
+
+- (uint32_t)forwardedCount {
+    return self->forwarded_count;
+}
+
 - (bool)forwardReport:(ExecutionReport)report toChannel:(struct veriobjc_channel *)ch {
     if (!ch) {
         return false;
     }
-    return veriobjc_channel_send(ch, &report, sizeof(ExecutionReport));
+    if (!veriobjc_channel_send(ch, &report, sizeof(ExecutionReport))) {
+        return false;
+    }
+    self->forwarded_count += 1u;
+    return true;
 }
 @end
 
@@ -36,6 +52,7 @@ bool run_linear_channel_step(
     if (!stack || !router || !tx_channel || !out_received) {
         return false;
     }
+    [router initWithNodeId:1u];
 
     {
         VERIOBJC_SCOPED_STACK(stack);

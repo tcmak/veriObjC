@@ -9,10 +9,11 @@ vstream_def(PackedTernaryWeights512, uint8_t, 128);
 __attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface TernaryGLUBlock {
-@public
+@private
     uint32_t layer_id;
     uint32_t use_prev_token;
 }
+- (void)initWithLayerId:(uint32_t)lid usePrevToken:(uint32_t)use_prev;
 - (int32_t)forward:(const ActivationStream512 *)x
               prev:(const ActivationStream512 *)prev_x
           gateTape:(const void *)gate_tape_buf
@@ -22,6 +23,11 @@ veriObjC(sealed, final)
 @end
 
 @implementation TernaryGLUBlock
+- (void)initWithLayerId:(uint32_t)lid usePrevToken:(uint32_t)use_prev {
+    self->layer_id       = lid;
+    self->use_prev_token = use_prev;
+}
+
 - (int32_t)forward:(const ActivationStream512 *)x
               prev:(const ActivationStream512 *)prev_x
           gateTape:(const void *)gate_tape_buf
@@ -51,7 +57,7 @@ veriObjC(sealed, final)
     }
 
     // Token shift via register-delayed stream selection
-    const int8_t *shifted_lanes = (use_prev_token != 0u) ? prev_x->lanes : x->lanes;
+    const int8_t *shifted_lanes = (self->use_prev_token != 0u) ? prev_x->lanes : x->lanes;
 
     // 512-wide pure CPU software fallback ternary dot products (round-half-up shift=0)
     int32_t g = veriobjc_ternary_dot_512(shifted_lanes, w_gate->lanes, 0u);
@@ -74,5 +80,6 @@ int32_t run_ternary_glu_inference(
     if (!block) {
         return 0;
     }
+    [block initWithLayerId:0u usePrevToken:1u];
     return [block forward:x prev:prev_x gateTape:gate_tape tapeLen:gate_len upTape:up_tape upTapeLen:up_len];
 }
