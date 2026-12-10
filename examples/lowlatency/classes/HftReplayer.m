@@ -85,7 +85,9 @@ static inline bool hft_replayer_bind_journal_bounds_(
     if (!io_working_state || ![self resetAtTick:0ULL]) {
         return false;
     }
-    __builtin_memset(io_working_state, 0, sizeof(*io_working_state));
+    // Do not zero `io_working_state`: direct callers may pre-load the checkpoint snapshot
+    // before `prepareCheckpointJournal:`, while shim callers populate `*io_working_state`
+    // from the validated checkpoint VOBJ buffer prior to the first `applyRecord:` hydration.
     self->working_state              = io_working_state;
     self->hydrate_from_working_state = true;
     return hft_replayer_bind_journal_bounds_(self, journal_buf, journal_len);
