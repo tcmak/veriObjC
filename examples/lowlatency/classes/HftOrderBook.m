@@ -63,6 +63,7 @@ static inline void hft_book_deactivate_slot_(
     struct hft_book_order *ord
 ) {
     if (ord->timer_slot != HFT_TIMER_NONE) {
+        // Idempotent slot teardown: timer entry may already be inactive after wheel advance.
         (void)vtimer_wheel_cancel(&self->timers, ord->timer_slot);
         ord->timer_slot = HFT_TIMER_NONE;
     }
@@ -85,6 +86,7 @@ static inline void hft_book_slide_idle_timer_horizon_(
     }
     uint32_t dummy[HFT_OO_MAX_ORDERS];
     uint32_t n = 0u;
+    // Safe to ignore status: loop above proved `now > timers.core.now` and zero active entries are due.
     (void)vtimer_wheel_advance(&self->timers, now, dummy, HFT_OO_MAX_ORDERS, &n);
 }
 
@@ -94,12 +96,14 @@ static inline void hft_book_slide_idle_timer_horizon_(
         return false;
     }
     vtimer_wheel_init(&self->timers, start_tick);
-    self->backing_arena        = arena;
-    self->traded_notional      = 0ULL;
-    self->rejected_adds        = 0u;
-    self->unknown_modify_count = 0u;
-    self->unknown_cancel_count = 0u;
-    self->expired_count        = 0u;
+    self->backing_arena          = arena;
+    self->traded_notional        = 0ULL;
+    self->capacity_rejected_adds = 0u;
+    self->timer_refused_adds     = 0u;
+    self->unknown_modify_count   = 0u;
+    self->unknown_cancel_count   = 0u;
+    self->unknown_trade_count    = 0u;
+    self->expired_count          = 0u;
     return true;
 }
 
@@ -116,7 +120,7 @@ static inline void hft_book_slide_idle_timer_horizon_(
     if (reuse_slot) {
         hft_book_deactivate_slot_(self, reuse_slot);
     } else if (target_idx >= HFT_OO_MAX_ORDERS) {
-        self->rejected_adds++;
+        self->capacity_rejected_adds++;
         return vresult_err(HftBookAddResult, HFT_BOOK_ERR_CAPACITY_FULL);
     }
 
@@ -126,7 +130,7 @@ static inline void hft_book_slide_idle_timer_horizon_(
         hft_book_slide_idle_timer_horizon_(self, now);
         vdeadline dl = vdeadline_after(now, (vticks){ .raw = add.ttl_ticks });
         if (vtimer_wheel_schedule(&self->timers, target_idx, dl) != VTIMER_OK) {
-            self->rejected_adds++;
+            self->timer_refused_adds++;
             return vresult_err(HftBookAddResult, HFT_BOOK_ERR_TIMER_REFUSED);
         }
         tslot = target_idx;
@@ -135,9 +139,9 @@ static inline void hft_book_slide_idle_timer_horizon_(
     struct hft_book_order *slot = reuse_slot ? reuse_slot : vblocklist_push_slot(&self->orders);
     if (!slot) {
         if (tslot != HFT_TIMER_NONE) {
+            // Roll back just-scheduled timer slot on arena exhaustion; tslot is guaranteed valid.
             (void)vtimer_wheel_cancel(&self->timers, tslot);
         }
-        self->rejected_adds++;
         return vresult_err(HftBookAddResult, HFT_BOOK_ERR_ARENA_EXHAUST);
     }
 
@@ -154,6 +158,11 @@ static inline void hft_book_slide_idle_timer_horizon_(
 }
 
 - (HftBookOpResult)modifyOrder:(struct hft_ev_mod_payload)mod veriObjC(nolatency) {
+    // Wire decode (`hft_oo_decode_wire_frame`) already rules out `order_id == 0` and `qty_lots == 0`,
+    // so reaching either here is an invariant/API error (`HFT_BOOK_ERR_INVALID_ARG`), not a wire rejection.
+    if (mod.order_id == 0ULL || mod.qty_lots == 0u) {
+        return vresult_err(HftBookOpResult, HFT_BOOK_ERR_INVALID_ARG);
+    }
     struct hft_book_order *ord = hft_book_find_active_order_(self, mod.order_id);
     if (!ord) {
         self->unknown_modify_count++;
@@ -167,6 +176,9 @@ static inline void hft_book_slide_idle_timer_horizon_(
 }
 
 - (HftBookOpResult)cancelOrder:(struct hft_ev_cancel_payload)cancel veriObjC(nolatency) {
+    if (cancel.order_id == 0ULL) {
+        return vresult_err(HftBookOpResult, HFT_BOOK_ERR_INVALID_ARG);
+    }
     struct hft_book_order *ord = hft_book_find_active_order_(self, cancel.order_id);
     if (!ord) {
         self->unknown_cancel_count++;
@@ -176,9 +188,13 @@ static inline void hft_book_slide_idle_timer_horizon_(
     return vresult_ok(HftBookOpResult, 1u);
 }
 
-- (HftBookOpResult)tradeOrder:(struct hft_ev_mod_payload)trade veriObjC(nolatency) {
+- (HftBookOpResult)tradeOrder:(struct hft_ev_trade_payload)trade veriObjC(nolatency) {
+    if (trade.order_id == 0ULL || trade.price_ticks == 0u || trade.qty_lots == 0u) {
+        return vresult_err(HftBookOpResult, HFT_BOOK_ERR_INVALID_ARG);
+    }
     struct hft_book_order *ord = hft_book_find_active_order_(self, trade.order_id);
     if (!ord) {
+        self->unknown_trade_count++;
         return vresult_err(HftBookOpResult, HFT_BOOK_ERR_NOT_FOUND);
     }
     uint32_t fill = (trade.qty_lots < ord->qty_lots) ? trade.qty_lots : ord->qty_lots;
@@ -191,6 +207,9 @@ static inline void hft_book_slide_idle_timer_horizon_(
 }
 
 - (HftBookOpResult)expireOrderId:(uint64_t)order_id veriObjC(nolatency) {
+    if (order_id == 0ULL) {
+        return vresult_err(HftBookOpResult, HFT_BOOK_ERR_INVALID_ARG);
+    }
     struct hft_book_order *ord = hft_book_find_active_order_(self, order_id);
     if (!ord) {
         return vresult_err(HftBookOpResult, HFT_BOOK_ERR_NOT_FOUND);
@@ -200,17 +219,40 @@ static inline void hft_book_slide_idle_timer_horizon_(
     return vresult_ok(HftBookOpResult, 1u);
 }
 
+// Single wire-rejection vs. invariant-error classifier owned by `HftOrderBook`:
+//   - Wire-reachable outcomes (`NOT_FOUND`, `CAPACITY_FULL`, `TIMER_REFUSED`) return `is_ok = true`
+//     with `HFT_APPLY_REJECTED` + reason (live and replay share identical deterministic counters).
+//   - Non-wire-reachable failures (`INVALID_ARG`, `ARENA_EXHAUST`, unknown tag) return `is_ok = false`.
 - (HftBookApplyResult)applyDecodedEvent:(HftDecodedEvent)ev
                                      at:(vticks)now veriObjC(nolatency) {
-    struct hft_book_apply_outcome out = { 0ULL, 0u, 0u, 0u, 0u };
+    struct hft_book_apply_outcome out = {
+        .traded_order_id    = 0ULL,
+        .traded_price_ticks = 0u,
+        .fill_lots          = 0u,
+        .status             = HFT_APPLY_APPLIED,
+        .rejection          = HFT_REJECT_NONE,
+        .book_changed       = 0u,
+        ._pad               = 0u
+    };
     vmatch(ev) {
         case HFT_EV_ADD_BID:
         case HFT_EV_ADD_ASK: {
             uint16_t side = (ev.tag == HFT_EV_ADD_BID) ? HFT_SIDE_BID : HFT_SIDE_ASK;
             HftBookAddResult add_res = [self addOrder:ev.payload.add side:side at:now];
             if (vresult_is_ok(add_res)) {
+                // Satisfy linear vresult consumption (VOBJC-MEM-025); slot index unused here.
                 (void)vresult_unwrap_checked(add_res);
                 out.book_changed = 1u;
+                return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
+            }
+            if (add_res.err == HFT_BOOK_ERR_CAPACITY_FULL) {
+                out.status    = HFT_APPLY_REJECTED;
+                out.rejection = HFT_REJECT_CAPACITY_FULL;
+                return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
+            }
+            if (add_res.err == HFT_BOOK_ERR_TIMER_REFUSED) {
+                out.status    = HFT_APPLY_REJECTED;
+                out.rejection = HFT_REJECT_TIMER_REFUSED;
                 return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
             }
             return (HftBookApplyResult){ .is_ok = false, .value = out, .err = add_res.err };
@@ -218,35 +260,63 @@ static inline void hft_book_slide_idle_timer_horizon_(
         case HFT_EV_MODIFY_QTY: {
             HftBookOpResult mod_res = [self modifyOrder:ev.payload.mod];
             if (vresult_is_ok(mod_res)) {
+                // Satisfy linear vresult consumption (VOBJC-MEM-025); updated qty unused here.
                 (void)vresult_unwrap_checked(mod_res);
                 out.book_changed = 1u;
+                return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
             }
-            return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
+            if (mod_res.err == HFT_BOOK_ERR_NOT_FOUND) {
+                out.status    = HFT_APPLY_REJECTED;
+                out.rejection = HFT_REJECT_UNKNOWN_MODIFY;
+                return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
+            }
+            return (HftBookApplyResult){ .is_ok = false, .value = out, .err = mod_res.err };
         }
         case HFT_EV_CANCEL: {
             HftBookOpResult can_res = [self cancelOrder:ev.payload.cancel];
             if (vresult_is_ok(can_res)) {
+                // Satisfy linear vresult consumption (VOBJC-MEM-025); cancel sentinel unused here.
                 (void)vresult_unwrap_checked(can_res);
                 out.book_changed = 1u;
+                return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
             }
-            return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
+            if (can_res.err == HFT_BOOK_ERR_NOT_FOUND) {
+                out.status    = HFT_APPLY_REJECTED;
+                out.rejection = HFT_REJECT_UNKNOWN_CANCEL;
+                return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
+            }
+            return (HftBookApplyResult){ .is_ok = false, .value = out, .err = can_res.err };
         }
         case HFT_EV_TRADE: {
-            HftBookOpResult tr = [self tradeOrder:ev.payload.mod];
+            HftBookOpResult tr = [self tradeOrder:ev.payload.trade];
             if (vresult_is_ok(tr)) {
-                out.traded_order_id    = ev.payload.mod.order_id;
-                out.traded_price_ticks = ev.payload.mod.price_ticks;
+                out.traded_order_id    = ev.payload.trade.order_id;
+                out.traded_price_ticks = ev.payload.trade.price_ticks;
                 out.fill_lots          = vresult_unwrap_checked(tr);
                 out.book_changed       = 1u;
+                return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
             }
-            return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
+            if (tr.err == HFT_BOOK_ERR_NOT_FOUND) {
+                out.status    = HFT_APPLY_REJECTED;
+                out.rejection = HFT_REJECT_UNKNOWN_TRADE;
+                return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
+            }
+            return (HftBookApplyResult){ .is_ok = false, .value = out, .err = tr.err };
         }
     }
     return (HftBookApplyResult){ .is_ok = false, .value = out, .err = HFT_BOOK_ERR_INVALID_ARG };
 }
 
 - (uint32_t)rejectedAddCount veriObjC(pure, nolatency) {
-    return self->rejected_adds;
+    return self->capacity_rejected_adds + self->timer_refused_adds;
+}
+
+- (uint32_t)capacityRejectedAddCount veriObjC(pure, nolatency) {
+    return self->capacity_rejected_adds;
+}
+
+- (uint32_t)timerRefusedAddCount veriObjC(pure, nolatency) {
+    return self->timer_refused_adds;
 }
 
 - (uint32_t)unknownModifyCount veriObjC(pure, nolatency) {
@@ -255,6 +325,10 @@ static inline void hft_book_slide_idle_timer_horizon_(
 
 - (uint32_t)unknownCancelCount veriObjC(pure, nolatency) {
     return self->unknown_cancel_count;
+}
+
+- (uint32_t)unknownTradeCount veriObjC(pure, nolatency) {
+    return self->unknown_trade_count;
 }
 
 - (uint32_t)slotCountUsed veriObjC(nolatency) {
@@ -345,10 +419,12 @@ static inline void hft_book_slide_idle_timer_horizon_(
     if (![self computeSnapshot:&out_state->summary]) {
         return false;
     }
-    out_state->allocated_slots      = total;
-    out_state->rejected_adds        = self->rejected_adds;
-    out_state->unknown_modify_count = self->unknown_modify_count;
-    out_state->unknown_cancel_count = self->unknown_cancel_count;
+    out_state->allocated_slots        = total;
+    out_state->capacity_rejected_adds = self->capacity_rejected_adds;
+    out_state->timer_refused_adds     = self->timer_refused_adds;
+    out_state->unknown_modify_count   = self->unknown_modify_count;
+    out_state->unknown_cancel_count   = self->unknown_cancel_count;
+    out_state->unknown_trade_count    = self->unknown_trade_count;
     for (uint32_t i = 0u; i < total; ++i) {
         const struct hft_book_order *ord =
             (const struct hft_book_order *)vblocklist_at(&self->orders, i);
@@ -376,11 +452,13 @@ static inline void hft_book_slide_idle_timer_horizon_(
     if (![self initWithArena:self->backing_arena startTick:tick]) {
         return false;
     }
-    self->traded_notional      = state->summary.traded_notional;
-    self->expired_count        = state->summary.expired_count;
-    self->rejected_adds        = state->rejected_adds;
-    self->unknown_modify_count = state->unknown_modify_count;
-    self->unknown_cancel_count = state->unknown_cancel_count;
+    self->traded_notional        = state->summary.traded_notional;
+    self->expired_count          = state->summary.expired_count;
+    self->capacity_rejected_adds = state->capacity_rejected_adds;
+    self->timer_refused_adds     = state->timer_refused_adds;
+    self->unknown_modify_count   = state->unknown_modify_count;
+    self->unknown_cancel_count   = state->unknown_cancel_count;
+    self->unknown_trade_count    = state->unknown_trade_count;
 
     for (uint32_t i = 0u; i < state->allocated_slots; ++i) {
         struct hft_book_order *slot = vblocklist_push_slot(&self->orders);

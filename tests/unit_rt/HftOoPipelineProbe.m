@@ -679,7 +679,7 @@ bool hft_oo_probe_sweep_a3_journal_first_invariants(struct hft_oo_probe_a3_repor
         static struct hft_oo_persisted_state st_rb;
         out_rep->rejected_add_replay_matches = probe_verify_oo_full_replay_(
             jnl_vobj, jnl_len, final_vobj, final_len, 12000ULL, &st_rb, NULL, NULL);
-        out_rep->replayed_rejected_adds = st_rb.rejected_adds;
+        out_rep->replayed_rejected_adds = st_rb.capacity_rejected_adds + st_rb.timer_refused_adds;
     }
 
     // Sub-test 2: Failed journal append never leaves unjournaled book mutations.
@@ -984,7 +984,7 @@ bool hft_oo_probe_sweep_b8_error_protocol(struct hft_oo_probe_b8_report *out_rep
         }
 
         HftOrderBook *book = [pipeline orderBook];
-        HftBookOpResult unk_tr = [book tradeOrder:(struct hft_ev_mod_payload){
+        HftBookOpResult unk_tr = [book tradeOrder:(struct hft_ev_trade_payload){
             .order_id = 404ULL, .price_ticks = 10000u, .qty_lots = 10u }];
         out_rep->unknown_trade_err = !vresult_is_ok(unk_tr) ? unk_tr.err : 0u;
 
@@ -1007,7 +1007,7 @@ bool hft_oo_probe_sweep_b8_error_protocol(struct hft_oo_probe_b8_report *out_rep
             }
         }
 
-        HftBookOpResult ok_tr = [book tradeOrder:(struct hft_ev_mod_payload){
+        HftBookOpResult ok_tr = [book tradeOrder:(struct hft_ev_trade_payload){
             .order_id = 1ULL, .price_ticks = 10000u, .qty_lots = 7u }];
         if (vresult_is_ok(ok_tr)) {
             out_rep->matched_trade_lots = vresult_unwrap_checked(ok_tr);
@@ -1392,12 +1392,21 @@ bool hft_oo_probe_fable1_honest_outcomes_and_backpressure(
             return false;
         }
         [vclk advanceBy:5ULL];
-        if (!hft_step_ok([pipeline hotStep:(struct hft_wire_frame){
+        if (!hft_step_ok([pipeline enqueueWireFrame:(struct hft_wire_frame){
                 .order_id = 90909ULL, .ttl_ticks = 0ULL, .price_ticks = 0u,
-                .qty_lots = 0u, .msg_kind = HFT_MSG_CANCEL, .instrument_id = 1u, .wire_seq = 1u }])) {
+                .qty_lots = 0u, .msg_kind = HFT_MSG_CANCEL, .instrument_id = 1u, .wire_seq = 1u }]) ||
+            !hft_step_ok([pipeline enqueueWireFrame:(struct hft_wire_frame){
+                .order_id = 90910ULL, .ttl_ticks = 0ULL, .price_ticks = 10000u,
+                .qty_lots = 10u, .msg_kind = HFT_MSG_TRADE, .instrument_id = 1u, .wire_seq = 2u }]) ||
+            !hft_step_ok([pipeline enqueueWireFrame:(struct hft_wire_frame){
+                .order_id = 90911ULL, .ttl_ticks = 999999ULL, .price_ticks = 10000u,
+                .qty_lots = 10u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = 3u }]) ||
+            !hft_step_ok([pipeline stepSteady])) {
             return false;
         }
-        out_rep->live_unknown_cancels = [pipeline unknownCancelCount];
+        out_rep->live_unknown_cancels    = [pipeline unknownCancelCount];
+        out_rep->live_unknown_trades     = [pipeline unknownTradeCount];
+        out_rep->live_timer_refused_adds = [pipeline timerRefusedAddCount];
         static uint8_t final_vobj[4096] veriObjC(aligned(8));
         size_t final_len = 0u;
         static uint8_t jnl_vobj[8192] veriObjC(aligned(8));
@@ -1410,7 +1419,9 @@ bool hft_oo_probe_fable1_honest_outcomes_and_backpressure(
         static struct hft_oo_persisted_state st_rb;
         out_rep->unknown_cancel_replay_ok = probe_verify_oo_full_replay_(
             jnl_vobj, jnl_len, final_vobj, final_len, 1000ULL, &st_rb, NULL, NULL);
-        out_rep->replayed_unknown_cancels = st_rb.unknown_cancel_count;
+        out_rep->replayed_unknown_cancels    = st_rb.unknown_cancel_count;
+        out_rep->replayed_unknown_trades     = st_rb.unknown_trade_count;
+        out_rep->replayed_timer_refused_adds = st_rb.timer_refused_adds;
     }
 
     // 5. Audit channel full before RX batch: trade frame stays in rx_ring, journal & book unchanged;
@@ -1460,6 +1471,7 @@ bool hft_oo_probe_fable1_honest_outcomes_and_backpressure(
             .order_id = 800ULL, .ttl_ticks = 0ULL, .price_ticks = 9900u,
             .qty_lots = 20u, .msg_kind = HFT_MSG_TRADE, .instrument_id = 1u, .wire_seq = seq++ }];
         out_rep->audit_full_step_returned_err = !vresult_is_ok(stalled);
+        out_rep->audit_full_step_err_code     = !vresult_is_ok(stalled) ? stalled.err : 0u;
 
         static uint8_t jnl_during[16384] veriObjC(aligned(8));
         size_t jnl_len_during = 0u;

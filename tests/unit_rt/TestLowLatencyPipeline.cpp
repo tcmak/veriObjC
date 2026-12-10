@@ -475,8 +475,13 @@ TEST(LowLatencyPipelineTests, FableReview1HonestOutcomesRejectionsAndRxBackpress
     CHECK_EQUAL(35u, rep.active_order_qty_after_zero_modify);
     CHECK_EQUAL(1u, rep.live_unknown_cancels);
     CHECK_EQUAL(1u, rep.replayed_unknown_cancels);
+    CHECK_EQUAL(1u, rep.live_unknown_trades);
+    CHECK_EQUAL(1u, rep.replayed_unknown_trades);
+    CHECK_EQUAL(1u, rep.live_timer_refused_adds);
+    CHECK_EQUAL(1u, rep.replayed_timer_refused_adds);
     CHECK_TRUE(rep.unknown_cancel_replay_ok);
     CHECK_TRUE(rep.audit_full_step_returned_err);
+    CHECK_EQUAL(6u, rep.audit_full_step_err_code);
     CHECK_EQUAL(0u, rep.audit_full_journal_bytes_delta);
     CHECK_EQUAL(120u, rep.audit_full_book_lots_during_stall);
     CHECK_EQUAL(100u, rep.audit_full_book_lots_after_drain_retry);

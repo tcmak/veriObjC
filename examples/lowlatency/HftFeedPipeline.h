@@ -47,8 +47,11 @@ veriObjC(sealed, final)
 - (HftStepResult)hotStep:(struct hft_wire_frame)wire_msg veriObjC(nolatency);
 
 - (uint32_t)rejectedAddCount veriObjC(nolatency);
+- (uint32_t)capacityRejectedAddCount veriObjC(nolatency);
+- (uint32_t)timerRefusedAddCount veriObjC(nolatency);
 - (uint32_t)unknownModifyCount veriObjC(nolatency);
 - (uint32_t)unknownCancelCount veriObjC(nolatency);
+- (uint32_t)unknownTradeCount veriObjC(nolatency);
 - (uint32_t)droppedTobTickCount veriObjC(nolatency);
 
 - (bool)capturePersistedState:(struct hft_oo_persisted_state *)out_state veriObjC(nolatency);

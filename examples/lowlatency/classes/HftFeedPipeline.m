@@ -74,6 +74,7 @@
 - (HftStepResult)hotStep:(struct hft_wire_frame)wire_msg veriObjC(nolatency) {
     HftStepResult enq = [self enqueueWireFrame:wire_msg];
     if (vresult_is_ok(enq)) {
+        // Satisfy linear vresult consumption (VOBJC-MEM-025); enqueue count unused before stepSteady.
         (void)vresult_unwrap_checked(enq);
         return [self stepSteady];
     }
@@ -84,12 +85,24 @@
     return self->book ? [self->book rejectedAddCount] : 0u;
 }
 
+- (uint32_t)capacityRejectedAddCount veriObjC(nolatency) {
+    return self->book ? [self->book capacityRejectedAddCount] : 0u;
+}
+
+- (uint32_t)timerRefusedAddCount veriObjC(nolatency) {
+    return self->book ? [self->book timerRefusedAddCount] : 0u;
+}
+
 - (uint32_t)unknownModifyCount veriObjC(nolatency) {
     return self->book ? [self->book unknownModifyCount] : 0u;
 }
 
 - (uint32_t)unknownCancelCount veriObjC(nolatency) {
     return self->book ? [self->book unknownCancelCount] : 0u;
+}
+
+- (uint32_t)unknownTradeCount veriObjC(nolatency) {
+    return self->book ? [self->book unknownTradeCount] : 0u;
 }
 
 - (uint32_t)droppedTobTickCount veriObjC(nolatency) {

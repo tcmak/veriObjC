@@ -43,36 +43,49 @@ static inline void hft_rx_drop_oldest_tx_if_full_(HftMarketDataRxPollable *self)
     }
 }
 
-- (bool)processWireFrame:(const struct hft_wire_frame *)frame
-                      at:(vticks)now
-           ioBookChanged:(bool *)io_changed veriObjC(nolatency) {
+- (uint32_t)processWireFrame:(const struct hft_wire_frame *)frame
+                          at:(vticks)now
+               ioBookChanged:(bool *)io_changed veriObjC(nolatency) {
     if (!frame || !io_changed || !self->book || !self->ledger || !self->audit) {
-        return false;
+        return HFT_POLL_ERR_INVALID_STATE;
     }
     HftDecodeResult dec = hft_oo_decode_wire_frame(frame);
     if (vresult_is_ok(dec)) {
         HftDecodedEvent ev = vresult_unwrap_checked(dec);
         // Journal WIRE_RX before mutating HftOrderBook so live state is always a
-        // deterministic function of the journal, even on capacity/timer rejections.
-        if (!vresult_is_ok([self->ledger recordWireFrame:frame at:now])) {
-            return false;
+        // deterministic function of the journal, even on wire-reachable rejections.
+        HftLedgerResult jres = [self->ledger recordWireFrame:frame at:now];
+        if (!vresult_is_ok(jres)) {
+            return HFT_POLL_ERR_JOURNAL_FULL;
         }
+        // Satisfy linear vresult consumption (VOBJC-MEM-025); record count (1) unused here.
+        (void)vresult_unwrap_checked(jres);
+
+        // Shared rule with `HftReplayer`: continue on `HFT_APPLY_REJECTED`, stop on `err`.
         HftBookApplyResult app = [self->book applyDecodedEvent:ev at:now];
-        if (vresult_is_ok(app)) {
-            struct hft_book_apply_outcome out = vresult_unwrap_checked(app);
+        if (!vresult_is_ok(app)) {
+            return HFT_POLL_ERR_BOOK_ERROR;
+        }
+        struct hft_book_apply_outcome out = vresult_unwrap_checked(app);
+        if (out.status == HFT_APPLY_APPLIED) {
             if (out.book_changed != 0u) {
                 *io_changed = true;
             }
             if (out.fill_lots > 0u) {
-                (void)[self->audit submitSteadyFill:(struct hft_audit_req){
+                HftAuditResult ares = [self->audit submitSteadyFill:(struct hft_audit_req){
                     .order_id    = out.traded_order_id,
                     .price_ticks = out.traded_price_ticks,
                     .fill_lots   = out.fill_lots
                 }];
+                if (!vresult_is_ok(ares)) {
+                    return HFT_POLL_ERR_AUDIT_FULL;
+                }
+                // Satisfy linear vresult consumption (VOBJC-MEM-025); fill_lots already known.
+                (void)vresult_unwrap_checked(ares);
             }
         }
     }
-    return true;
+    return 0u;
 }
 
 - (bool)emitTopOfBookAt:(vticks)now veriObjC(nolatency) {
@@ -98,25 +111,40 @@ static inline void hft_rx_drop_oldest_tx_if_full_(HftMarketDataRxPollable *self)
     if (!self->book || !self->ledger || !self->audit) {
         return vresult_err(HftPollResult, HFT_POLL_ERR_INVALID_STATE);
     }
-    struct hft_wire_frame rx_frames[HFT_OO_RX_POLL_BUDGET];
-    uint32_t rx_lens[HFT_OO_RX_POLL_BUDGET];
     uint32_t max_rx = (budget <= HFT_OO_RX_POLL_BUDGET) ? budget : HFT_OO_RX_POLL_BUDGET;
-    uint32_t drained = 0u;
-
-    if (vrunloop_drain_dma_ring(
-            &self->rx_ring, rx_frames, sizeof(struct hft_wire_frame),
-            max_rx, rx_lens, &drained) != VRUNLOOP_OK || drained == 0u) {
+    uint32_t avail_rx = self->rx_ring.head - self->rx_ring.tail;
+    if (max_rx == 0u || avail_rx == 0u) {
         return vresult_ok(HftPollResult, 0u);
     }
-    if (![self->ledger hasRoomForRecords:drained + 1u]) {
+    uint32_t to_drain = (avail_rx <= max_rx) ? avail_rx : max_rx;
+
+    // Pre-batch back-pressure checks BEFORE draining `rx_ring` so frames remain queued on retry.
+    if (![self->ledger hasRoomForRecords:to_drain + 1u]) {
         return hft_poll_err_journal_full(0u);
+    }
+    if (![self->audit hasRoomForRequests:to_drain]) {
+        return vresult_err(HftPollResult, HFT_POLL_ERR_AUDIT_FULL);
+    }
+
+    struct hft_wire_frame rx_frames[HFT_OO_RX_POLL_BUDGET];
+    uint32_t rx_lens[HFT_OO_RX_POLL_BUDGET];
+    uint32_t drained = 0u;
+    if (vrunloop_drain_dma_ring(
+            &self->rx_ring, rx_frames, sizeof(struct hft_wire_frame),
+            to_drain, rx_lens, &drained) != VRUNLOOP_OK) {
+        return vresult_err(HftPollResult, HFT_POLL_ERR_INVALID_STATE);
+    }
+    if (drained == 0u) {
+        return vresult_ok(HftPollResult, 0u);
     }
 
     bool book_changed = false;
     for (uint32_t i = 0u; i < drained; ++i) {
-        if (rx_lens[i] == sizeof(struct hft_wire_frame) &&
-            ![self processWireFrame:&rx_frames[i] at:now ioBookChanged:&book_changed]) {
-            return hft_poll_err_journal_full(i);
+        if (rx_lens[i] == sizeof(struct hft_wire_frame)) {
+            uint32_t step_err = [self processWireFrame:&rx_frames[i] at:now ioBookChanged:&book_changed];
+            if (step_err != 0u) {
+                return (HftPollResult){ .is_ok = false, .value = i, .err = step_err };
+            }
         }
     }
     if (book_changed && ![self emitTopOfBookAt:now]) {

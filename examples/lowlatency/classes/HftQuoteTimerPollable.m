@@ -17,24 +17,38 @@
     if (!self->book || !self->ledger) {
         return vresult_err(HftPollResult, HFT_POLL_ERR_INVALID_STATE);
     }
-    uint64_t expired_order_ids[HFT_OO_TIMER_POLL_BUDGET];
     uint32_t cap = (budget <= HFT_OO_TIMER_POLL_BUDGET) ? budget : HFT_OO_TIMER_POLL_BUDGET;
+    if (cap == 0u) {
+        return vresult_ok(HftPollResult, 0u);
+    }
+    uint64_t expired_order_ids[HFT_OO_TIMER_POLL_BUDGET];
     uint32_t expired_n = 0u;
     if (![self->book pollExpiredAt:now
                        outOrderIds:expired_order_ids
                         maxExpired:cap
-                          outCount:&expired_n] ||
-        expired_n == 0u) {
+                          outCount:&expired_n]) {
+        return vresult_err(HftPollResult, HFT_POLL_ERR_INVALID_STATE);
+    }
+    if (expired_n == 0u) {
         return vresult_ok(HftPollResult, 0u);
     }
     if (![self->ledger hasRoomForRecords:expired_n]) {
         return hft_poll_err_journal_full(0u);
     }
     for (uint32_t i = 0u; i < expired_n; ++i) {
-        if (!vresult_is_ok([self->ledger recordTimerExpiry:expired_order_ids[i] at:now])) {
+        HftLedgerResult jres = [self->ledger recordTimerExpiry:expired_order_ids[i] at:now];
+        if (!vresult_is_ok(jres)) {
             return hft_poll_err_journal_full(i);
         }
-        (void)[self->book expireOrderId:expired_order_ids[i]];
+        // Satisfy linear vresult consumption (VOBJC-MEM-025); record count (1) unused here.
+        (void)vresult_unwrap_checked(jres);
+
+        HftBookOpResult exp_res = [self->book expireOrderId:expired_order_ids[i]];
+        if (!vresult_is_ok(exp_res)) {
+            return (HftPollResult){ .is_ok = false, .value = i, .err = HFT_POLL_ERR_BOOK_ERROR };
+        }
+        // Satisfy linear vresult consumption (VOBJC-MEM-025); expiry sentinel (1) unused here.
+        (void)vresult_unwrap_checked(exp_res);
     }
     return vresult_ok(HftPollResult, expired_n);
 }

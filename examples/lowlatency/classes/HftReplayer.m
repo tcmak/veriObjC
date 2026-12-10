@@ -8,14 +8,22 @@ static inline bool hft_replayer_bind_journal_bounds_(
     const void *journal_buf,
     size_t journal_len
 ) {
+    if (!self || !journal_buf) {
+        return false;
+    }
     uint32_t rec_count = 0u;
     const struct veriobjc_journal_record_v1 *recs =
         (const struct veriobjc_journal_record_v1 *)veriobjc_from_bytes(
             journal_buf, journal_len, VERIOBJC_JOURNAL_V1_TAG,
             (uint32_t)sizeof(struct veriobjc_journal_record_v1), &rec_count);
+    if (!recs) {
+        self->final_seq     = 0ULL;
+        self->has_final_seq = false;
+        return false;
+    }
     self->final_seq     = 0ULL;
     self->has_final_seq = false;
-    if (recs && rec_count > 0u) {
+    if (rec_count > 0u) {
         for (uint32_t k = rec_count; k > 0u; --k) {
             if (recs[k - 1u].source_kind != VJOURNAL_SRC_CHECKPOINT) {
                 self->final_seq     = recs[k - 1u].seq;
@@ -99,9 +107,13 @@ static inline bool hft_replayer_bind_journal_bounds_(
         }
         struct hft_timer_expire_jrec jrec;
         __builtin_memcpy(&jrec, rec->payload, sizeof(jrec));
-        if (vresult_is_ok([self->book expireOrderId:jrec.order_id])) {
-            self->last_tick = rec->tick_raw;
+        HftBookOpResult exp_res = [self->book expireOrderId:jrec.order_id];
+        if (!vresult_is_ok(exp_res)) {
+            return false;
         }
+        // Satisfy linear vresult consumption (VOBJC-MEM-025); expiry sentinel (1) unused here.
+        (void)vresult_unwrap_checked(exp_res);
+        self->last_tick = rec->tick_raw;
         return true;
     }
     if (rec->source_id == HFT_JSRC_BATCH_ACK) {
@@ -123,12 +135,15 @@ static inline bool hft_replayer_bind_journal_bounds_(
         HftDecodeResult dec = hft_oo_decode_wire_frame(&wf);
         if (vresult_is_ok(dec)) {
             HftDecodedEvent ev = vresult_unwrap_checked(dec);
+            // Shared rule with `HftMarketDataRxPollable`: continue on `HFT_APPLY_REJECTED`, stop on `err`.
             HftBookApplyResult app =
                 [self->book applyDecodedEvent:ev at:(vticks){ .raw = rec->tick_raw }];
-            self->last_tick = rec->tick_raw;
-            if (vresult_is_ok(app)) {
-                (void)vresult_unwrap_checked(app);
+            if (!vresult_is_ok(app)) {
+                return false;
             }
+            // Satisfy linear vresult consumption (VOBJC-MEM-025); book holds applied state & rejection counters.
+            (void)vresult_unwrap_checked(app);
+            self->last_tick = rec->tick_raw;
             return true;
         }
         return false;

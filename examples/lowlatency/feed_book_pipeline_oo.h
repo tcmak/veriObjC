@@ -23,14 +23,23 @@
 //         methods return `bool`), leaving Stable `<vstd/runloop.h>` and
 //         `<host/journal_replay.h>` untouched.
 //
-// Canonical Three-Source Journal-First Invariant:
+// Canonical Three-Source Journal-First & Pre-Batch Back-Pressure Invariants:
 //   Every steady event source (`HftQuoteTimerPollable`, `HftMarketDataRxPollable`,
-//   and `HftBatchAckPollable`) enforces the exact same three-step order:
-//     1. Check journal room (`-[HftLedger hasRoomForRecords:]`) before any mutation.
+//   and `HftBatchAckPollable`) enforces pre-batch back-pressure and journal-first:
+//     1. Pre-check downstream room BEFORE consuming input (`hasRoomForRecords:`
+//        and, in RX, `hasRoomForRequests:` for worst-case 1 fill/frame). A full
+//        journal or full audit channel before the batch returns `JOURNAL_FULL`
+//        or `AUDIT_FULL` with zero frames/acks consumed so the next step retries;
+//        either failure mid-batch is an invariant error.
 //     2. Append the journal record(s) (`recordTimerExpiry:at:`, `recordWireFrame:at:`,
 //        `recordBatchAcks:at:`).
 //     3. Mutate live state (`expireOrderId:`, `applyDecodedEvent:at:`,
 //        `pollSteadyCompletions:maxItems:outDrained:`).
+//   Wire-reachable domain rejections (`CAPACITY_FULL`, `TIMER_REFUSED`,
+//   `NOT_FOUND` on modify/cancel/trade) return `ok` with `HFT_APPLY_REJECTED`
+//   and increment per-reason counters persisted in `hft_oo_persisted_state`;
+//   non-wire-reachable failures (`INVALID_ARG`, `ARENA_EXHAUST`, inactive
+//   `TIMER_EXPIRE`) return `Result.err` and halt both live polling and replay.
 //
 // Precondition & Replay-Restore Contracts (Step 7):
 //   - All public methods validate pointer arguments and collaborator wiring

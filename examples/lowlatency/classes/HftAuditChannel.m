@@ -22,6 +22,11 @@ static inline bool hft_oo_cold_audit_handler_(const void *req_raw, void *resp_ra
     return vbatch_exchange_init(&self->exchange) == VBATCH_OK;
 }
 
+- (bool)hasRoomForRequests:(uint32_t)needed veriObjC(pure, nolatency) {
+    uint32_t in_flight = self->exchange.req_chan.head - self->exchange.req_chan.tail;
+    return (in_flight + needed) <= HFT_OO_AUDIT_CHANNEL_CAP;
+}
+
 - (uint32_t)pendingCompletionCount veriObjC(pure, nolatency) {
     return self->exchange.resp_chan.head - self->exchange.resp_chan.tail;
 }

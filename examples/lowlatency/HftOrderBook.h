@@ -9,9 +9,11 @@ veriObjC(sealed, final)
     HftOoOrderBlocklist    orders;
     HftOoQuoteTimerWheel   timers;
     uint64_t               traded_notional;
-    uint32_t               rejected_adds;
+    uint32_t               capacity_rejected_adds;
+    uint32_t               timer_refused_adds;
     uint32_t               unknown_modify_count;
     uint32_t               unknown_cancel_count;
+    uint32_t               unknown_trade_count;
     uint16_t               expired_count;
 }
 - (bool)initWithArena:(struct veriobjc_stack *)arena
@@ -22,14 +24,17 @@ veriObjC(sealed, final)
                           at:(vticks)now veriObjC(nolatency);
 - (HftBookOpResult)modifyOrder:(struct hft_ev_mod_payload)mod veriObjC(nolatency);
 - (HftBookOpResult)cancelOrder:(struct hft_ev_cancel_payload)cancel veriObjC(nolatency);
-- (HftBookOpResult)tradeOrder:(struct hft_ev_mod_payload)trade veriObjC(nolatency);
+- (HftBookOpResult)tradeOrder:(struct hft_ev_trade_payload)trade veriObjC(nolatency);
 - (HftBookOpResult)expireOrderId:(uint64_t)order_id veriObjC(nolatency);
 - (HftBookApplyResult)applyDecodedEvent:(HftDecodedEvent)ev
                                      at:(vticks)now veriObjC(nolatency);
 
 - (uint32_t)rejectedAddCount veriObjC(pure, nolatency);
+- (uint32_t)capacityRejectedAddCount veriObjC(pure, nolatency);
+- (uint32_t)timerRefusedAddCount veriObjC(pure, nolatency);
 - (uint32_t)unknownModifyCount veriObjC(pure, nolatency);
 - (uint32_t)unknownCancelCount veriObjC(pure, nolatency);
+- (uint32_t)unknownTradeCount veriObjC(pure, nolatency);
 
 - (bool)pollExpiredAt:(vticks)now
           outOrderIds:(uint64_t *)out_ids

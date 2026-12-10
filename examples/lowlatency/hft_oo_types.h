@@ -86,6 +86,8 @@
 #define HFT_STEP_ERR_CLOCK_REGRESSION  3u
 #define HFT_STEP_ERR_BUDGET_EXCEEDED   4u
 #define HFT_STEP_ERR_RX_RING_FULL      5u
+#define HFT_POLL_ERR_AUDIT_FULL        6u
+#define HFT_POLL_ERR_BOOK_ERROR        7u
 
 // --- Padding-Free Wire, Book & Persisted State Structs ---------------------
 
@@ -130,19 +132,52 @@ struct veriObjC(flat) hft_ev_cancel_payload {
     uint64_t order_id;
 };
 
+struct veriObjC(flat) hft_ev_trade_payload {
+    uint64_t order_id;
+    uint32_t price_ticks;
+    uint32_t qty_lots;
+};
+
 vvariant_def(HftDecodedEvent, hft_event_tag_t, {
     struct hft_ev_add_payload    add;
     struct hft_ev_mod_payload    mod;
     struct hft_ev_cancel_payload cancel;
+    struct hft_ev_trade_payload  trade;
 });
 
+typedef enum
+#ifdef __cplusplus
+    : uint32_t
+#endif
+{
+    HFT_APPLY_APPLIED  = 0u,
+    HFT_APPLY_REJECTED = 1u
+} hft_apply_status_t;
+
+typedef enum
+#ifdef __cplusplus
+    : uint32_t
+#endif
+{
+    HFT_REJECT_NONE           = 0u,
+    HFT_REJECT_CAPACITY_FULL  = 1u,
+    HFT_REJECT_TIMER_REFUSED  = 2u,
+    HFT_REJECT_UNKNOWN_MODIFY = 3u,
+    HFT_REJECT_UNKNOWN_CANCEL = 4u,
+    HFT_REJECT_UNKNOWN_TRADE  = 5u
+} hft_reject_reason_t;
+
 struct veriObjC(flat) hft_book_apply_outcome {
-    uint64_t traded_order_id;
-    uint32_t traded_price_ticks;
-    uint32_t fill_lots;
-    uint32_t book_changed;
-    uint32_t _pad;
+    uint64_t            traded_order_id;
+    uint32_t            traded_price_ticks;
+    uint32_t            fill_lots;
+    hft_apply_status_t  status;
+    hft_reject_reason_t rejection;
+    uint32_t            book_changed;
+    uint32_t            _pad;
 };
+HFT_OO_STATIC_ASSERT(sizeof(struct hft_book_apply_outcome) == 32u,
+                     "hft_book_apply_outcome must be 32 bytes with zero implicit padding");
 
 vresult_def(HftDecodeResult, HftDecodedEvent, uint32_t);
 vresult_def(HftBookOpResult, uint32_t, uint32_t);
@@ -246,13 +281,15 @@ HFT_OO_STATIC_ASSERT(sizeof(struct hft_oo_order_slot) == 24u,
 struct veriObjC(flat) hft_oo_persisted_state {
     struct hft_book_snapshot_v1 summary;
     uint32_t                    allocated_slots;
-    uint32_t                    rejected_adds;
+    uint32_t                    capacity_rejected_adds;
+    uint32_t                    timer_refused_adds;
     uint32_t                    unknown_modify_count;
     uint32_t                    unknown_cancel_count;
+    uint32_t                    unknown_trade_count;
     struct hft_oo_order_slot    slots[HFT_OO_MAX_ORDERS];
 };
-HFT_OO_STATIC_ASSERT(sizeof(struct hft_oo_persisted_state) == 1592u,
-                     "hft_oo_persisted_state must be 1592 bytes with zero implicit padding");
+HFT_OO_STATIC_ASSERT(sizeof(struct hft_oo_persisted_state) == 1600u,
+                     "hft_oo_persisted_state must be 1600 bytes with zero implicit padding");
 
 // --- Kit Container Specializations (7a + 7e) -------------------------------
 
@@ -300,8 +337,8 @@ static inline HftDecodeResult hft_oo_decode_wire_frame(const struct hft_wire_fra
         if (f->price_ticks == 0u || f->qty_lots == 0u) {
             return hft_oo_decode_err_(HFT_DECODE_ERR_INVALID_TRADE);
         }
-        struct hft_ev_mod_payload p = { f->order_id, f->price_ticks, f->qty_lots };
-        return vresult_ok(HftDecodeResult, vvariant_make(HftDecodedEvent, HFT_EV_TRADE, mod, p));
+        struct hft_ev_trade_payload p = { f->order_id, f->price_ticks, f->qty_lots };
+        return vresult_ok(HftDecodeResult, vvariant_make(HftDecodedEvent, HFT_EV_TRADE, trade, p));
     }
     return hft_oo_decode_err_(HFT_DECODE_ERR_UNKNOWN_KIND);
 }

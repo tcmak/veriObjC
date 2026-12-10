@@ -59,6 +59,7 @@ static inline HftLedgerResult hft_ledger_append_source_(
     HftLedgerResult res = hft_ledger_append_source_(
         self, VJOURNAL_SRC_SPSC, HFT_JSRC_BATCH_ACK, &jrec, (uint32_t)sizeof(jrec), now);
     if (vresult_is_ok(res)) {
+        // Satisfy linear vresult consumption (VOBJC-MEM-025); caller receives ack_count below.
         (void)vresult_unwrap_checked(res);
         self->acked_batches = (uint16_t)(self->acked_batches + (uint16_t)ack_count);
         return vresult_ok(HftLedgerResult, ack_count);

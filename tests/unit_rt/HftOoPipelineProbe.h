@@ -133,12 +133,17 @@ struct hft_oo_probe_fable1_report {
     bool     zero_qty_modify_rejected;
     uint32_t active_order_qty_after_zero_modify;
     bool     audit_full_step_returned_err;
+    uint32_t audit_full_step_err_code;
     uint32_t audit_full_journal_bytes_delta;
     uint32_t audit_full_book_lots_during_stall;
     uint32_t audit_full_book_lots_after_drain_retry;
     uint32_t journal_full_rx_frames_preserved;
     uint32_t live_unknown_cancels;
     uint32_t replayed_unknown_cancels;
+    uint32_t live_unknown_trades;
+    uint32_t replayed_unknown_trades;
+    uint32_t live_timer_refused_adds;
+    uint32_t replayed_timer_refused_adds;
     bool     unknown_cancel_replay_ok;
 };
 
