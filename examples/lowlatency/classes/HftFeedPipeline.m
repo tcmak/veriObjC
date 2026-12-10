@@ -29,11 +29,11 @@
     }
 
     if (![parts.book initWithArena:parts.steady_arena startTick:start_vt] ||
-        ![parts.audit initChannel]) {
+        ![parts.audit initChannel] ||
+        ![parts.ledger initAtTick:start_vt] ||
+        ![parts.runloop initAtTick:start_vt]) {
         return false;
     }
-    [parts.ledger initAtTick:start_vt];
-    [parts.runloop initAtTick:start_vt];
 
     if (![parts.timer_poll initWithBook:parts.book ledger:parts.ledger] ||
         ![parts.rx_poll initWithBook:parts.book ledger:parts.ledger audit:parts.audit] ||
@@ -66,9 +66,8 @@
     if (!self->runloop || !self->clock_obj) {
         return vresult_err(HftStepResult, HFT_POLL_ERR_INVALID_STATE);
     }
-    vticks now = [self->clock_obj now];
-    struct vrunloop_step_result trace;
-    return [self->runloop stepAt:now trace:&trace];
+    return [self->runloop stepAt:[self->clock_obj now]
+                           trace:(struct vrunloop_step_result *)NULL];
 }
 
 - (HftStepResult)hotStep:(struct hft_wire_frame)wire_msg veriObjC(nolatency) {
@@ -125,6 +124,15 @@
     return self->clock_obj ? [self->clock_obj now] : (vticks){ .raw = 0ULL };
 }
 
+veriObjC(nolatency)
+static inline void hft_pipeline_stamp_ledger_summary_(
+    HftLedger *ledger,
+    struct hft_book_snapshot_v1 *summary
+) {
+    summary->last_tick     = [ledger lastEventTick];
+    summary->acked_batches = [ledger ackedBatches];
+}
+
 - (bool)capturePersistedState:(struct hft_oo_persisted_state *)out_state veriObjC(nolatency) {
     if (!out_state || !self->runloop || !self->book || !self->ledger) {
         return false;
@@ -132,8 +140,7 @@
     if (![self->book buildPersistedState:out_state]) {
         return false;
     }
-    out_state->summary.last_tick     = [self->ledger lastEventTick];
-    out_state->summary.acked_batches = [self->ledger ackedBatches];
+    hft_pipeline_stamp_ledger_summary_(self->ledger, &out_state->summary);
     return true;
 }
 
@@ -144,8 +151,7 @@
     if (![self->book computeSnapshot:out_snap]) {
         return false;
     }
-    out_snap->last_tick     = [self->ledger lastEventTick];
-    out_snap->acked_batches = [self->ledger ackedBatches];
+    hft_pipeline_stamp_ledger_summary_(self->ledger, out_snap);
     return true;
 }
 

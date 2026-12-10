@@ -26,15 +26,37 @@ static inline void hft_oo_accumulate_order_into_tob_(
 @implementation HftOrderBook
 
 veriObjC(nolatency)
+static inline struct hft_book_order *hft_book_slot_at_(
+    HftOrderBook *self,
+    uint32_t idx
+) {
+    return (struct hft_book_order *)vblocklist_at(&self->orders, idx);
+}
+
+struct hft_book_slot_cursor {
+    struct hft_book_order *ord;
+    uint32_t               idx;
+    uint32_t               total;
+};
+
+#define hft_book_for_each_slot_(book_ptr, cur_var) \
+    for (struct hft_book_slot_cursor cur_var = { \
+             .ord   = (struct hft_book_order *)NULL, \
+             .idx   = 0u, \
+             .total = vblocklist_len(&(book_ptr)->orders) }; \
+         cur_var.idx < cur_var.total && \
+         ((cur_var.ord = hft_book_slot_at_((book_ptr), cur_var.idx)) != (struct hft_book_order *)NULL || true); \
+         ++cur_var.idx) \
+        if (cur_var.ord != (struct hft_book_order *)NULL)
+
+veriObjC(nolatency)
 static inline struct hft_book_order *hft_book_find_active_order_(
     HftOrderBook *self,
     uint64_t order_id
 ) {
-    uint32_t total = vblocklist_len(&self->orders);
-    for (uint32_t i = 0u; i < total; ++i) {
-        struct hft_book_order *ord = (struct hft_book_order *)vblocklist_at(&self->orders, i);
-        if (ord && ord->active != 0u && ord->order_id == order_id) {
-            return ord;
+    hft_book_for_each_slot_(self, cur) {
+        if (cur.ord->active != 0u && cur.ord->order_id == order_id) {
+            return cur.ord;
         }
     }
     return (struct hft_book_order *)NULL;
@@ -45,15 +67,13 @@ static inline struct hft_book_order *hft_book_find_reclaimable_slot_(
     HftOrderBook *self,
     uint32_t *out_idx
 ) {
-    uint32_t total = vblocklist_len(&self->orders);
-    for (uint32_t i = 0u; i < total; ++i) {
-        struct hft_book_order *cand = (struct hft_book_order *)vblocklist_at(&self->orders, i);
-        if (cand && cand->active == 0u) {
-            *out_idx = i;
-            return cand;
+    hft_book_for_each_slot_(self, cur) {
+        if (cur.ord->active == 0u) {
+            *out_idx = cur.idx;
+            return cur.ord;
         }
     }
-    *out_idx = total;
+    *out_idx = vblocklist_len(&self->orders);
     return (struct hft_book_order *)NULL;
 }
 
@@ -348,14 +368,14 @@ static inline void hft_book_slide_idle_timer_horizon_(
     uint32_t due_count = 0u;
 
     // Pure query: inspect due active order timers without mutating `orders` or `timers`.
-    uint32_t total = vblocklist_len(&self->orders);
-    for (uint32_t i = 0u; i < total && due_count < max_n; ++i) {
-        const struct hft_book_order *ord =
-            (const struct hft_book_order *)vblocklist_at(&self->orders, i);
-        if (!ord || ord->active == 0u || ord->timer_slot >= HFT_OO_MAX_ORDERS) {
+    hft_book_for_each_slot_(self, cur) {
+        if (due_count >= max_n) {
+            break;
+        }
+        if (cur.ord->active == 0u || cur.ord->timer_slot >= HFT_OO_MAX_ORDERS) {
             continue;
         }
-        const struct vtimer_entry *ent = &self->timers.entries[ord->timer_slot];
+        const struct vtimer_entry *ent = &self->timers.entries[cur.ord->timer_slot];
         if (!ent->active || vticks_lt(now, ent->deadline)) {
             continue;
         }
@@ -366,7 +386,7 @@ static inline void hft_book_slide_idle_timer_horizon_(
             --pos;
         }
         due_deadlines[pos] = ent->deadline.raw;
-        out_ids[pos]       = ord->order_id;
+        out_ids[pos]       = cur.ord->order_id;
         due_count++;
     }
     *out_expired = due_count;
@@ -396,12 +416,9 @@ static inline void hft_book_slide_idle_timer_horizon_(
         .expired_count   = self->expired_count
     };
 
-    uint32_t total = vblocklist_len(&self->orders);
-    for (uint32_t i = 0u; i < total; ++i) {
-        const struct hft_book_order *ord =
-            (const struct hft_book_order *)vblocklist_at(&self->orders, i);
-        if (ord && ord->active != 0u && ord->qty_lots != 0u) {
-            hft_oo_accumulate_order_into_tob_(ord, out_snap);
+    hft_book_for_each_slot_(self, cur) {
+        if (cur.ord->active != 0u && cur.ord->qty_lots != 0u) {
+            hft_oo_accumulate_order_into_tob_(cur.ord, out_snap);
         }
     }
     return true;
@@ -425,19 +442,15 @@ static inline void hft_book_slide_idle_timer_horizon_(
     out_state->unknown_modify_count   = self->unknown_modify_count;
     out_state->unknown_cancel_count   = self->unknown_cancel_count;
     out_state->unknown_trade_count    = self->unknown_trade_count;
-    for (uint32_t i = 0u; i < total; ++i) {
-        const struct hft_book_order *ord =
-            (const struct hft_book_order *)vblocklist_at(&self->orders, i);
-        if (ord) {
-            out_state->slots[i] = (struct hft_oo_order_slot){
-                .order_id    = ord->order_id,
-                .price_ticks = ord->price_ticks,
-                .qty_lots    = ord->qty_lots,
-                .side        = ord->side,
-                .active      = ord->active,
-                ._pad        = 0u
-            };
-        }
+    hft_book_for_each_slot_(self, cur) {
+        out_state->slots[cur.idx] = (struct hft_oo_order_slot){
+            .order_id    = cur.ord->order_id,
+            .price_ticks = cur.ord->price_ticks,
+            .qty_lots    = cur.ord->qty_lots,
+            .side        = cur.ord->side,
+            .active      = cur.ord->active,
+            ._pad        = 0u
+        };
     }
     return true;
 }
@@ -491,5 +504,7 @@ static inline void hft_book_slide_idle_timer_horizon_(
     self->expired_count   = expired;
     return true;
 }
+
+#undef hft_book_for_each_slot_
 
 @end

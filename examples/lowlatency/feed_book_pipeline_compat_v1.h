@@ -97,18 +97,24 @@ static inline bool hft_oo_compat_v1_capture_pipeline_state_(
 }
 
 veriObjC(nolatency)
-static inline size_t hft_oo_compat_v1_serialize_state(
+static inline bool hft_oo_compat_v1_serialize_state(
     HftFeedPipeline *pipeline,
     void *out_buf,
-    size_t out_cap
+    size_t out_cap,
+    size_t *out_written
 ) {
-    struct hft_persisted_state_v1 st;
-    if (!out_buf || !hft_oo_compat_v1_capture_pipeline_state_(pipeline, &st)) {
-        return 0u;
+    if (!out_buf || !out_written) {
+        return false;
     }
-    return veriobjc_to_bytes(
+    *out_written = 0u;
+    struct hft_persisted_state_v1 st;
+    if (!hft_oo_compat_v1_capture_pipeline_state_(pipeline, &st)) {
+        return false;
+    }
+    *out_written = veriobjc_to_bytes(
         &st, (uint32_t)sizeof(st), HFT_OO_SCHEMA_VERSION,
         HFT_BOOK_SNAPSHOT_V1_TAG, out_buf, out_cap);
+    return *out_written > 0u;
 }
 
 veriObjC(nolatency)
@@ -139,6 +145,7 @@ static inline bool hft_oo_compat_v1_mark_checkpoint(
 
 struct hft_oo_compat_v1_replay_ctx {
     HftReplayer                   *replayer;
+    HftOrderBook                  *book;
     struct veriobjc_stack         *replay_arena;
     struct hft_persisted_state_v1 *working_state;
     uint64_t                       final_seq;
@@ -186,6 +193,7 @@ static inline bool hft_oo_compat_v1_replay_init(
 
     *rctx = (struct hft_oo_compat_v1_replay_ctx){
         .replayer                   = replayer,
+        .book                       = book,
         .replay_arena               = replay_arena,
         .working_state              = working_state,
         .final_seq                  = last_non_ckpt_seq,
@@ -215,7 +223,7 @@ static inline bool hft_oo_compat_v1_hydrate_book_(struct hft_oo_compat_v1_replay
             return false;
         }
     }
-    HftOrderBook *book = [rctx->replayer book];
+    HftOrderBook *book = rctx->book;
     for (uint32_t i = 0u; i < HFT_SNAPSHOT_MAX_ORDERS; ++i) {
         const struct hft_compact_order_v1 *src = &rctx->working_state->slots[i];
         if (src->order_id_lo == 0u) {
@@ -246,7 +254,7 @@ static inline bool hft_oo_compat_v1_replay_apply_journal_record(
     void *ctx
 ) {
     struct hft_oo_compat_v1_replay_ctx *rctx = (struct hft_oo_compat_v1_replay_ctx *)ctx;
-    if (!rctx || !rctx->replayer || !rctx->working_state || !rec) {
+    if (!rctx || !rctx->replayer || !rctx->book || !rctx->working_state || !rec) {
         return false;
     }
     if (rctx->hydrate_from_working_state && !hft_oo_compat_v1_hydrate_book_(rctx)) {
@@ -257,7 +265,7 @@ static inline bool hft_oo_compat_v1_replay_apply_journal_record(
     }
     if (!rctx->has_final_seq || rec->seq == rctx->final_seq) {
         return hft_oo_compat_v1_build_state(
-            [rctx->replayer book],
+            rctx->book,
             [rctx->replayer lastTick],
             [rctx->replayer ackedBatches],
             rctx->working_state);

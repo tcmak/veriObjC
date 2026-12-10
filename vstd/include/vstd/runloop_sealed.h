@@ -45,13 +45,13 @@ vresult_def(vrunloop_sealed_step_result_t, uint32_t, uint32_t);
         vticks     last_step_tick; \
         uint64_t   step_seq; \
     } \
-    - (void)initAtTick:(vticks)start_tick veriObjC(cold); \
+    - (bool)initAtTick:(vticks)start_tick veriObjC(cold); \
     - (bool)registerPollable:(BaseClass *)pollable budget:(uint32_t)budget veriObjC(cold); \
     - (vrunloop_sealed_step_result_t)stepAt:(vticks)now \
                                       trace:(struct vrunloop_step_result *)out_trace veriObjC(nolatency); \
     @end \
     @implementation Name \
-    - (void)initAtTick:(vticks)start_tick veriObjC(cold) { \
+    - (bool)initAtTick:(vticks)start_tick veriObjC(cold) { \
         for (uint32_t i = 0u; i < (uint32_t)(N); ++i) { \
             self->slots[i]   = (BaseClass *)NULL; \
             self->budgets[i] = 0u; \
@@ -59,6 +59,7 @@ vresult_def(vrunloop_sealed_step_result_t, uint32_t, uint32_t);
         self->count          = 0u; \
         self->last_step_tick = start_tick; \
         self->step_seq       = 0ULL; \
+        return true; \
     } \
     - (bool)registerPollable:(BaseClass *)pollable budget:(uint32_t)budget veriObjC(cold) { \
         if (!pollable || budget == 0u || budget > VRUNLOOP_LMAX_CAP || \

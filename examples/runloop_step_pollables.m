@@ -29,6 +29,7 @@ vspsc_channel_def(FeedCmdChan, struct feed_tick_msg, 8);
 vdma_ring_def(WireRxRing, 16, 8);
 vtimer_wheel_def(HeartbeatWheel, 4, 2, 8);
 
+#define ENGINE_POLL_BATCH_CAP        4u
 #define ENGINE_POLL_ERR_DRAIN_FAILED 2u
 
 __attribute__((objc_root_class))
@@ -71,8 +72,8 @@ veriObjC(sealed, final)
 }
 - (vrunloop_poll_result_t)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency) {
     (void)now;
-    struct feed_tick_msg batch[4];
-    uint32_t cap = (budget <= 4u) ? budget : 4u;
+    struct feed_tick_msg batch[ENGINE_POLL_BATCH_CAP];
+    uint32_t cap = (budget <= ENGINE_POLL_BATCH_CAP) ? budget : ENGINE_POLL_BATCH_CAP;
     uint32_t drained = 0u;
     if (vrunloop_drain_spsc(&self->cmd_chan, batch, cap, &drained) != VRUNLOOP_OK) {
         return vresult_err(vrunloop_poll_result_t, ENGINE_POLL_ERR_DRAIN_FAILED);
@@ -110,9 +111,9 @@ veriObjC(sealed, final)
 }
 - (vrunloop_poll_result_t)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency) {
     (void)now;
-    uint8_t frames[4][16];
-    uint32_t lens[4];
-    uint32_t cap = (budget <= 4u) ? budget : 4u;
+    uint8_t frames[ENGINE_POLL_BATCH_CAP][16];
+    uint32_t lens[ENGINE_POLL_BATCH_CAP];
+    uint32_t cap = (budget <= ENGINE_POLL_BATCH_CAP) ? budget : ENGINE_POLL_BATCH_CAP;
     uint32_t drained = 0u;
     if (vrunloop_drain_dma_ring(&self->rx_ring, &frames[0][0], 16u, cap, lens, &drained) != VRUNLOOP_OK) {
         return vresult_err(vrunloop_poll_result_t, ENGINE_POLL_ERR_DRAIN_FAILED);
@@ -147,8 +148,8 @@ veriObjC(sealed, final)
     return self->heartbeats_fired;
 }
 - (vrunloop_poll_result_t)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency) {
-    uint32_t expired[4];
-    uint32_t cap = (budget <= 4u) ? budget : 4u;
+    uint32_t expired[ENGINE_POLL_BATCH_CAP];
+    uint32_t cap = (budget <= ENGINE_POLL_BATCH_CAP) ? budget : ENGINE_POLL_BATCH_CAP;
     uint32_t fired = 0u;
     if (vrunloop_poll_timers(&self->timers, now, expired, cap, &fired) != VRUNLOOP_OK) {
         return vresult_err(vrunloop_poll_result_t, ENGINE_POLL_ERR_DRAIN_FAILED);
@@ -159,15 +160,6 @@ veriObjC(sealed, final)
 @end
 
 vrunloop_sealed_def(SteadyObjectEngine, EnginePollable, 3)
-
-veriObjC(nolatency)
-static vrunloop_sealed_step_result_t steady_step_once(
-    SteadyObjectEngine *loop,
-    vticks now,
-    struct vrunloop_step_result *trace
-) {
-    return [loop stepAt:now trace:trace];
-}
 
 vrunloop_status_t run_runloop_example_demo(void) veriObjC(cold) {
     static uint8_t arena_mem[4096] veriObjC(aligned(64));
@@ -185,19 +177,25 @@ vrunloop_status_t run_runloop_example_demo(void) veriObjC(cold) {
     [cmd_poll initChannel];
     [wire_poll initRing];
     [hb_poll initAtTick:(vticks){ .raw = 0ULL }];
-    [loop initAtTick:(vticks){ .raw = 0ULL }];
-
-    if (![loop registerPollable:cmd_poll budget:4u] ||
-        ![loop registerPollable:wire_poll budget:4u] ||
-        ![loop registerPollable:hb_poll budget:4u]) {
+    if (![loop initAtTick:(vticks){ .raw = 0ULL }]) {
         return VRUNLOOP_ERR_INVALID_ARG;
     }
 
-    (void)[cmd_poll sendCommand:(struct feed_tick_msg){ .symbol_id = 1u, .price_ticks = 1050u }];
-    (void)[cmd_poll sendCommand:(struct feed_tick_msg){ .symbol_id = 2u, .price_ticks = 2050u }];
+    if (![loop registerPollable:cmd_poll budget:ENGINE_POLL_BATCH_CAP] ||
+        ![loop registerPollable:wire_poll budget:ENGINE_POLL_BATCH_CAP] ||
+        ![loop registerPollable:hb_poll budget:ENGINE_POLL_BATCH_CAP]) {
+        return VRUNLOOP_ERR_INVALID_ARG;
+    }
+
+    if (![cmd_poll sendCommand:(struct feed_tick_msg){ .symbol_id = 1u, .price_ticks = 1050u }] ||
+        ![cmd_poll sendCommand:(struct feed_tick_msg){ .symbol_id = 2u, .price_ticks = 2050u }]) {
+        return VRUNLOOP_ERR_INVALID_ARG;
+    }
 
     const uint8_t pkt[4] = { 0xAAu, 0xBBu, 0xCCu, 0xDDu };
-    (void)[wire_poll submitPacket:pkt len:4u];
+    if (![wire_poll submitPacket:pkt len:sizeof(pkt)]) {
+        return VRUNLOOP_ERR_INVALID_ARG;
+    }
 
     vdeadline hb = vdeadline_after((vticks){ .raw = 0ULL }, (vticks){ .raw = 25ULL });
     if (![hb_poll scheduleSlot:0u deadline:hb]) {
@@ -205,7 +203,7 @@ vrunloop_status_t run_runloop_example_demo(void) veriObjC(cold) {
     }
 
     struct vrunloop_step_result tr1;
-    vrunloop_sealed_step_result_t s1 = steady_step_once(loop, (vticks){ .raw = 10ULL }, &tr1);
+    vrunloop_sealed_step_result_t s1 = [loop stepAt:(vticks){ .raw = 10ULL } trace:&tr1];
     if (vresult_is_ok(s1)) {
         if (vresult_unwrap_checked(s1) != 3u || tr1.total_work != 3u) {
             return VRUNLOOP_ERR_INVALID_ARG;
@@ -215,7 +213,7 @@ vrunloop_status_t run_runloop_example_demo(void) veriObjC(cold) {
     }
 
     struct vrunloop_step_result tr2;
-    vrunloop_sealed_step_result_t s2 = steady_step_once(loop, (vticks){ .raw = 25ULL }, &tr2);
+    vrunloop_sealed_step_result_t s2 = [loop stepAt:(vticks){ .raw = 25ULL } trace:&tr2];
     if (vresult_is_ok(s2)) {
         if (vresult_unwrap_checked(s2) != 1u ||
             [cmd_poll notionalSum] != 3100ULL ||

@@ -2,10 +2,11 @@
 
 @implementation HftLedger
 
-- (void)initAtTick:(vticks)start_tick veriObjC(cold) {
+- (bool)initAtTick:(vticks)start_tick veriObjC(cold) {
     vjournal_init(&self->journal, start_tick);
     self->last_event_tick = start_tick.raw;
     self->acked_batches   = 0u;
+    return true;
 }
 
 - (uint64_t)lastEventTick veriObjC(pure, nolatency) {

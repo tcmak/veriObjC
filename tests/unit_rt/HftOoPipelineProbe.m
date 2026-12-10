@@ -139,8 +139,8 @@ bool hft_oo_probe_unoverridden_pollable_fails_closed(
         return false;
     }
     [sub initProbe:7u];
-    [rl initAtTick:(vticks){ .raw = 100ULL }];
-    if (![rl registerPollable:sub budget:4u]) {
+    if (![rl initAtTick:(vticks){ .raw = 100ULL }] ||
+        ![rl registerPollable:sub budget:4u]) {
         return false;
     }
 
@@ -265,8 +265,7 @@ bool hft_oo_probe_run_reference_feed(
         return false;
     }
 
-    *out_final_len = hft_oo_compat_v1_serialize_state(pipeline, out_final, final_cap);
-    if (*out_final_len == 0u ||
+    if (!hft_oo_compat_v1_serialize_state(pipeline, out_final, final_cap, out_final_len) ||
         ![pipeline exportJournalVobj:out_jnl cap:jnl_cap written:out_jnl_len]) {
         return false;
     }
@@ -389,8 +388,9 @@ bool hft_oo_probe_run_nine_orders_and_replay(
     out_rep->live_best_bid_ticks = live_snap.best_bid_ticks;
 
     uint8_t compat_buf[256] veriObjC(aligned(8));
+    size_t compat_len = 0u;
     out_rep->compat_v1_rejected_truncation =
-        (hft_oo_compat_v1_serialize_state(pipeline, compat_buf, sizeof(compat_buf)) == 0u);
+        !hft_oo_compat_v1_serialize_state(pipeline, compat_buf, sizeof(compat_buf), &compat_len);
 
     static uint8_t final_vobj[2048] veriObjC(aligned(8));
     size_t final_len = 0u;
@@ -954,8 +954,8 @@ bool hft_oo_probe_sweep_b8_error_protocol(struct hft_oo_probe_b8_report *out_rep
             return false;
         }
         [sub initProbe:9u];
-        [rl initAtTick:(vticks){ .raw = 100ULL }];
-        if (![rl registerPollable:sub budget:4u]) {
+        if (![rl initAtTick:(vticks){ .raw = 100ULL }] ||
+            ![rl registerPollable:sub budget:4u]) {
             return false;
         }
         struct vrunloop_step_result tr;
@@ -1136,8 +1136,8 @@ bool hft_oo_probe_step2_journal_first_all_sources(struct hft_oo_probe_step2_repo
         if (!ledger || !audit || !ack_poll || ![audit initChannel]) {
             return false;
         }
-        [ledger initAtTick:(vticks){ .raw = 1000ULL }];
-        if (![ack_poll initWithAudit:audit ledger:ledger]) {
+        if (![ledger initAtTick:(vticks){ .raw = 1000ULL }] ||
+            ![ack_poll initWithAudit:audit ledger:ledger]) {
             return false;
         }
         // Fill ledger completely (256 records)
@@ -1514,8 +1514,8 @@ bool hft_oo_probe_fable1_honest_outcomes_and_backpressure(
             ![audit initChannel]) {
             return false;
         }
-        [ledger initAtTick:(vticks){ .raw = 100ULL }];
-        if (![rx_poll initWithBook:book ledger:ledger audit:audit]) {
+        if (![ledger initAtTick:(vticks){ .raw = 100ULL }] ||
+            ![rx_poll initWithBook:book ledger:ledger audit:audit]) {
             return false;
         }
         for (uint32_t i = 0u; i < HFT_OO_JOURNAL_RECORD_CAP; ++i) {
@@ -1531,7 +1531,9 @@ bool hft_oo_probe_fable1_honest_outcomes_and_backpressure(
         HftPollResult pr = [rx_poll poll:(vticks){ .raw = 500ULL } budget:8u];
         if (!vresult_is_ok(pr)) {
             // Re-init ledger with fresh room and poll again WITHOUT re-enqueuing: if the frame was preserved in rx_ring, drained == 1!
-            [ledger initAtTick:(vticks){ .raw = 500ULL }];
+            if (![ledger initAtTick:(vticks){ .raw = 500ULL }]) {
+                return false;
+            }
             HftPollResult retry = [rx_poll poll:(vticks){ .raw = 501ULL } budget:8u];
             if (vresult_is_ok(retry)) {
                 out_rep->journal_full_rx_frames_preserved = vresult_unwrap_checked(retry);

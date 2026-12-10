@@ -9,7 +9,7 @@ veriObjC(sealed, final)
     uint64_t            last_event_tick;
     uint16_t            acked_batches;
 }
-- (void)initAtTick:(vticks)start_tick veriObjC(cold);
+- (bool)initAtTick:(vticks)start_tick veriObjC(cold);
 
 - (uint64_t)lastEventTick veriObjC(pure, nolatency);
 - (uint16_t)ackedBatches veriObjC(pure, nolatency);

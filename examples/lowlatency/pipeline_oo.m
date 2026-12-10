@@ -59,12 +59,6 @@ enum hft_oo_driver_rc {
     HFT_OO_RC_NINE_REPLAY_VERIFY_FAIL        = 30
 };
 
-// Standalone steady-path hot step entry point for `--effects-report` & `llvm-objdump` audit
-veriObjC(nolatency)
-bool hft_oo_pipeline_hot_step(HftFeedPipeline *pipeline, struct hft_wire_frame wire_msg) {
-    return pipeline && hft_step_ok([pipeline hotStep:wire_msg]);
-}
-
 veriObjC(pure, nolatency)
 static HftConstByteSpan make_const_byte_span_(const uint8_t *buf, size_t len) {
     return (HftConstByteSpan){ .data = buf, .len = len };
@@ -257,7 +251,8 @@ static int verify_nine_concurrent_orders_oo_(void) {
     }
 
     uint8_t compat_buf[256] veriObjC(aligned(8));
-    if (hft_oo_compat_v1_serialize_state(pipeline, compat_buf, sizeof(compat_buf)) != 0u) {
+    size_t compat_written = 0u;
+    if (hft_oo_compat_v1_serialize_state(pipeline, compat_buf, sizeof(compat_buf), &compat_written)) {
         return HFT_OO_RC_NINE_COMPAT_OVERFLOW_NOT_CAUGHT;
     }
 
@@ -356,14 +351,14 @@ int run_hft_oo_reference_pipeline(void) {
 
     // Tick 1030: Trade 20 lots on Bid #103 -> cold drain -> Tick 1060 expire #101 + cancel #103
     [vclk advanceBy:10ULL];
-    if (!hft_oo_pipeline_hot_step(pipeline, (struct hft_wire_frame){
+    if (!hft_step_ok([pipeline hotStep:(struct hft_wire_frame){
             .order_id      = 103ULL,
             .ttl_ticks     = 0ULL,
             .price_ticks   = 10002u,
             .qty_lots      = 20u,
             .msg_kind      = HFT_MSG_TRADE,
             .instrument_id = 1u,
-            .wire_seq      = 5u })) {
+            .wire_seq      = 5u }])) {
         return HFT_OO_RC_REF_TRADE_STEP_FAIL;
     }
 
@@ -373,21 +368,21 @@ int run_hft_oo_reference_pipeline(void) {
     }
 
     [vclk advanceBy:30ULL];
-    if (!hft_oo_pipeline_hot_step(pipeline, (struct hft_wire_frame){
+    if (!hft_step_ok([pipeline hotStep:(struct hft_wire_frame){
             .order_id      = 103ULL,
             .ttl_ticks     = 0ULL,
             .price_ticks   = 0u,
             .qty_lots      = 0u,
             .msg_kind      = HFT_MSG_CANCEL,
             .instrument_id = 1u,
-            .wire_seq      = 6u })) {
+            .wire_seq      = 6u }])) {
         return HFT_OO_RC_REF_CANCEL_STEP_FAIL;
     }
 
     static uint8_t final_vobj[256] veriObjC(aligned(8));
-    size_t final_vobj_len =
-        hft_oo_compat_v1_serialize_state(pipeline, final_vobj, sizeof(final_vobj));
-    if (final_vobj_len == 0u) {
+    size_t final_vobj_len = 0u;
+    if (!hft_oo_compat_v1_serialize_state(
+            pipeline, final_vobj, sizeof(final_vobj), &final_vobj_len)) {
         return HFT_OO_RC_REF_STATE_SERIALIZE_FAIL;
     }
 

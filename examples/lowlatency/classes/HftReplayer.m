@@ -204,10 +204,6 @@ static inline bool hft_replayer_bind_journal_bounds_(
     return self->state_build_count;
 }
 
-- (HftOrderBook *)book veriObjC(pure, nolatency) {
-    return self->book;
-}
-
 @end
 
 veriObjC(cold)

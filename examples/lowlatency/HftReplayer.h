@@ -33,7 +33,6 @@ veriObjC(sealed, final)
 - (uint64_t)lastTick veriObjC(pure, nolatency);
 - (uint16_t)ackedBatches veriObjC(pure, nolatency);
 - (uint32_t)stateBuildCount veriObjC(pure, nolatency);
-- (HftOrderBook *)book veriObjC(pure, nolatency);
 @end
 
 // Single thin C adapter required by Stable `<host/journal_replay.h>` (`rt_journal_replay_step_fn`).
