@@ -103,6 +103,96 @@ struct veriObjC(flat) hft_wire_frame {
 HFT_OO_STATIC_ASSERT(sizeof(struct hft_wire_frame) == HFT_OO_DMA_FRAME_BYTES,
                      "hft_wire_frame must be 32 bytes (fits VJOURNAL_RECORD_PAYLOAD_CAP)");
 
+veriObjC(pure, nolatency)
+static inline struct hft_wire_frame hft_frame_bid(
+    uint64_t order_id,
+    uint32_t price_ticks,
+    uint32_t qty_lots,
+    uint64_t ttl_ticks,
+    uint32_t wire_seq
+) {
+    return (struct hft_wire_frame){
+        .order_id      = order_id,
+        .ttl_ticks     = ttl_ticks,
+        .price_ticks   = price_ticks,
+        .qty_lots      = qty_lots,
+        .msg_kind      = HFT_MSG_ADD_BID,
+        .instrument_id = 1u,
+        .wire_seq      = wire_seq
+    };
+}
+
+veriObjC(pure, nolatency)
+static inline struct hft_wire_frame hft_frame_ask(
+    uint64_t order_id,
+    uint32_t price_ticks,
+    uint32_t qty_lots,
+    uint64_t ttl_ticks,
+    uint32_t wire_seq
+) {
+    return (struct hft_wire_frame){
+        .order_id      = order_id,
+        .ttl_ticks     = ttl_ticks,
+        .price_ticks   = price_ticks,
+        .qty_lots      = qty_lots,
+        .msg_kind      = HFT_MSG_ADD_ASK,
+        .instrument_id = 1u,
+        .wire_seq      = wire_seq
+    };
+}
+
+veriObjC(pure, nolatency)
+static inline struct hft_wire_frame hft_frame_modify(
+    uint64_t order_id,
+    uint32_t price_ticks,
+    uint32_t qty_lots,
+    uint32_t wire_seq
+) {
+    return (struct hft_wire_frame){
+        .order_id      = order_id,
+        .ttl_ticks     = 0ULL,
+        .price_ticks   = price_ticks,
+        .qty_lots      = qty_lots,
+        .msg_kind      = HFT_MSG_MODIFY_QTY,
+        .instrument_id = 1u,
+        .wire_seq      = wire_seq
+    };
+}
+
+veriObjC(pure, nolatency)
+static inline struct hft_wire_frame hft_frame_trade(
+    uint64_t order_id,
+    uint32_t price_ticks,
+    uint32_t qty_lots,
+    uint32_t wire_seq
+) {
+    return (struct hft_wire_frame){
+        .order_id      = order_id,
+        .ttl_ticks     = 0ULL,
+        .price_ticks   = price_ticks,
+        .qty_lots      = qty_lots,
+        .msg_kind      = HFT_MSG_TRADE,
+        .instrument_id = 1u,
+        .wire_seq      = wire_seq
+    };
+}
+
+veriObjC(pure, nolatency)
+static inline struct hft_wire_frame hft_frame_cancel(
+    uint64_t order_id,
+    uint32_t wire_seq
+) {
+    return (struct hft_wire_frame){
+        .order_id      = order_id,
+        .ttl_ticks     = 0ULL,
+        .price_ticks   = 0u,
+        .qty_lots      = 0u,
+        .msg_kind      = HFT_MSG_CANCEL,
+        .instrument_id = 1u,
+        .wire_seq      = wire_seq
+    };
+}
+
 typedef enum
 #ifdef __cplusplus
     : uint32_t

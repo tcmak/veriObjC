@@ -30,12 +30,8 @@ int run_pipeline_checkpoint_replay_to_journal(uint8_t *out_jnl, size_t jnl_cap, 
 
     // Epoch 1 (t = 2010): Seed Bid #1 (px=5000, qty=80, TTL=100) + Ask #2 (px=5010, qty=70, TTL=400)
     [vclk advanceBy:10ULL];
-    if (!hft_step_ok([pipeline enqueueWireFrame:(struct hft_wire_frame){
-            .order_id = 1ULL, .ttl_ticks = 100ULL, .price_ticks = 5000u,
-            .qty_lots = 80u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = 1u }]) ||
-        !hft_step_ok([pipeline enqueueWireFrame:(struct hft_wire_frame){
-            .order_id = 2ULL, .ttl_ticks = 400ULL, .price_ticks = 5010u,
-            .qty_lots = 70u, .msg_kind = HFT_MSG_ADD_ASK, .instrument_id = 1u, .wire_seq = 2u }]) ||
+    if (!hft_step_ok([pipeline enqueueWireFrame:hft_frame_bid(1ULL, 5000u, 80u, 100ULL, 1u)]) ||
+        !hft_step_ok([pipeline enqueueWireFrame:hft_frame_ask(2ULL, 5010u, 70u, 400ULL, 2u)]) ||
         !hft_step_ok([pipeline stepSteady])) {
         return 2;
     }
@@ -53,12 +49,8 @@ int run_pipeline_checkpoint_replay_to_journal(uint8_t *out_jnl, size_t jnl_cap, 
 
     // Epoch 2 (t = 2030): Add Bid #3 (px=5004, qty=40) + Trade 25 lots on Bid #3
     [vclk advanceBy:20ULL];
-    if (!hft_step_ok([pipeline enqueueWireFrame:(struct hft_wire_frame){
-            .order_id = 3ULL, .ttl_ticks = 400ULL, .price_ticks = 5004u,
-            .qty_lots = 40u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = 3u }]) ||
-        !hft_step_ok([pipeline enqueueWireFrame:(struct hft_wire_frame){
-            .order_id = 3ULL, .ttl_ticks = 0ULL, .price_ticks = 5004u,
-            .qty_lots = 25u, .msg_kind = HFT_MSG_TRADE, .instrument_id = 1u, .wire_seq = 4u }]) ||
+    if (!hft_step_ok([pipeline enqueueWireFrame:hft_frame_bid(3ULL, 5004u, 40u, 400ULL, 3u)]) ||
+        !hft_step_ok([pipeline enqueueWireFrame:hft_frame_trade(3ULL, 5004u, 25u, 4u)]) ||
         !hft_step_ok([pipeline stepSteady])) {
         return 4;
     }
@@ -81,10 +73,7 @@ int run_pipeline_checkpoint_replay_to_journal(uint8_t *out_jnl, size_t jnl_cap, 
 
     // Epoch 3 (t = 2120): Expire Bid #1 (deadline 2110) + Modify Ask #2 qty -> 90 + collect batch ack
     [vclk advanceBy:90ULL];
-    if (!hft_step_ok([pipeline enqueueWireFrame:(struct hft_wire_frame){
-            .order_id = 2ULL, .ttl_ticks = 0ULL, .price_ticks = 5010u,
-            .qty_lots = 90u, .msg_kind = HFT_MSG_MODIFY_QTY, .instrument_id = 1u, .wire_seq = 5u }]) ||
-        !hft_step_ok([pipeline stepSteady])) {
+    if (!hft_step_ok([pipeline hotStep:hft_frame_modify(2ULL, 5010u, 90u, 5u)])) {
         return 7;
     }
 

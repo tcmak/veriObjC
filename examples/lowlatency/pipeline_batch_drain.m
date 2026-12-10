@@ -28,15 +28,7 @@ static bool steady_feed_trade_and_poll(
     uint32_t lots,
     uint32_t wire_seq
 ) {
-    return hft_step_ok([pipeline hotStep:(struct hft_wire_frame){
-        .order_id      = order_id,
-        .ttl_ticks     = 0ULL,
-        .price_ticks   = price_ticks,
-        .qty_lots      = lots,
-        .msg_kind      = HFT_MSG_TRADE,
-        .instrument_id = 1u,
-        .wire_seq      = wire_seq
-    }]);
+    return hft_step_ok([pipeline hotStep:hft_frame_trade(order_id, price_ticks, lots, wire_seq)]);
 }
 
 veriObjC(cold, effect_io, effect_blocking)
@@ -66,14 +58,7 @@ int run_pipeline_batch_drain_with_metrics(
 
     // Seed resting Bid #501 of 100 lots at 9950
     [vclk advanceBy:5ULL];
-    if (!hft_step_ok([pipeline hotStep:(struct hft_wire_frame){
-            .order_id      = 501ULL,
-            .ttl_ticks     = 500ULL,
-            .price_ticks   = 9950u,
-            .qty_lots      = 100u,
-            .msg_kind      = HFT_MSG_ADD_BID,
-            .instrument_id = 1u,
-            .wire_seq      = 1u }])) {
+    if (!hft_step_ok([pipeline hotStep:hft_frame_bid(501ULL, 9950u, 100u, 500ULL, 1u)])) {
         return 2;
     }
 
