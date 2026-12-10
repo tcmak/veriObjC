@@ -1273,3 +1273,259 @@ bool hft_oo_probe_step7_slice_fixes(struct hft_oo_probe_step7_report *out_rep) {
         jnl_vobj, jnl_len, final_vobj, final_len, 1000ULL, NULL, NULL, NULL);
     return true;
 }
+
+veriObjC(cold, effect_io, effect_blocking)
+bool hft_oo_probe_fable1_honest_outcomes_and_backpressure(
+    struct hft_oo_probe_fable1_report *out_rep
+) {
+    if (!out_rep) {
+        return false;
+    }
+    __builtin_memset(out_rep, 0, sizeof(*out_rep));
+
+    // 1. Corrupt journal bytes passed to `prepareFullJournal:` / `prepareCheckpointJournal:` must fail
+    {
+        static uint8_t mem[8192] veriObjC(aligned(64));
+        struct veriobjc_stack arena;
+        veriobjc_stack_init(&arena, mem, sizeof(mem));
+        HftOrderBook *book     = veriobjc_alloc_sealed(HftOrderBook, &arena);
+        HftReplayer  *replayer = veriobjc_alloc_sealed(HftReplayer, &arena);
+        static struct hft_oo_persisted_state st;
+        uint8_t garbage[64] = { 0xDEu, 0xADu, 0xBEu, 0xEFu };
+        if (!book || !replayer || ![replayer initWithBook:book arena:&arena initialTicks:100ULL]) {
+            return false;
+        }
+        bool full_ok = [replayer prepareFullJournal:garbage len:sizeof(garbage) initialTicks:100ULL outState:&st];
+        bool ckpt_ok = [replayer prepareCheckpointJournal:garbage len:sizeof(garbage) workingState:&st];
+        out_rep->corrupt_journal_prepare_rejected = (!full_ok && !ckpt_ok);
+    }
+
+    // 2. Forged `HFT_JSRC_TIMER_EXPIRE` for an inactive order must abort replay
+    {
+        static HftOoTrafficJournal forged_jnl;
+        vjournal_init(&forged_jnl, (vticks){ .raw = 500ULL });
+        struct hft_timer_expire_jrec bogus_exp = { .order_id = 404404ULL };
+        if (vjournal_append_raw(
+                &forged_jnl, (vticks){ .raw = 510ULL },
+                VJOURNAL_SRC_SPSC, HFT_JSRC_TIMER_EXPIRE,
+                &bogus_exp, (uint32_t)sizeof(bogus_exp)) != VJOURNAL_OK) {
+            return false;
+        }
+        static uint8_t jnl_bytes[8192] veriObjC(aligned(8));
+        size_t jnl_len = 0u;
+        if (vjournal_to_bytes(&forged_jnl, jnl_bytes, sizeof(jnl_bytes), &jnl_len) != VJOURNAL_OK) {
+            return false;
+        }
+
+        static uint8_t mem[8192] veriObjC(aligned(64));
+        struct veriobjc_stack arena;
+        veriobjc_stack_init(&arena, mem, sizeof(mem));
+        HftOrderBook *book     = veriobjc_alloc_sealed(HftOrderBook, &arena);
+        HftReplayer  *replayer = veriobjc_alloc_sealed(HftReplayer, &arena);
+        static struct hft_oo_persisted_state st;
+        static uint8_t empty_final[4096] veriObjC(aligned(8));
+        if (!book || !replayer || ![replayer initWithBook:book arena:&arena initialTicks:500ULL]) {
+            return false;
+        }
+        if (![replayer buildFinalState:&st]) {
+            return false;
+        }
+        st.summary.last_tick = 510ULL;
+        size_t empty_final_len = veriobjc_to_bytes(
+            &st, (uint32_t)sizeof(st), HFT_OO_SCHEMA_VERSION,
+            HFT_OO_BOOK_SNAPSHOT_TAG, empty_final, sizeof(empty_final));
+        if (![replayer prepareFullJournal:jnl_bytes len:jnl_len initialTicks:500ULL outState:&st]) {
+            return false;
+        }
+        struct hft_oo_replayer_cb_box box = { .replayer = replayer };
+        struct rt_journal_replay_report rep = {};
+        enum rt_journal_replay_status rc = rt_journal_replay_and_verify_vobj(
+            jnl_bytes, jnl_len, hft_oo_replayer_step_adapter, &box,
+            &st, sizeof(st), HFT_OO_SCHEMA_VERSION, HFT_OO_BOOK_SNAPSHOT_TAG,
+            empty_final, empty_final_len, &rep);
+        out_rep->forged_timer_expire_aborted_replay = (rc == RT_JOURNAL_REPLAY_ERR_CALLBACK_ABORT);
+    }
+
+    // 3. `modifyOrder:` with `qty_lots == 0` must refuse and never leave an active 0-qty order
+    {
+        static uint8_t mem[8192] veriObjC(aligned(64));
+        struct veriobjc_stack arena;
+        veriobjc_stack_init(&arena, mem, sizeof(mem));
+        HftOrderBook *book = veriobjc_alloc_sealed(HftOrderBook, &arena);
+        if (!book || ![book initWithArena:&arena startTick:(vticks){ .raw = 100ULL }]) {
+            return false;
+        }
+        HftBookAddResult add_r = [book addOrder:(struct hft_ev_add_payload){
+                                                    .order_id = 77ULL, .ttl_ticks = 0ULL,
+                                                    .price_ticks = 5000u, .qty_lots = 35u }
+                                           side:HFT_SIDE_BID
+                                             at:(vticks){ .raw = 105ULL }];
+        if (!vresult_is_ok(add_r)) {
+            return false;
+        }
+        (void)vresult_unwrap_checked(add_r);
+        HftBookOpResult mod_zero = [book modifyOrder:(struct hft_ev_mod_payload){
+            .order_id = 77ULL, .price_ticks = 5000u, .qty_lots = 0u }];
+        out_rep->zero_qty_modify_rejected = !vresult_is_ok(mod_zero);
+        struct hft_book_snapshot_v1 snap = {};
+        if (![book computeSnapshot:&snap]) {
+            return false;
+        }
+        out_rep->active_order_qty_after_zero_modify = snap.best_bid_lots;
+    }
+
+    // 4. Replayed journal with unknown cancel passes with matching counters
+    {
+        static uint8_t arena_backing[65536] veriObjC(aligned(64));
+        varena_cap boot_cap;
+        struct veriobjc_stack boot_arena;
+        if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
+            return false;
+        }
+        VVirtualClock *vclk = veriobjc_alloc_sealed(VVirtualClock, &boot_arena);
+        if (!vclk) {
+            return false;
+        }
+        [vclk initAtTicks:1000ULL];
+        HftFeedPipeline *pipeline = hft_oo_create_pipeline(&boot_arena, boot_cap, vclk, 1000ULL);
+        if (!pipeline) {
+            return false;
+        }
+        [vclk advanceBy:5ULL];
+        if (!hft_step_ok([pipeline hotStep:(struct hft_wire_frame){
+                .order_id = 90909ULL, .ttl_ticks = 0ULL, .price_ticks = 0u,
+                .qty_lots = 0u, .msg_kind = HFT_MSG_CANCEL, .instrument_id = 1u, .wire_seq = 1u }])) {
+            return false;
+        }
+        out_rep->live_unknown_cancels = [pipeline unknownCancelCount];
+        static uint8_t final_vobj[4096] veriObjC(aligned(8));
+        size_t final_len = 0u;
+        static uint8_t jnl_vobj[8192] veriObjC(aligned(8));
+        size_t jnl_len = 0u;
+        if (!probe_export_state_and_journal_(
+                pipeline, final_vobj, sizeof(final_vobj), &final_len,
+                jnl_vobj, sizeof(jnl_vobj), &jnl_len)) {
+            return false;
+        }
+        static struct hft_oo_persisted_state st_rb;
+        out_rep->unknown_cancel_replay_ok = probe_verify_oo_full_replay_(
+            jnl_vobj, jnl_len, final_vobj, final_len, 1000ULL, &st_rb, NULL, NULL);
+        out_rep->replayed_unknown_cancels = st_rb.unknown_cancel_count;
+    }
+
+    // 5. Audit channel full before RX batch: trade frame stays in rx_ring, journal & book unchanged;
+    //    draining cold audit and stepping again applies the trade cleanly!
+    {
+        static uint8_t arena_backing[65536] veriObjC(aligned(64));
+        varena_cap boot_cap;
+        struct veriobjc_stack boot_arena;
+        if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
+            return false;
+        }
+        VVirtualClock *vclk = veriobjc_alloc_sealed(VVirtualClock, &boot_arena);
+        if (!vclk) {
+            return false;
+        }
+        [vclk initAtTicks:2000ULL];
+        HftFeedPipeline *pipeline = hft_oo_create_pipeline(&boot_arena, boot_cap, vclk, 2000ULL);
+        if (!pipeline) {
+            return false;
+        }
+        uint32_t seq = 1u;
+        [vclk advanceBy:5ULL];
+        // Resting bid of 200 lots at 9900
+        if (!hft_step_ok([pipeline hotStep:(struct hft_wire_frame){
+                .order_id = 800ULL, .ttl_ticks = 0ULL, .price_ticks = 9900u,
+                .qty_lots = 200u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = seq++ }])) {
+            return false;
+        }
+        // Fill all 16 slots of the cold audit request channel via 16 trades of 5 lots each (80 lots filled -> 120 remaining)
+        for (uint32_t i = 0u; i < HFT_OO_AUDIT_CHANNEL_CAP; ++i) {
+            [vclk advanceBy:1ULL];
+            if (!hft_step_ok([pipeline hotStep:(struct hft_wire_frame){
+                    .order_id = 800ULL, .ttl_ticks = 0ULL, .price_ticks = 9900u,
+                    .qty_lots = 5u, .msg_kind = HFT_MSG_TRADE, .instrument_id = 1u, .wire_seq = seq++ }])) {
+                return false;
+            }
+        }
+        static uint8_t jnl_before[16384] veriObjC(aligned(8));
+        size_t jnl_len_before = 0u;
+        if (![pipeline exportJournalVobj:jnl_before cap:sizeof(jnl_before) written:&jnl_len_before]) {
+            return false;
+        }
+
+        // 17th trade while audit channel has 0 room -> must back-pressure without popping rx_ring!
+        [vclk advanceBy:1ULL];
+        HftStepResult stalled = [pipeline hotStep:(struct hft_wire_frame){
+            .order_id = 800ULL, .ttl_ticks = 0ULL, .price_ticks = 9900u,
+            .qty_lots = 20u, .msg_kind = HFT_MSG_TRADE, .instrument_id = 1u, .wire_seq = seq++ }];
+        out_rep->audit_full_step_returned_err = !vresult_is_ok(stalled);
+
+        static uint8_t jnl_during[16384] veriObjC(aligned(8));
+        size_t jnl_len_during = 0u;
+        if (![pipeline exportJournalVobj:jnl_during cap:sizeof(jnl_during) written:&jnl_len_during]) {
+            return false;
+        }
+        out_rep->audit_full_journal_bytes_delta = (uint32_t)(jnl_len_during - jnl_len_before);
+
+        struct hft_book_snapshot_v1 snap_during = {};
+        if (![pipeline computeSnapshot:&snap_during]) {
+            return false;
+        }
+        out_rep->audit_full_book_lots_during_stall = snap_during.best_bid_lots;
+
+        // Drain cold audit channel, then step again WITHOUT re-enqueuing -> buffered frame applies (120 - 20 = 100 lots)!
+        uint32_t cold_n = 0u;
+        if (![pipeline drainColdAuditOnce:&cold_n] || cold_n != HFT_OO_AUDIT_CHANNEL_CAP) {
+            return false;
+        }
+        [vclk advanceBy:1ULL];
+        if (hft_step_ok([pipeline stepSteady])) {
+            struct hft_book_snapshot_v1 snap_after = {};
+            if ([pipeline computeSnapshot:&snap_after]) {
+                out_rep->audit_full_book_lots_after_drain_retry = snap_after.best_bid_lots;
+            }
+        }
+    }
+
+    // 6. Journal full before RX batch: frame must stay in `rx_ring` (not silently dropped!)
+    {
+        static uint8_t arena_mem[65536] veriObjC(aligned(64));
+        struct veriobjc_stack arena;
+        veriobjc_stack_init(&arena, arena_mem, sizeof(arena_mem));
+        HftOrderBook            *book    = veriobjc_alloc_sealed(HftOrderBook, &arena);
+        HftLedger               *ledger  = veriobjc_alloc_sealed(HftLedger, &arena);
+        HftAuditChannel         *audit   = veriobjc_alloc_sealed(HftAuditChannel, &arena);
+        HftMarketDataRxPollable *rx_poll = veriobjc_alloc_sealed(HftMarketDataRxPollable, &arena);
+        if (!book || !ledger || !audit || !rx_poll ||
+            ![book initWithArena:&arena startTick:(vticks){ .raw = 100ULL }] ||
+            ![audit initChannel]) {
+            return false;
+        }
+        [ledger initAtTick:(vticks){ .raw = 100ULL }];
+        if (![rx_poll initWithBook:book ledger:ledger audit:audit]) {
+            return false;
+        }
+        for (uint32_t i = 0u; i < HFT_OO_JOURNAL_RECORD_CAP; ++i) {
+            if (!vresult_is_ok([ledger recordTimerExpiry:1ULL + i at:(vticks){ .raw = 101ULL + i }])) {
+                return false;
+            }
+        }
+        if (!hft_step_ok([rx_poll enqueueWireFrame:(struct hft_wire_frame){
+                .order_id = 55ULL, .ttl_ticks = 0ULL, .price_ticks = 9000u,
+                .qty_lots = 10u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = 1u }])) {
+            return false;
+        }
+        HftPollResult pr = [rx_poll poll:(vticks){ .raw = 500ULL } budget:8u];
+        if (!vresult_is_ok(pr)) {
+            // Re-init ledger with fresh room and poll again WITHOUT re-enqueuing: if the frame was preserved in rx_ring, drained == 1!
+            [ledger initAtTick:(vticks){ .raw = 500ULL }];
+            HftPollResult retry = [rx_poll poll:(vticks){ .raw = 501ULL } budget:8u];
+            if (vresult_is_ok(retry)) {
+                out_rep->journal_full_rx_frames_preserved = vresult_unwrap_checked(retry);
+            }
+        }
+    }
+
+    return true;
+}

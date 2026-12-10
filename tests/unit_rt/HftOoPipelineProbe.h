@@ -127,8 +127,24 @@ struct hft_oo_probe_step7_report {
     bool     replay_ok;
 };
 
+struct hft_oo_probe_fable1_report {
+    bool     corrupt_journal_prepare_rejected;
+    bool     forged_timer_expire_aborted_replay;
+    bool     zero_qty_modify_rejected;
+    uint32_t active_order_qty_after_zero_modify;
+    bool     audit_full_step_returned_err;
+    uint32_t audit_full_journal_bytes_delta;
+    uint32_t audit_full_book_lots_during_stall;
+    uint32_t audit_full_book_lots_after_drain_retry;
+    uint32_t journal_full_rx_frames_preserved;
+    uint32_t live_unknown_cancels;
+    uint32_t replayed_unknown_cancels;
+    bool     unknown_cancel_replay_ok;
+};
+
 bool hft_oo_probe_step2_journal_first_all_sources(struct hft_oo_probe_step2_report *out_rep);
 bool hft_oo_probe_step7_slice_fixes(struct hft_oo_probe_step7_report *out_rep);
+bool hft_oo_probe_fable1_honest_outcomes_and_backpressure(struct hft_oo_probe_fable1_report *out_rep);
 
 #ifdef __cplusplus
 }

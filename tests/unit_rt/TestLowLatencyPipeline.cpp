@@ -465,3 +465,20 @@ TEST(LowLatencyPipelineTests, Step7UnknownModifyCancelTradeEmitZeroTobTicks) {
     CHECK_EQUAL(4u, rep.dropped_tob_ticks_after_burst);
     CHECK_TRUE(rep.replay_ok);
 }
+
+TEST(LowLatencyPipelineTests, FableReview1HonestOutcomesRejectionsAndRxBackpressure) {
+    struct hft_oo_probe_fable1_report rep = {};
+    CHECK_TRUE(hft_oo_probe_fable1_honest_outcomes_and_backpressure(&rep));
+    CHECK_TRUE(rep.corrupt_journal_prepare_rejected);
+    CHECK_TRUE(rep.forged_timer_expire_aborted_replay);
+    CHECK_TRUE(rep.zero_qty_modify_rejected);
+    CHECK_EQUAL(35u, rep.active_order_qty_after_zero_modify);
+    CHECK_EQUAL(1u, rep.live_unknown_cancels);
+    CHECK_EQUAL(1u, rep.replayed_unknown_cancels);
+    CHECK_TRUE(rep.unknown_cancel_replay_ok);
+    CHECK_TRUE(rep.audit_full_step_returned_err);
+    CHECK_EQUAL(0u, rep.audit_full_journal_bytes_delta);
+    CHECK_EQUAL(120u, rep.audit_full_book_lots_during_stall);
+    CHECK_EQUAL(100u, rep.audit_full_book_lots_after_drain_retry);
+    CHECK_EQUAL(1u, rep.journal_full_rx_frames_preserved);
+}
