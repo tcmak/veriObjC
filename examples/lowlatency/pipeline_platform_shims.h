@@ -68,6 +68,18 @@ static inline void hft_shim_cold_yield_or_wait(void *raw_ctx) {
     sys0_lfence();
 }
 
+veriObjC(cold, effect_io, effect_blocking)
+static inline void hft_shim_cold_yield_or_wait_oo(void *raw_ctx) {
+    if (!raw_ctx) {
+        return;
+    }
+    struct hft_shim_wait_ctx bm_cfg;
+    sys0_memcpy(&bm_cfg, raw_ctx, sizeof(bm_cfg));
+    bm_cfg.wait_calls++;
+    sys0_memcpy(raw_ctx, &bm_cfg, sizeof(bm_cfg));
+    sys0_lfence();
+}
+
 static inline enum hft_shim_replay_status hft_shim_verify_state_bytes_bm_(
     const void *actual_payload,
     uint32_t elem_size,
@@ -295,6 +307,17 @@ typedef struct rt_batch_os_wait_config hft_shim_wait_ctx;
 veriObjC(cold, effect_io, effect_blocking)
 static inline void hft_shim_cold_yield_or_wait(void *raw_ctx) {
     rt_batch_os_yield_or_sleep_cold(raw_ctx);
+}
+
+veriObjC(cold, effect_io, effect_blocking)
+static inline void hft_shim_cold_yield_or_wait_oo(void *raw_ctx) {
+    if (!raw_ctx) {
+        return;
+    }
+    struct rt_batch_os_wait_config host_cfg;
+    __builtin_memcpy(&host_cfg, raw_ctx, sizeof(host_cfg));
+    rt_batch_os_yield_or_sleep_cold(&host_cfg);
+    __builtin_memcpy(raw_ctx, &host_cfg, sizeof(host_cfg));
 }
 
 veriObjC(cold, effect_io)

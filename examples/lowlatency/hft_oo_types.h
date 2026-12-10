@@ -359,6 +359,14 @@ struct hft_ledger_checkpoint_out {
     uint64_t *seq;
 };
 
+struct veriObjC(flat) hft_oo_cold_wait_config {
+    uint32_t sleep_ns;
+    uint32_t reserved_pad;
+    uint64_t wait_calls;
+};
+HFT_OO_STATIC_ASSERT(sizeof(struct hft_oo_cold_wait_config) == 16u,
+                     "hft_oo_cold_wait_config must be 16 bytes with zero implicit padding");
+
 // --- Cold Boot Arena Helper ------------------------------------------------
 
 veriObjC(cold, effect_io)

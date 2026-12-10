@@ -366,5 +366,17 @@ for ll_cls_hdr in \
 done
 echo "[PASS] Zero @implementation blocks in examples/lowlatency/*.h; all 11 split headers parse standalone."
 
+# 8. Step 8 Satellite OO Migration Gate: satellites drive HftFeedPipeline, never frozen feed_book_pipeline.h
+if grep -nE 'feed_book_pipeline\.h|hft_pipeline_ctx' \
+    "$REPO_ROOT/examples/lowlatency/pipeline_batch_drain.m" \
+    "$REPO_ROOT/examples/lowlatency/pipeline_checkpoint_replay.m" >/dev/null 2>&1; then
+    echo "[FAIL] Satellite low-latency example still depends on frozen callback baseline feed_book_pipeline.h!"
+    grep -nE 'feed_book_pipeline\.h|hft_pipeline_ctx' \
+        "$REPO_ROOT/examples/lowlatency/pipeline_batch_drain.m" \
+        "$REPO_ROOT/examples/lowlatency/pipeline_checkpoint_replay.m" || true
+    exit 1
+fi
+echo "[PASS] Both low-latency pipeline satellites drive HftFeedPipeline (zero feed_book_pipeline.h dependency)."
+
 echo "=== All Examples Smoke & Acceptance Tests Passed! ==="
 exit 0

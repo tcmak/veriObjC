@@ -53,6 +53,7 @@ veriObjC(sealed, final)
 - (uint32_t)unknownCancelCount veriObjC(nolatency);
 - (uint32_t)unknownTradeCount veriObjC(nolatency);
 - (uint32_t)droppedTobTickCount veriObjC(nolatency);
+- (uint64_t)coldPersistedLots veriObjC(pure, nolatency);
 
 - (bool)capturePersistedState:(struct hft_oo_persisted_state *)out_state veriObjC(nolatency);
 - (bool)computeSnapshot:(struct hft_book_snapshot_v1 *)out_snap veriObjC(nolatency);
@@ -66,6 +67,8 @@ veriObjC(sealed, final)
 - (bool)exportJournalVobj:(void *)out_buf
                       cap:(size_t)out_cap
                   written:(size_t *)out_written veriObjC(nolatency);
+- (bool)drainColdAuditWithWait:(struct hft_oo_cold_wait_config *)wait_cfg
+                    outDrained:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking);
 - (bool)drainColdAuditOnce:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking);
 
 // Compat-V1 hooks only — delete with `feed_book_pipeline_compat_v1.h` in Tasks 7f.8 / 7f.9:

@@ -5,7 +5,20 @@ extern "C" {
 #include "veriobjc_runtime.h"
 }
 
-// Hosted vs. bare-metal shim journal-equivalence probes (Task 7f.2)
+// Hosted vs. bare-metal shim journal-equivalence probes (Task 7f.2 & Step 8 OO Migration)
+struct hft_batch_drain_metrics {
+    uint32_t first_drained;
+    uint32_t second_drained;
+    uint64_t wait_calls;
+    uint64_t persisted_lots;
+    uint16_t acked_batches;
+    uint16_t _pad;
+    uint32_t best_bid_lots;
+};
+extern "C" int hft_probe_batch_drain_hosted_metrics(
+    uint8_t *out_buf, size_t cap, size_t *out_len, struct hft_batch_drain_metrics *out_metrics);
+extern "C" int hft_probe_batch_drain_baremetal_metrics(
+    uint8_t *out_buf, size_t cap, size_t *out_len, struct hft_batch_drain_metrics *out_metrics);
 extern "C" int hft_probe_batch_drain_hosted_journal(uint8_t *out_buf, size_t cap, size_t *out_len);
 extern "C" int hft_probe_batch_drain_baremetal_journal(uint8_t *out_buf, size_t cap, size_t *out_len);
 extern "C" int hft_probe_ckpt_replay_hosted_journal(uint8_t *out_buf, size_t cap, size_t *out_len);
@@ -84,11 +97,25 @@ TEST(RtFreestandingMemTests, HostedAndBareMetalShimsEmitIdenticalJournalBytes) {
     alignas(8) uint8_t jnl_bm_batch[8192];
     size_t len_hosted_batch = 0u;
     size_t len_bm_batch = 0u;
+    struct hft_batch_drain_metrics m_hosted = {};
+    struct hft_batch_drain_metrics m_bm     = {};
 
-    CHECK_EQUAL(0, hft_probe_batch_drain_hosted_journal(
-                       jnl_hosted_batch, sizeof(jnl_hosted_batch), &len_hosted_batch));
-    CHECK_EQUAL(0, hft_probe_batch_drain_baremetal_journal(
-                       jnl_bm_batch, sizeof(jnl_bm_batch), &len_bm_batch));
+    CHECK_EQUAL(0, hft_probe_batch_drain_hosted_metrics(
+                       jnl_hosted_batch, sizeof(jnl_hosted_batch), &len_hosted_batch, &m_hosted));
+    CHECK_EQUAL(0, hft_probe_batch_drain_baremetal_metrics(
+                       jnl_bm_batch, sizeof(jnl_bm_batch), &len_bm_batch, &m_bm));
+    CHECK_EQUAL(2u, m_hosted.first_drained);
+    CHECK_EQUAL(0u, m_hosted.second_drained);
+    CHECK_EQUAL(1ULL, m_hosted.wait_calls);
+    CHECK_EQUAL(75ULL, m_hosted.persisted_lots);
+    CHECK_EQUAL(2u, m_hosted.acked_batches);
+    CHECK_EQUAL(25u, m_hosted.best_bid_lots);
+    CHECK_EQUAL(m_hosted.first_drained, m_bm.first_drained);
+    CHECK_EQUAL(m_hosted.second_drained, m_bm.second_drained);
+    CHECK_EQUAL(m_hosted.wait_calls, m_bm.wait_calls);
+    CHECK_EQUAL(m_hosted.persisted_lots, m_bm.persisted_lots);
+    CHECK_EQUAL(m_hosted.acked_batches, m_bm.acked_batches);
+    CHECK_EQUAL(m_hosted.best_bid_lots, m_bm.best_bid_lots);
     CHECK_TRUE(len_hosted_batch > sizeof(struct veriobjc_tape_header));
     CHECK_EQUAL(len_hosted_batch, len_bm_batch);
     CHECK_EQUAL(0, memcmp(jnl_hosted_batch, jnl_bm_batch, len_hosted_batch));

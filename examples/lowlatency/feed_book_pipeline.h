@@ -1,10 +1,10 @@
 #pragma once
 // ---------------------------------------------------------------------------
 // feed_book_pipeline.h — FROZEN CALLBACK BASELINE (Block 7b Reference)
-// Status (Step 8 / A3): Frozen C/callback baseline retained for comparison,
-//   survivor-baseline diffing, and deferred `pipeline_batch_drain.m` (`LG-017`);
+// Status (Step 8): Frozen C/callback baseline retained ONLY for `pipeline.m`
+//   comparison and committed `survivor_7b_pipeline_v1.txt` diffing;
 //   scheduled for removal in Tasks `7f.8`/`7f.9` after golden regeneration.
-//   All new low-latency code MUST use `feed_book_pipeline_oo.h`.
+//   All other low-latency examples (`pipeline_oo.m` & satellites) use `feed_book_pipeline_oo.h`.
 // ---------------------------------------------------------------------------
 
 #include "veriobjc_runtime.h"

@@ -109,6 +109,10 @@
     return self->rx_poll ? [self->rx_poll droppedTobTickCount] : 0u;
 }
 
+- (uint64_t)coldPersistedLots veriObjC(pure, nolatency) {
+    return self->audit ? [self->audit coldPersistedLots] : 0ULL;
+}
+
 - (HftOrderBook *)orderBook veriObjC(pure, nolatency) {
     return self->book;
 }
@@ -195,11 +199,17 @@
     return [self->ledger exportJournalVobj:out_buf cap:out_cap written:out_written];
 }
 
-- (bool)drainColdAuditOnce:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking) {
+- (bool)drainColdAuditWithWait:(struct hft_oo_cold_wait_config *)wait_cfg
+                    outDrained:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking) {
     if (!out_drained || !self->runloop || !self->audit) {
         return false;
     }
-    return [self->audit drainColdOnce:out_drained];
+    return [self->audit drainColdWithWait:wait_cfg outDrained:out_drained];
+}
+
+- (bool)drainColdAuditOnce:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking) {
+    return [self drainColdAuditWithWait:(struct hft_oo_cold_wait_config *)NULL
+                             outDrained:out_drained];
 }
 
 @end

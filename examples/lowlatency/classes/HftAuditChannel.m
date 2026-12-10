@@ -1,4 +1,5 @@
 #include "../HftAuditChannel.h"
+#include "../pipeline_platform_shims.h"
 
 static inline bool hft_oo_cold_audit_handler_(const void *req_raw, void *resp_raw, void *ctx) {
     const struct hft_audit_req *req = (const struct hft_audit_req *)req_raw;
@@ -31,6 +32,10 @@ static inline bool hft_oo_cold_audit_handler_(const void *req_raw, void *resp_ra
     return self->exchange.resp_chan.head - self->exchange.resp_chan.tail;
 }
 
+- (uint64_t)coldPersistedLots veriObjC(pure, nolatency) {
+    return self->cold_persisted_lots;
+}
+
 - (HftAuditResult)submitSteadyFill:(struct hft_audit_req)req veriObjC(nolatency) {
     if (vbatch_submit_steady(&self->exchange, req) != VBATCH_OK) {
         return vresult_err(HftAuditResult, HFT_AUDIT_ERR_CHANNEL_FULL);
@@ -47,13 +52,21 @@ static inline bool hft_oo_cold_audit_handler_(const void *req_raw, void *resp_ra
     return vbatch_poll_completions_steady(&self->exchange, out_acks, cap, out_drained) == VBATCH_OK;
 }
 
-- (bool)drainColdOnce:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking) {
+- (bool)drainColdWithWait:(struct hft_oo_cold_wait_config *)wait_cfg
+               outDrained:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking) {
     if (!out_drained) {
         return false;
     }
+    vbatch_cold_wait_fn wait_fn =
+        wait_cfg ? hft_shim_cold_yield_or_wait_oo : (vbatch_cold_wait_fn)NULL;
     return vbatch_cold_drain_batch(
                &self->exchange, HFT_OO_AUDIT_CHANNEL_CAP, hft_oo_cold_audit_handler_,
-               &self->cold_persisted_lots, NULL, NULL, out_drained) == VBATCH_OK;
+               &self->cold_persisted_lots, wait_fn, wait_cfg, out_drained) == VBATCH_OK;
+}
+
+- (bool)drainColdOnce:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking) {
+    return [self drainColdWithWait:(struct hft_oo_cold_wait_config *)NULL
+                        outDrained:out_drained];
 }
 
 @end
