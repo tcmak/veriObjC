@@ -1541,3 +1541,156 @@ bool hft_oo_probe_fable1_honest_outcomes_and_backpressure(
 
     return true;
 }
+
+
+veriObjC(cold, effect_io, effect_blocking)
+bool hft_oo_probe_fable2_checkpoint_preserves_tick_and_acks(
+    struct hft_oo_probe_fable2_report *out_rep
+) {
+    if (!out_rep) {
+        return false;
+    }
+    __builtin_memset(out_rep, 0, sizeof(*out_rep));
+
+    static uint8_t arena_backing[65536] veriObjC(aligned(64));
+    varena_cap boot_cap;
+    struct veriobjc_stack boot_arena;
+    if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
+        return false;
+    }
+    VVirtualClock *vclk = veriobjc_alloc_sealed(VVirtualClock, &boot_arena);
+    if (!vclk) {
+        return false;
+    }
+    [vclk initAtTicks:3000ULL];
+    HftFeedPipeline *pipeline = hft_oo_create_pipeline(&boot_arena, boot_cap, vclk, 3000ULL);
+    if (!pipeline) {
+        return false;
+    }
+
+    // 1. Add Bid #1 at t = 3010, Trade 20 lots at t = 3020, drain cold audit, and step at t = 3030
+    //    so `acked_batches == 1` and `last_tick == 3030` BEFORE marking the checkpoint!
+    [vclk advanceBy:10ULL];
+    if (!hft_step_ok([pipeline hotStep:(struct hft_wire_frame){
+            .order_id = 1ULL, .ttl_ticks = 0ULL, .price_ticks = 10000u,
+            .qty_lots = 50u, .msg_kind = HFT_MSG_ADD_BID, .instrument_id = 1u, .wire_seq = 1u }])) {
+        return false;
+    }
+    [vclk advanceBy:10ULL];
+    if (!hft_step_ok([pipeline hotStep:(struct hft_wire_frame){
+            .order_id = 1ULL, .ttl_ticks = 0ULL, .price_ticks = 10000u,
+            .qty_lots = 20u, .msg_kind = HFT_MSG_TRADE, .instrument_id = 1u, .wire_seq = 2u }])) {
+        return false;
+    }
+    uint32_t cold_n = 0u;
+    if (![pipeline drainColdAuditOnce:&cold_n] || cold_n != 1u) {
+        return false;
+    }
+    [vclk advanceBy:10ULL];
+    if (!hft_step_ok([pipeline stepSteady])) {
+        return false;
+    }
+
+    struct hft_book_snapshot_v1 snap_at_ckpt = {};
+    if (![pipeline computeSnapshot:&snap_at_ckpt]) {
+        return false;
+    }
+    out_rep->ckpt_tick          = snap_at_ckpt.last_tick;
+    out_rep->ckpt_acked_batches = snap_at_ckpt.acked_batches;
+
+    static uint8_t ckpt_vobj[4096] veriObjC(aligned(8));
+    size_t ckpt_len = 0u;
+    uint64_t ckpt_seq = 0ULL;
+    if (![pipeline markCheckpointSteady:ckpt_vobj cap:sizeof(ckpt_vobj) written:&ckpt_len seq:&ckpt_seq]) {
+        return false;
+    }
+
+    // 2. Post-checkpoint event at the SAME tick (t = 3030) with NO further batch acks:
+    //    both `last_tick == 3030` and `acked_batches == 1` from the checkpoint must survive!
+    if (!hft_step_ok([pipeline hotStep:(struct hft_wire_frame){
+            .order_id = 2ULL, .ttl_ticks = 0ULL, .price_ticks = 10010u,
+            .qty_lots = 40u, .msg_kind = HFT_MSG_ADD_ASK, .instrument_id = 1u, .wire_seq = 3u }])) {
+        return false;
+    }
+
+    static uint8_t final_vobj[4096] veriObjC(aligned(8));
+    size_t final_len = 0u;
+    static uint8_t jnl_vobj[16384] veriObjC(aligned(8));
+    size_t jnl_len = 0u;
+    if (!probe_export_state_and_journal_(
+            pipeline, final_vobj, sizeof(final_vobj), &final_len,
+            jnl_vobj, sizeof(jnl_vobj), &jnl_len)) {
+        return false;
+    }
+
+    // A. Shim-driven checkpoint replay
+    {
+        static uint8_t mem_rb[8192] veriObjC(aligned(64));
+        struct veriobjc_stack arena_rb;
+        veriobjc_stack_init(&arena_rb, mem_rb, sizeof(mem_rb));
+        HftOrderBook *rb       = veriobjc_alloc_sealed(HftOrderBook, &arena_rb);
+        HftReplayer  *replayer = veriobjc_alloc_sealed(HftReplayer, &arena_rb);
+        static struct hft_oo_persisted_state st_ckpt;
+        if (!rb || !replayer ||
+            ![replayer initWithBook:rb arena:&arena_rb initialTicks:0ULL] ||
+            ![replayer prepareCheckpointJournal:jnl_vobj len:jnl_len workingState:&st_ckpt]) {
+            return false;
+        }
+        struct hft_oo_replayer_cb_box box = { .replayer = replayer };
+        struct rt_journal_replay_report rep = {};
+        if (rt_journal_replay_from_checkpoint_vobj(
+                jnl_vobj, jnl_len, (uint32_t)ckpt_seq, ckpt_vobj, ckpt_len,
+                hft_oo_replayer_step_adapter, &box,
+                &st_ckpt, sizeof(st_ckpt), HFT_OO_SCHEMA_VERSION, HFT_OO_BOOK_SNAPSHOT_TAG,
+                final_vobj, final_len, &rep) == RT_JOURNAL_REPLAY_OK) {
+            out_rep->shim_ckpt_replay_ok         = true;
+            out_rep->shim_replayed_last_tick     = st_ckpt.summary.last_tick;
+            out_rep->shim_replayed_acked_batches = st_ckpt.summary.acked_batches;
+        }
+    }
+
+    // B. Direct OO `HftReplayer` caller: caller unpacks `ckpt_vobj` into `working_st` FIRST,
+    //    then calls `prepareCheckpointJournal:len:workingState:` and steps post-checkpoint records.
+    //    If `prepareCheckpointJournal:` zeroes `working_st`, `acked_batches == 1` and active Bid #1 are lost!
+    {
+        static uint8_t mem_rb[8192] veriObjC(aligned(64));
+        struct veriobjc_stack arena_rb;
+        veriobjc_stack_init(&arena_rb, mem_rb, sizeof(mem_rb));
+        HftOrderBook *rb       = veriobjc_alloc_sealed(HftOrderBook, &arena_rb);
+        HftReplayer  *replayer = veriobjc_alloc_sealed(HftReplayer, &arena_rb);
+        static struct hft_oo_persisted_state working_st;
+        uint32_t elem_cnt = 0u;
+        const struct hft_oo_persisted_state *unpacked =
+            (const struct hft_oo_persisted_state *)veriobjc_from_bytes(
+                ckpt_vobj, ckpt_len, HFT_OO_BOOK_SNAPSHOT_TAG,
+                (uint32_t)sizeof(struct hft_oo_persisted_state), &elem_cnt);
+        if (!rb || !replayer || !unpacked || elem_cnt != 1u) {
+            return false;
+        }
+        working_st = *unpacked;
+        if (![replayer initWithBook:rb arena:&arena_rb initialTicks:0ULL] ||
+            ![replayer prepareCheckpointJournal:jnl_vobj len:jnl_len workingState:&working_st]) {
+            return false;
+        }
+        uint32_t rec_cnt = 0u;
+        const struct veriobjc_journal_record_v1 *recs =
+            (const struct veriobjc_journal_record_v1 *)veriobjc_from_bytes(
+                jnl_vobj, jnl_len, VERIOBJC_JOURNAL_V1_TAG,
+                (uint32_t)sizeof(struct veriobjc_journal_record_v1), &rec_cnt);
+        if (!recs) {
+            return false;
+        }
+        bool ok = true;
+        for (uint32_t i = (uint32_t)ckpt_seq + 1u; i < rec_cnt; ++i) {
+            if (![replayer applyRecord:&recs[i]]) {
+                ok = false;
+                break;
+            }
+        }
+        out_rep->direct_replayer_ok            = ok && (working_st.summary.active_order_count == 2u);
+        out_rep->direct_replayed_last_tick     = working_st.summary.last_tick;
+        out_rep->direct_replayed_acked_batches = working_st.summary.acked_batches;
+    }
+
+    return true;
+}

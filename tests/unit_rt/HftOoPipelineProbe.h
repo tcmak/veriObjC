@@ -147,9 +147,21 @@ struct hft_oo_probe_fable1_report {
     bool     unknown_cancel_replay_ok;
 };
 
+struct hft_oo_probe_fable2_report {
+    uint64_t ckpt_tick;
+    uint16_t ckpt_acked_batches;
+    bool     shim_ckpt_replay_ok;
+    uint64_t shim_replayed_last_tick;
+    uint16_t shim_replayed_acked_batches;
+    bool     direct_replayer_ok;
+    uint64_t direct_replayed_last_tick;
+    uint16_t direct_replayed_acked_batches;
+};
+
 bool hft_oo_probe_step2_journal_first_all_sources(struct hft_oo_probe_step2_report *out_rep);
 bool hft_oo_probe_step7_slice_fixes(struct hft_oo_probe_step7_report *out_rep);
 bool hft_oo_probe_fable1_honest_outcomes_and_backpressure(struct hft_oo_probe_fable1_report *out_rep);
+bool hft_oo_probe_fable2_checkpoint_preserves_tick_and_acks(struct hft_oo_probe_fable2_report *out_rep);
 
 #ifdef __cplusplus
 }

@@ -487,3 +487,16 @@ TEST(LowLatencyPipelineTests, FableReview1HonestOutcomesRejectionsAndRxBackpress
     CHECK_EQUAL(100u, rep.audit_full_book_lots_after_drain_retry);
     CHECK_EQUAL(1u, rep.journal_full_rx_frames_preserved);
 }
+
+TEST(LowLatencyPipelineTests, FableReview2CheckpointReplayPreservesNonZeroTickAndAckCount) {
+    struct hft_oo_probe_fable2_report rep = {};
+    CHECK_TRUE(hft_oo_probe_fable2_checkpoint_preserves_tick_and_acks(&rep));
+    CHECK_EQUAL(3030ULL, rep.ckpt_tick);
+    CHECK_EQUAL(1u, rep.ckpt_acked_batches);
+    CHECK_TRUE(rep.shim_ckpt_replay_ok);
+    CHECK_EQUAL(3030ULL, rep.shim_replayed_last_tick);
+    CHECK_EQUAL(1u, rep.shim_replayed_acked_batches);
+    CHECK_TRUE(rep.direct_replayer_ok);
+    CHECK_EQUAL(3030ULL, rep.direct_replayed_last_tick);
+    CHECK_EQUAL(1u, rep.direct_replayed_acked_batches);
+}
