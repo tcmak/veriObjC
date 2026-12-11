@@ -355,6 +355,8 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="Escaping data-stack reference 'stack_wire_bytes'"
     elif [[ "$base_name" == test_banned_escape_via_helper_global* ]]; then
         EXPECTED_MSG="Escaping data-stack reference"
+    elif [[ "$base_name" == test_banned_forward_proto_escape_helper* ]]; then
+        EXPECTED_MSG="Escaping data-stack reference 'inner_ptr'"
     elif [[ "$base_name" == test_banned_use_after_move_field_alias* ]]; then
         EXPECTED_MSG="Use of consumed linear variable"
     elif [[ "$base_name" == test_banned_hw_kernel_fnptr_call* ]]; then

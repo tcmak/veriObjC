@@ -305,6 +305,7 @@
         "tests/plugin/negative/test_banned_escape_via_out_param.m",
         "tests/plugin/negative/test_banned_escape_via_pointee_field.m",
         "tests/plugin/negative/test_banned_escaping_stack_ref.m",
+        "tests/plugin/negative/test_banned_forward_proto_escape_helper.m",
         "tests/plugin/negative/test_banned_view_escapes_root.m"
       ],
       "ban_corpus_tests": [
