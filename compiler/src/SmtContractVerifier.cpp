@@ -902,10 +902,12 @@ llvm::StringRef z3StatusReportLabel(rt_z3_status St) {
 
 bool VeriObjCVisitor::hasContractAnnotations(const FunctionDecl *FD) {
     if (!FD) return false;
-    for (const auto *A : FD->specific_attrs<AnnotateAttr>()) {
-        llvm::StringRef Ann = A->getAnnotation();
-        if (Ann.starts_with("objc_pre:") || Ann.starts_with("objc_post:")) {
-            return true;
+    for (const FunctionDecl *Redecl : FD->redecls()) {
+        for (const auto *A : Redecl->specific_attrs<AnnotateAttr>()) {
+            llvm::StringRef Ann = A->getAnnotation();
+            if (Ann.starts_with("objc_pre:") || Ann.starts_with("objc_post:")) {
+                return true;
+            }
         }
     }
     return false;
@@ -916,12 +918,15 @@ void VeriObjCVisitor::verifyFunctionContractWithZ3(const FunctionDecl *FD) {
 
     llvm::SmallVector<llvm::StringRef, 4> PreStrs;
     llvm::SmallVector<llvm::StringRef, 4> PostStrs;
-    for (const auto *A : FD->specific_attrs<AnnotateAttr>()) {
-        llvm::StringRef Ann = A->getAnnotation();
-        if (Ann.starts_with("objc_pre:")) {
-            PreStrs.push_back(Ann.drop_front(9));
-        } else if (Ann.starts_with("objc_post:")) {
-            PostStrs.push_back(Ann.drop_front(10));
+    for (const FunctionDecl *Redecl : FD->redecls()) {
+        for (const auto *A : Redecl->specific_attrs<AnnotateAttr>()) {
+            if (A->isInherited()) continue;
+            llvm::StringRef Ann = A->getAnnotation();
+            if (Ann.starts_with("objc_pre:")) {
+                PreStrs.push_back(Ann.drop_front(9));
+            } else if (Ann.starts_with("objc_post:")) {
+                PostStrs.push_back(Ann.drop_front(10));
+            }
         }
     }
     if (PreStrs.empty() && PostStrs.empty()) return;

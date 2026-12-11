@@ -125,6 +125,7 @@ private:
     llvm::DenseSet<const clang::ObjCInterfaceDecl *> KnownInterfaceSet;
     llvm::DenseMap<const clang::ObjCInterfaceDecl *, const clang::ObjCImplementationDecl *> KnownImplementations;
     std::vector<const clang::Decl *> AuditedCallables;
+    llvm::DenseSet<const clang::FunctionDecl *> VerifiedExportDecls;
     unsigned DFACounter = 0;
 
     // -----------------------------------------------------------------------
@@ -467,7 +468,7 @@ private:
     void rewriteDeclStmtBlocks(clang::DeclStmt *DS);
     clang::Expr *tryRewriteCallExpr(clang::CallExpr *CE);
     void rewriteStmtTree(clang::Stmt *S, clang::DeclContext *DC);
-    bool analyzeAndRewriteBody(clang::Stmt *Body, clang::DeclContext *DC);
+    void analyzeCallableBodyReadOnly(clang::Stmt *Body, clang::DeclContext *DC);
 
 public:
     explicit VeriObjCVisitor(clang::ASTContext *Context, VeriObjCPluginOptions Opts = {})

@@ -1019,7 +1019,8 @@ void VeriObjCVisitor::rewriteStmtTree(Stmt *S, DeclContext *DC) {
     }
 }
 
-bool VeriObjCVisitor::analyzeAndRewriteBody(Stmt *Body, DeclContext *DC) {
+void VeriObjCVisitor::analyzeCallableBodyReadOnly(Stmt *Body, DeclContext *DC) {
+    if (!Body || !DC) return;
     analyzeFunctionCFGDataflow(Body, DC);
 
     std::string FnNameStorage;
@@ -1047,10 +1048,6 @@ bool VeriObjCVisitor::analyzeAndRewriteBody(Stmt *Body, DeclContext *DC) {
     analyzeVResultAndStackArrays(
         Body, FnName, IsNoLatencyFn, ProvenOkVars, ActiveStackArray,
         VVectorPushCounts, VHashInsertCounts, VDmaRingCounts, VBlocklistPushCounts);
-    if (Context->getDiagnostics().hasErrorOccurred()) return false;
-
-    rewriteStmtTree(Body, DC);
-    return true;
 }
 
 void VeriObjCVisitor::lowerTopLevelDecl(Decl *D) {
@@ -1060,17 +1057,12 @@ void VeriObjCVisitor::lowerTopLevelDecl(Decl *D) {
     }
 
     if (auto *FD = dyn_cast<FunctionDecl>(D)) {
-        if (!FD->hasBody()) return;
+        if (!FD->doesThisDeclarationHaveABody()) return;
         AuditedCallables.push_back(FD);
-        if (hasContractAnnotations(FD)) {
-            ContractedFunctions.push_back(FD);
-        }
         collectErrorReturnGraph(FD->getBody(), FD->getCanonicalDecl());
         recordDspGraphForBody(FD, FD->getBody());
-        if (hasVeriObjCAnnotation(FD, "objc_hw_kernel")) {
-            registerHwKernelRoot(FD, FD->getName(), FD->getLocation());
-        }
-        if (!analyzeAndRewriteBody(FD->getBody(), FD)) return;
+        if (Context->getDiagnostics().hasErrorOccurred()) return;
+        rewriteStmtTree(FD->getBody(), FD);
         collectBodyMessageSendsPostOrder(FD->getBody(), FD->getName());
         return;
     }
@@ -1111,18 +1103,37 @@ void VeriObjCVisitor::lowerTopLevelDecl(Decl *D) {
         Stmt *OrigBody = MD->getBody();
         AuditedCallables.push_back(MD);
         recordDspGraphForBody(MD, OrigBody);
-        const ObjCMethodDecl *IfaceMD = ID->lookupMethod(MD->getSelector(), MD->isInstanceMethod());
-        if (hasVeriObjCAnnotation(MD, "objc_hw_kernel") ||
-            (IfaceMD && hasVeriObjCAnnotation(IfaceMD, "objc_hw_kernel"))) {
-            std::string KernelName = (ID->getName() + "::" + MD->getSelector().getAsString()).str();
-            registerHwKernelRoot(MD, KernelName, MD->getLocation());
-        }
-        if (!analyzeAndRewriteBody(OrigBody, MD)) continue;
+        if (Context->getDiagnostics().hasErrorOccurred()) continue;
+        rewriteStmtTree(OrigBody, MD);
         collectBodyMessageSendsPostOrder(OrigBody, IRMethodSym);
     }
 }
 
 void VeriObjCVisitor::finalizeTranslationUnitAudits() {
+    for (const Decl *Callable : AuditedCallables) {
+        if (!Callable) continue;
+        if (const auto *FD = dyn_cast<FunctionDecl>(Callable)) {
+            if (hasContractAnnotations(FD)) {
+                ContractedFunctions.push_back(FD);
+            }
+            if (hasVeriObjCAnnotation(FD, "objc_hw_kernel")) {
+                registerHwKernelRoot(FD, FD->getName(), FD->getLocation());
+            }
+            analyzeCallableBodyReadOnly(FD->getBody(), const_cast<FunctionDecl *>(FD));
+        } else if (const auto *MD = dyn_cast<ObjCMethodDecl>(Callable)) {
+            const ObjCInterfaceDecl *ID = MD->getClassInterface();
+            const ObjCMethodDecl *IfaceMD = ID ? ID->lookupMethod(MD->getSelector(), MD->isInstanceMethod()) : nullptr;
+            if (hasVeriObjCAnnotation(MD, "objc_hw_kernel") ||
+                (IfaceMD && hasVeriObjCAnnotation(IfaceMD, "objc_hw_kernel"))) {
+                std::string KernelName = ID
+                    ? (ID->getName() + "::" + MD->getSelector().getAsString()).str()
+                    : MD->getSelector().getAsString();
+                registerHwKernelRoot(MD, KernelName, MD->getLocation());
+            }
+            analyzeCallableBodyReadOnly(MD->getBody(), const_cast<ObjCMethodDecl *>(MD));
+        }
+    }
+
     verifyAllObjCMethodOverrideContracts();
     verifyAllCallableEffectsAndReport();
     verifyMultiFrameErrorReturns();

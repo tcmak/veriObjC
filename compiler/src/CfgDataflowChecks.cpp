@@ -1312,9 +1312,10 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
                         }
                     }
 
+                    const FunctionDecl *BodyFD = CalleeFD->getDefinition() ? CalleeFD->getDefinition() : CalleeFD;
                     if (CalleeFD->hasBody()) {
-                        for (unsigned i = 0; i < CE->getNumArgs() && i < CalleeFD->getNumParams(); ++i) {
-                            QualType PT = CalleeFD->getParamDecl(i)->getType();
+                        for (unsigned i = 0; i < CE->getNumArgs() && i < BodyFD->getNumParams(); ++i) {
+                            QualType PT = BodyFD->getParamDecl(i)->getType();
                             if (!PT->isPointerType() || PT->getPointeeType().isConstQualified() ||
                                 !canTypeCarryStackReference(PT->getPointeeType())) {
                                 continue;

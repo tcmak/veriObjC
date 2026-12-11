@@ -1501,6 +1501,9 @@ bool VeriObjCVisitor::isAllowedFFIBoundaryType(QualType T) const {
 }
 
 void VeriObjCVisitor::verifyExportFunctionAndEmitHeader(const FunctionDecl *D) {
+    if (!D || !VerifiedExportDecls.insert(D->getCanonicalDecl()).second) {
+        return;
+    }
     if (!isAllowedFFIBoundaryType(D->getReturnType())) {
         reportError(D->getLocation(), "VeriObjC Violation: Banned cross-boundary ownership: @export function '%0' cannot return non-flat type across FFI boundary.")
             << D->getName();
@@ -1513,12 +1516,15 @@ void VeriObjCVisitor::verifyExportFunctionAndEmitHeader(const FunctionDecl *D) {
             return;
         }
     }
-    for (const auto *A : D->specific_attrs<AnnotateAttr>()) {
-        llvm::StringRef Ann = A->getAnnotation();
-        if (Ann.starts_with("objc_pre:")) {
-            if (Opts.EmitExportHeader) llvm::errs() << "// @pre(" << Ann.drop_front(9) << ")\n";
-        } else if (Ann.starts_with("objc_post:")) {
-            if (Opts.EmitExportHeader) llvm::errs() << "// @post(" << Ann.drop_front(10) << ")\n";
+    for (const FunctionDecl *Redecl : D->redecls()) {
+        for (const auto *A : Redecl->specific_attrs<AnnotateAttr>()) {
+            if (A->isInherited()) continue;
+            llvm::StringRef Ann = A->getAnnotation();
+            if (Ann.starts_with("objc_pre:")) {
+                if (Opts.EmitExportHeader) llvm::errs() << "// @pre(" << Ann.drop_front(9) << ")\n";
+            } else if (Ann.starts_with("objc_post:")) {
+                if (Opts.EmitExportHeader) llvm::errs() << "// @post(" << Ann.drop_front(10) << ")\n";
+            }
         }
     }
     if (!Opts.EmitExportHeader) return;
