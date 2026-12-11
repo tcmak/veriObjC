@@ -436,3 +436,8 @@ add_test(NAME stability_tiers_tests
 add_test(NAME bare_metal_freestanding_tests
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_bare_metal_freestanding.sh ${CMAKE_BINARY_DIR}/libVeriObjCPlugin.so ${CMAKE_CURRENT_SOURCE_DIR}
 )
+
+# Test target for Valid-Mutant Anti-Overfit Gate (Task 9.1.1, brought forward in Block 7c Part 0)
+add_test(NAME valid_mutants_tests
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_valid_mutants.sh ${CMAKE_BINARY_DIR}/libVeriObjCPlugin.so ${CMAKE_CURRENT_SOURCE_DIR}
+)

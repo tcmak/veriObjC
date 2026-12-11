@@ -219,7 +219,7 @@ EOF
     ./sdk_dogfood_buildtree "$TMP_WORK/frame.bin"
 )
 
-if nm "$TMP_WORK/sdk_dogfood" | grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|[[:space:]]U[[:space:]]+malloc|[[:space:]]U[[:space:]]+free"; then
+if nm "$TMP_WORK/sdk_dogfood" | grep -E "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|[[:space:]]U[[:space:]]+malloc|[[:space:]]U[[:space:]]+free" >/dev/null; then
     echo "[FAIL] sdk_dogfood binary contains forbidden ObjC runtime or heap allocator symbols!"
     nm "$TMP_WORK/sdk_dogfood"
     exit 1
@@ -242,7 +242,7 @@ SMT_OUT="$(
     "$TMP_SDK/bin/veriobjc-cc" --smt-verify --smt-report --smt-timeout-ms=2000 \
         -Werror -fsyntax-only sdk_smt.m 2>&1
 )"
-if ! echo "$SMT_OUT" | grep -q "Function: add_fixed_offset | .*Status: UNSAT_PROVEN"; then
+if ! grep -q "Function: add_fixed_offset | .*Status: UNSAT_PROVEN" <<< "$SMT_OUT"; then
     echo "[FAIL] Expected --smt-verify --smt-report to prove add_fixed_offset UNSAT_PROVEN!"
     echo "$SMT_OUT"
     exit 1
@@ -268,7 +268,7 @@ if BAD_OUT="$("$TMP_SDK/bin/veriobjc-cc" -fsyntax-only "$TMP_WORK/sdk_bad_overfl
     echo "[FAIL] Expected user-site vvector overflow diagnostic under veriobjc-cc, but compilation succeeded!"
     exit 1
 fi
-if ! echo "$BAD_OUT" | grep -q "vvector push exceeds static capacity 2 on 'v'"; then
+if ! grep -q "vvector push exceeds static capacity 2 on 'v'" <<< "$BAD_OUT"; then
     echo "[FAIL] Missing expected user-site vvector overflow diagnostic under veriobjc-cc!"
     echo "$BAD_OUT"
     exit 1
@@ -285,7 +285,7 @@ if [ "$GNUSTEP_RC" -eq 0 ] || [ "$GNUSTEP_RC" -eq 70 ] || [ "$GNUSTEP_RC" -ge 12
     echo "$GNUSTEP_OUT"
     exit 1
 fi
-if ! echo "$GNUSTEP_OUT" | grep -q "veriobjc-cc: error:.*-fobjc-runtime=gnustep"; then
+if ! grep -q "veriobjc-cc: error:.*-fobjc-runtime=gnustep" <<< "$GNUSTEP_OUT"; then
     echo "[FAIL] Expected actionable 'veriobjc-cc: error:' diagnostic for -fobjc-runtime=gnustep-2.0!"
     echo "$GNUSTEP_OUT"
     exit 1

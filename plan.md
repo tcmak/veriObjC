@@ -513,7 +513,7 @@ Each example validates one belief veriObjC makes about the world, carries a one-
 
 ### Block 9.1 — Verifier Soundness & Precision (test the plugin itself)
 
-- [ ] **Task 9.1.1: Valid-Mutant (Anti-Overfit) Gate — the dual of 9.0.1**
+- [x] **Task 9.1.1: Valid-Mutant (Anti-Overfit) Gate — the dual of 9.0.1**
   - Apply behavior-preserving mutations to the `examples/` corpus (identifier renames, statement reordering, dead code, unused methods, temporaries) and assert the plugin **still accepts** every mutant. A ban corpus overfit to its own negative tests is exposed automatically.
   - Runner reuses the ban-corpus machinery in reverse (`tests/integration/check_valid_mutants.sh`).
 - [ ] **Task 9.1.2: Metamorphic Plugin Testing & Semantics-Preservation Differential**

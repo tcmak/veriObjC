@@ -43,13 +43,13 @@ clang-23 -std=gnu23 -O0 -Wall -Wextra -Werror -Wno-objc-root-class \
          -c "$SRC_FILE" \
          -o "$TMP_OBJ"
 
-if nm "$TMP_OBJ" | grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|malloc|free"; then
+if nm "$TMP_OBJ" | grep -E "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|malloc|free" >/dev/null; then
     echo "[FAIL] Object file emitted forbidden Objective-C runtime or heap symbols!"
     nm "$TMP_OBJ"
     exit 1
 fi
 
-if ! nm "$TMP_OBJ" | grep -q "__veriobjc_dispatch_SealedComputeNode__compute"; then
+if ! nm "$TMP_OBJ" | grep "__veriobjc_dispatch_SealedComputeNode__compute" >/dev/null; then
     echo "[FAIL] Expected static tag-switched dispatch function __veriobjc_dispatch_SealedComputeNode__compute in -O0 object!"
     nm "$TMP_OBJ"
     exit 1
@@ -78,19 +78,19 @@ clang-23 -std=gnu23 -O2 -Wall -Wextra -Werror -Wno-objc-root-class \
 "$TMP_BIN_O2"
 
 # 4. Audit Trifecta on linked -O2 executable: nm + llvm-objdump disassembly
-if nm "$TMP_BIN_O2" | grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|[[:space:]]U[[:space:]]+malloc|[[:space:]]U[[:space:]]+free"; then
+if nm "$TMP_BIN_O2" | grep -E "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|[[:space:]]U[[:space:]]+malloc|[[:space:]]U[[:space:]]+free" >/dev/null; then
     echo "[FAIL] Linked -O2 executable contains forbidden Objective-C runtime or heap allocator symbols!"
     nm "$TMP_BIN_O2"
     exit 1
 fi
 
 DISASM_O2=$(llvm-objdump-23 -d "$TMP_BIN_O2")
-if echo "$DISASM_O2" | grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class"; then
+if grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class" <<< "$DISASM_O2"; then
     echo "[FAIL] Disassembly contains dynamic Objective-C runtime call!"
     exit 1
 fi
 
-if ! echo "$DISASM_O2" | grep -A 35 "<eval_polymorphic_compute>:" | grep -qE "cmp|je|jne|jb|ja"; then
+if ! grep -A 35 "<eval_polymorphic_compute>:" <<< "$DISASM_O2" | grep -E "cmp|je|jne|jb|ja" >/dev/null; then
     echo "[FAIL] Expected static tag comparison/switch in eval_polymorphic_compute disassembly!"
     echo "$DISASM_O2" | grep -A 35 "<eval_polymorphic_compute>:"
     exit 1
@@ -110,14 +110,14 @@ clang-23 -std=gnu23 -O0 -Wall -Wextra -Werror -Wno-objc-root-class \
          -c "$MIXED_SRC_FILE" \
          -o "$TMP_MIXED_OBJ"
 
-if nm "$TMP_MIXED_OBJ" | grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|malloc|free"; then
+if nm "$TMP_MIXED_OBJ" | grep -E "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|malloc|free" >/dev/null; then
     echo "[FAIL] Mixed-size object file emitted forbidden Objective-C runtime or heap symbols!"
     nm "$TMP_MIXED_OBJ"
     exit 1
 fi
 
 for sym in "__veriobjc_dispatch_TelemetryFrameNode__computeDigest" "__veriobjc_dispatch_TelemetryFrameNode__declaredPayloadBytes"; do
-    if ! nm "$TMP_MIXED_OBJ" | grep -q "$sym"; then
+    if ! nm "$TMP_MIXED_OBJ" | grep "$sym" >/dev/null; then
         echo "[FAIL] Expected synthesized static dispatch symbol $sym in mixed-size -O0 object!"
         nm "$TMP_MIXED_OBJ"
         exit 1
@@ -143,21 +143,21 @@ clang-23 -std=gnu23 -O2 -Wall -Wextra -Werror -Wno-objc-root-class \
          -o "$TMP_MIXED_BIN_O2"
 "$TMP_MIXED_BIN_O2"
 
-if nm "$TMP_MIXED_BIN_O2" | grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|[[:space:]]U[[:space:]]+malloc|[[:space:]]U[[:space:]]+free"; then
+if nm "$TMP_MIXED_BIN_O2" | grep -E "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|[[:space:]]U[[:space:]]+malloc|[[:space:]]U[[:space:]]+free" >/dev/null; then
     echo "[FAIL] Mixed-size -O2 executable contains forbidden Objective-C runtime or heap symbols!"
     nm "$TMP_MIXED_BIN_O2"
     exit 1
 fi
 
 MIXED_DISASM=$(llvm-objdump-23 -d "$TMP_MIXED_BIN_O2")
-if echo "$MIXED_DISASM" | grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class"; then
+if grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class" <<< "$MIXED_DISASM"; then
     echo "[FAIL] Mixed-size disassembly contains dynamic Objective-C runtime call!"
     exit 1
 fi
 
 # Verify one-store scope reset: mixed_scope_epilogue_reset must compile to a single movq store + retq
-RESET_BODY=$(echo "$MIXED_DISASM" | awk '/<mixed_scope_epilogue_reset>:/,/^$/' | grep -E "^[[:space:]]+[0-9a-f]+:")
-STORE_COUNT=$(echo "$RESET_BODY" | grep -c "movq" || true)
+RESET_BODY=$(awk '/<mixed_scope_epilogue_reset>:/,/^$/' <<< "$MIXED_DISASM" | grep -E "^[[:space:]]+[0-9a-f]+:")
+STORE_COUNT=$(grep -c "movq" <<< "$RESET_BODY" || true)
 if [[ "$STORE_COUNT" -ne 1 ]]; then
     echo "[FAIL] Expected exactly 1 movq store in mixed_scope_epilogue_reset, got $STORE_COUNT!"
     echo "$RESET_BODY"
@@ -165,7 +165,7 @@ if [[ "$STORE_COUNT" -ne 1 ]]; then
 fi
 
 # Also verify run_mixed_sealed_scope_batch restores stack->top (offset 0x8) via movq on scope exit
-if ! echo "$MIXED_DISASM" | awk '/<run_mixed_sealed_scope_batch>:/,/^$/' | grep -qE "movq.*, 0x8\(%r"; then
+if ! awk '/<run_mixed_sealed_scope_batch>:/,/^$/' <<< "$MIXED_DISASM" | grep -E "movq.*, 0x8\(%r" >/dev/null; then
     echo "[FAIL] Expected VERIOBJC_SCOPED_STACK in run_mixed_sealed_scope_batch to restore stack->top (0x8) via movq!"
     echo "$MIXED_DISASM" | awk '/<run_mixed_sealed_scope_batch>:/,/^$/'
     exit 1
@@ -194,7 +194,7 @@ if [ ! -f "$RT_ARCHIVE" ]; then
     echo "[FAIL] Expected static runtime archive $RT_ARCHIVE not found!"
     exit 1
 fi
-if nm "$RT_ARCHIVE" | grep -q " U "; then
+if nm "$RT_ARCHIVE" | grep " U " >/dev/null; then
     echo "[FAIL] libveriobjc_rt.a contains undefined external symbol(s)!"
     nm "$RT_ARCHIVE"
     exit 1
@@ -218,7 +218,7 @@ clang-23 -std=gnu23 -O2 -ffreestanding -nostdlib -DVERIOBJC_ASM_PROBE \
          -I"$REPO_ROOT/rt/include" \
          -c "$REPO_ROOT/rt/src/veriobjc_runtime.c" \
          -o "$TMP_RT_CHECK_OBJ"
-if ! nm "$TMP_RT_CHECK_OBJ" | grep -q "veriobjc_runtime_scope_guard_test"; then
+if ! nm "$TMP_RT_CHECK_OBJ" | grep "veriobjc_runtime_scope_guard_test" >/dev/null; then
     echo "[FAIL] Expected -DVERIOBJC_ASM_PROBE to retain disassembly probe veriobjc_runtime_scope_guard_test!"
     exit 1
 fi
@@ -242,7 +242,7 @@ clang-23 -std=gnu23 -O2 -Wall -Wextra -Werror -Wno-objc-root-class -fblocks \
          -I"$REPO_ROOT/rt/include" \
          -c "$LG016_DIR/lg016_sealed_caller.m" \
          -o "$TMP_LG016_DIR/caller_o2.o"
-if ! nm "$TMP_LG016_DIR/impl_o0.o" | grep -qE "[[:space:]]t[[:space:]]+_i_Lg016LeafNode__evalDirect_"; then
+if ! nm "$TMP_LG016_DIR/impl_o0.o" | grep -E "[[:space:]]t[[:space:]]+_i_Lg016LeafNode__evalDirect_" >/dev/null; then
     echo "[FAIL] LG-016 pin: expected InternalLinkage ('t') _i_Lg016LeafNode__evalDirect_ in impl_o0.o (if Task 7f.6b landed, promote this check to assert 2-TU link + exit 0)!"
     rm -rf "$TMP_LG016_DIR"
     exit 1
