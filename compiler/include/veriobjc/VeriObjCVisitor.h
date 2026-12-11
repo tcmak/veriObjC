@@ -177,10 +177,34 @@ private:
         );
     }
 
+    static bool isCallableEffectOrGuaranteeTag(llvm::StringRef Ann) {
+        return Ann == "objc_nolatency" || Ann == "objc_pure" || Ann == "objc_cold" ||
+               Ann == "objc_effect_alloc" || Ann == "objc_effect_io" ||
+               Ann == "objc_effect_blocking" || Ann == "objc_effect_fence" ||
+               Ann == "objc_effect_shared_retain";
+    }
+
+    // Union across all redeclarations of D (and across matching parameter indices
+    // when D is a ParmVarDecl). Fail-closed for callee effects/permissions,
+    // structural tags, and caller body obligations.
     static bool hasVeriObjCAnnotation(const clang::Decl *D, llvm::StringRef Tag) {
         if (!D) return false;
-        for (const auto *A : D->specific_attrs<clang::AnnotateAttr>()) {
-            if (A->getAnnotation() == Tag) return true;
+        for (const clang::Decl *Redecl : D->redecls()) {
+            for (const auto *A : Redecl->specific_attrs<clang::AnnotateAttr>()) {
+                if (A->getAnnotation() == Tag) return true;
+            }
+        }
+        if (const auto *PVD = llvm::dyn_cast<clang::ParmVarDecl>(D)) {
+            if (const auto *ParentFD = llvm::dyn_cast_or_null<clang::FunctionDecl>(PVD->getDeclContext())) {
+                unsigned Idx = PVD->getFunctionScopeIndex();
+                for (const clang::FunctionDecl *FnRedecl : ParentFD->redecls()) {
+                    if (Idx < FnRedecl->getNumParams()) {
+                        for (const auto *A : FnRedecl->getParamDecl(Idx)->specific_attrs<clang::AnnotateAttr>()) {
+                            if (A->getAnnotation() == Tag) return true;
+                        }
+                    }
+                }
+            }
         }
         return false;
     }
@@ -191,6 +215,40 @@ private:
             if (!A->isInherited() && A->getAnnotation() == Tag) return true;
         }
         return false;
+    }
+
+    // Intersection across all redeclarations of D that carry at least one explicit
+    // (`!isInherited()`) callable effect/guarantee annotation (returning false when
+    // zero redeclarations carry Tag). Fail-closed for callee guarantees (`nolatency`,
+    // `pure`) and caller `@cold` quarantine permission across conflicting redecls,
+    // while allowing unannotated C forward prototypes to defer to their annotated redecl.
+    static bool hasIntersectedRedeclAnnotation(const clang::Decl *D, llvm::StringRef Tag) {
+        if (!D) return false;
+        if (llvm::isa<clang::ObjCMethodDecl>(D)) {
+            return hasEffectiveCallableAnnotation(D, Tag);
+        }
+        unsigned AnnotatedRedecls = 0u;
+        for (const clang::Decl *Redecl : D->redecls()) {
+            bool RedeclHasAnyCallableTag = false;
+            bool RedeclHasExplicitTarget = false;
+            for (const auto *A : Redecl->specific_attrs<clang::AnnotateAttr>()) {
+                if (A->isInherited()) continue;
+                llvm::StringRef Ann = A->getAnnotation();
+                if (isCallableEffectOrGuaranteeTag(Ann)) {
+                    RedeclHasAnyCallableTag = true;
+                }
+                if (Ann == Tag) {
+                    RedeclHasExplicitTarget = true;
+                }
+            }
+            if (RedeclHasAnyCallableTag) {
+                ++AnnotatedRedecls;
+                if (!RedeclHasExplicitTarget) {
+                    return false;
+                }
+            }
+        }
+        return AnnotatedRedecls > 0u;
     }
 
     static bool hasEffectiveCallableAnnotation(const clang::Decl *Callable, llvm::StringRef Tag) {

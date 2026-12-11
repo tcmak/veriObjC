@@ -1017,7 +1017,7 @@ void VeriObjCVisitor::inspectCallSiteEffects(const CallExpr *CE, const Decl *Cal
         Survivors.push_back("Line " + std::to_string(Line) + ": " + Eff.str() + " (" + Name.str() + ")");
     }
 
-    bool IsColdCaller = hasEffectiveCallableAnnotation(CallerDecl, "objc_cold");
+    bool IsColdCaller = hasIntersectedRedeclAnnotation(CallerDecl, "objc_cold");
     bool IsNolatency  = hasEffectiveCallableAnnotation(CallerDecl, "objc_nolatency");
     bool IsPure       = hasEffectiveCallableAnnotation(CallerDecl, "objc_pure");
     std::string CallerName = formatCallableDisplayName(CallerDecl);
@@ -1047,8 +1047,8 @@ void VeriObjCVisitor::inspectCallSiteEffects(const CallExpr *CE, const Decl *Cal
             << Name << Eff;
     } else if (Eff.empty() && !CalleeFD->hasBody() && CalleeFD->getBuiltinID() == 0 &&
                !isInRuntimeHeader(CalleeFD->getLocation()) &&
-               !hasVeriObjCAnnotation(CalleeFD, "objc_nolatency") &&
-               !hasVeriObjCAnnotation(CalleeFD, "objc_pure") &&
+               !hasIntersectedRedeclAnnotation(CalleeFD, "objc_nolatency") &&
+               !hasIntersectedRedeclAnnotation(CalleeFD, "objc_pure") &&
                !hasVeriObjCAnnotation(CalleeFD, "objc_vconstexpr")) {
         reportError(CE->getExprLoc(), "VeriObjC Violation: Unannotated extern function '%0' defaults to @cold and cannot be called from a @nolatency context.")
             << Name;
@@ -1191,8 +1191,8 @@ void VeriObjCVisitor::inspectMessageSendEffects(const ObjCMessageExpr *OME, cons
                     }
                     if (Eff.empty() && !CalleeFD->hasBody() && CalleeFD->getBuiltinID() == 0 &&
                         !isInRuntimeHeader(CalleeFD->getLocation()) &&
-                        !hasVeriObjCAnnotation(CalleeFD, "objc_nolatency") &&
-                        !hasVeriObjCAnnotation(CalleeFD, "objc_pure") &&
+                        !hasIntersectedRedeclAnnotation(CalleeFD, "objc_nolatency") &&
+                        !hasIntersectedRedeclAnnotation(CalleeFD, "objc_pure") &&
                         !hasVeriObjCAnnotation(CalleeFD, "objc_vconstexpr")) {
                         addHazard("@unannotated-extern", CalleeFD->getName());
                     }
@@ -1239,7 +1239,7 @@ void VeriObjCVisitor::inspectMessageSendEffects(const ObjCMessageExpr *OME, cons
     unsigned Line = SM.getSpellingLineNumber(SendLoc);
     unsigned Col = SM.getSpellingColumnNumber(SendLoc);
 
-    bool IsColdCaller = hasEffectiveCallableAnnotation(CallerDecl, "objc_cold");
+    bool IsColdCaller = hasIntersectedRedeclAnnotation(CallerDecl, "objc_cold");
     bool IsNolatency  = hasEffectiveCallableAnnotation(CallerDecl, "objc_nolatency");
     bool IsPure       = hasEffectiveCallableAnnotation(CallerDecl, "objc_pure");
 
