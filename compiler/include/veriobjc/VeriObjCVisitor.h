@@ -398,6 +398,7 @@ private:
     void auditCallableEffectsAndReport(const clang::Decl *Callable);
     void verifyAllObjCMethodOverrideContracts();
     void verifyAllCallableEffectsAndReport();
+    void verifyAllVConstexprCalls();
     bool isAllowedFFIBoundaryType(clang::QualType T) const;
     void verifyExportFunctionAndEmitHeader(const clang::FunctionDecl *D);
     void checkPartitionedRecord(const clang::RecordDecl *D);

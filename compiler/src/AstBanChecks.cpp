@@ -867,29 +867,128 @@ bool VeriObjCVisitor::evalConstPair(const Expr *E1, const Expr *E2, int64_t &Out
 }
 
 Expr *VeriObjCVisitor::tryFoldVConstexprCall(CallExpr *CE, const FunctionDecl *CalleeFD) {
+    if (!CalleeFD || !CalleeFD->hasBody()) return nullptr;
+
     std::vector<int64_t> ArgVals;
     llvm::DenseMap<const VarDecl *, int64_t> EmptyEnv;
     VConstexprState ArgState;
     for (const Expr *Arg : CE->arguments()) {
         int64_t V = 0;
-        if (!evalVConstexprExpr(Arg, EmptyEnv, ArgState, 1, V)) return nullptr;
+        if (!evalVConstexprExpr(Arg, EmptyEnv, ArgState, 1, V) || ArgState.FuelExhausted) {
+            return nullptr;
+        }
         ArgVals.push_back(V);
     }
 
     VConstexprState EvalState;
     int64_t ResultVal = 0;
     bool Ok = evalVConstexprCall(CalleeFD, ArgVals, EvalState, 1, ResultVal);
-    if (EvalState.FuelExhausted) {
-        const FunctionDecl *BlameFD = EvalState.ActiveFD ? EvalState.ActiveFD : CalleeFD;
-        reportError(CE->getExprLoc(), "VeriObjC Violation: Fuel exhausted: vconstexpr evaluation of '%0' exhausted compile-time fuel budget (%1 steps, depth %2).")
-            << BlameFD->getName() << EvalState.StepsUsed << EvalState.MaxDepthSeen;
+    if (EvalState.FuelExhausted || !Ok || !CE->getType()->isIntegerType()) {
+        // Defer fuel-exhaustion and missing-body diagnostics to whole-TU
+        // verifyAllVConstexprCalls() in HandleTranslationUnit (Task 9.1.2c).
         return nullptr;
     }
-    if (!Ok || !CE->getType()->isIntegerType()) return nullptr;
 
     unsigned BitWidth = Context->getTypeSize(CE->getType());
     llvm::APInt APVal(BitWidth, static_cast<uint64_t>(ResultVal), CE->getType()->isSignedIntegerType());
     return IntegerLiteral::Create(*Context, APVal, CE->getType(), CE->getExprLoc());
+}
+
+void VeriObjCVisitor::verifyAllVConstexprCalls() {
+    const SourceManager &SM = Context->getSourceManager();
+    llvm::DenseSet<unsigned> CheckedLocs;
+
+    auto auditVConstexprCallSite = [&](const CallExpr *CE, llvm::StringRef CallerDisplay) {
+        if (!CE) return;
+        const FunctionDecl *CalleeFD = CE->getDirectCallee();
+        if (!CalleeFD || !hasVeriObjCAnnotation(CalleeFD, "objc_vconstexpr")) {
+            return;
+        }
+        SourceLocation ExpLoc = SM.getExpansionLoc(CE->getExprLoc());
+        if (ExpLoc.isInvalid() || isInRuntimeHeader(ExpLoc) || SM.isInSystemHeader(ExpLoc)) {
+            return;
+        }
+        if (!CheckedLocs.insert(CE->getExprLoc().getRawEncoding()).second) {
+            return;
+        }
+
+        if (!CalleeFD->hasBody()) {
+            unsigned Line = SM.getSpellingLineNumber(ExpLoc);
+            unsigned Col = SM.getSpellingColumnNumber(ExpLoc);
+            reportError(
+                ExpLoc,
+                "VeriObjC Violation: Bodyless vconstexpr call to '%0' in '%1' at %2:%3: whole-TU vconstexpr evaluation requires a statically visible function definition in the translation unit."
+            ) << CalleeFD->getName() << CallerDisplay << Line << Col;
+            return;
+        }
+
+        std::vector<int64_t> ArgVals;
+        llvm::DenseMap<const VarDecl *, int64_t> EmptyEnv;
+        VConstexprState ArgState;
+        for (const Expr *Arg : CE->arguments()) {
+            int64_t V = 0;
+            bool ArgConst = evalVConstexprExpr(Arg, EmptyEnv, ArgState, 1, V);
+            if (ArgState.FuelExhausted) {
+                const FunctionDecl *BlameFD = ArgState.ActiveFD ? ArgState.ActiveFD : CalleeFD;
+                reportError(
+                    CE->getExprLoc(),
+                    "VeriObjC Violation: Fuel exhausted: vconstexpr evaluation of '%0' exhausted compile-time fuel budget (%1 steps, depth %2)."
+                ) << BlameFD->getName() << ArgState.StepsUsed << ArgState.MaxDepthSeen;
+                return;
+            }
+            if (!ArgConst) {
+                return;
+            }
+            ArgVals.push_back(V);
+        }
+
+        VConstexprState EvalState;
+        int64_t ResultVal = 0;
+        (void)evalVConstexprCall(CalleeFD, ArgVals, EvalState, 1, ResultVal);
+        if (EvalState.FuelExhausted) {
+            const FunctionDecl *BlameFD = EvalState.ActiveFD ? EvalState.ActiveFD : CalleeFD;
+            reportError(
+                CE->getExprLoc(),
+                "VeriObjC Violation: Fuel exhausted: vconstexpr evaluation of '%0' exhausted compile-time fuel budget (%1 steps, depth %2)."
+            ) << BlameFD->getName() << EvalState.StepsUsed << EvalState.MaxDepthSeen;
+        }
+    };
+
+    std::function<void(const Stmt *, llvm::StringRef)> walkStmt = [&](const Stmt *S, llvm::StringRef CallerDisplay) {
+        if (!S) return;
+        if (const auto *CE = dyn_cast<CallExpr>(S)) {
+            auditVConstexprCallSite(CE, CallerDisplay);
+        }
+        for (const Stmt *Child : S->children()) {
+            walkStmt(Child, CallerDisplay);
+        }
+    };
+
+    for (const Decl *Callable : AuditedCallables) {
+        if (!Callable || !Callable->getBody()) continue;
+        std::string CallerName;
+        if (const auto *FD = dyn_cast<FunctionDecl>(Callable)) {
+            CallerName = FD->getNameAsString();
+        } else if (const auto *MD = dyn_cast<ObjCMethodDecl>(Callable)) {
+            std::string Prefix = MD->isInstanceMethod() ? "-[" : "+[";
+            std::string Owner = MD->getClassInterface() ? MD->getClassInterface()->getNameAsString() : "<unknown>";
+            CallerName = Prefix + Owner + " " + MD->getSelector().getAsString() + "]";
+        } else {
+            CallerName = "<callable>";
+        }
+        walkStmt(Callable->getBody(), CallerName);
+    }
+
+    if (const TranslationUnitDecl *TU = Context->getTranslationUnitDecl()) {
+        for (const Decl *D : TU->decls()) {
+            const auto *VD = dyn_cast<VarDecl>(D);
+            if (!VD || !VD->hasInit()) continue;
+            SourceLocation VLoc = SM.getExpansionLoc(VD->getLocation());
+            if (VLoc.isInvalid() || isInRuntimeHeader(VLoc) || SM.isInSystemHeader(VLoc)) continue;
+            std::string InitOwner = "global initializer '" + VD->getNameAsString() + "'";
+            walkStmt(VD->getInit(), InitOwner);
+        }
+    }
 }
 
 Expr *VeriObjCVisitor::tryFoldReflectFieldCount(CallExpr *CE) {

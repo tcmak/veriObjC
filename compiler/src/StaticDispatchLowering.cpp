@@ -1135,6 +1135,7 @@ void VeriObjCVisitor::finalizeTranslationUnitAudits() {
     }
 
     verifyAllObjCMethodOverrideContracts();
+    verifyAllVConstexprCalls();
     verifyAllCallableEffectsAndReport();
     verifyMultiFrameErrorReturns();
     verifyAllHwKernelsZeroDsp();
