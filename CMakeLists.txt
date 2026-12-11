@@ -441,3 +441,8 @@ add_test(NAME bare_metal_freestanding_tests
 add_test(NAME valid_mutants_tests
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_valid_mutants.sh ${CMAKE_BINARY_DIR}/libVeriObjCPlugin.so ${CMAKE_CURRENT_SOURCE_DIR}
 )
+
+# Test target for Metamorphic Verdict-Invariance & Differential Semantics Gate (Task 9.1.2, brought forward in Block 7c Part 0)
+add_test(NAME metamorphic_differential_tests
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_metamorphic_differential.sh ${CMAKE_BINARY_DIR}/libVeriObjCPlugin.so ${CMAKE_CURRENT_SOURCE_DIR}
+)

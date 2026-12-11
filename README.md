@@ -54,13 +54,13 @@ The catch: VeriObjC **cannot host runtime-loaded plugins, reflection, or an open
 
 ## 🚀 Quickstart (Build, Install & Prove)
 
-Bootstrap the reference Linux toolchain (Clang/LLVM 23, Z3 ≥ 4.8.12, CppUTest), run the 12 CTest suites, and install the relocatable `veriobjc-cc` SDK:
+Bootstrap the reference Linux toolchain (Clang/LLVM 23, Z3 ≥ 4.8.12, CppUTest), run the 13 CTest suites, and install the relocatable `veriobjc-cc` SDK:
 
 ```bash
 # 1. Bootstrap prerequisites (Ubuntu/Debian)
 bash scripts/install.sh
 
-# 2. Configure, build, and verify all 12 test suites
+# 2. Configure, build, and verify all 13 test suites
 CC=clang-23 CXX=clang++-23 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j"$(nproc)"
 ctest --test-dir build --output-on-failure
