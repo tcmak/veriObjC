@@ -367,7 +367,8 @@
     "VOBJC-HW-001": "Experimental",
     "VOBJC-HW-002": "Experimental",
     "VOBJC-HW-003": "Experimental",
-    "VOBJC-HW-004": "Experimental"
+    "VOBJC-HW-004": "Experimental",
+    "VOBJC-META-016": "Experimental"
   },
   "cli_flags": {
     "--smt-verify": "Stable",
@@ -406,7 +407,16 @@
         "canonical_spelling": "veriObjC(cold)",
         "conceptual_doc_spelling": "@cold",
         "plugin_tag": "objc_cold",
-        "checks_json_refs": ["VOBJC-MEM-007", "VOBJC-MEM-008", "VOBJC-MEM-025", "VOBJC-MEM-026", "VOBJC-MEM-031", "VOBJC-DYN-019", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-MEM-007",
+          "VOBJC-MEM-008",
+          "VOBJC-MEM-025",
+          "VOBJC-MEM-026",
+          "VOBJC-MEM-031",
+          "VOBJC-DYN-019",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "nolatency",
@@ -414,7 +424,17 @@
         "canonical_spelling": "veriObjC(nolatency)",
         "conceptual_doc_spelling": "@nolatency",
         "plugin_tag": "objc_nolatency",
-        "checks_json_refs": ["VOBJC-DYN-012", "VOBJC-DYN-019", "VOBJC-MEM-002", "VOBJC-MEM-007", "VOBJC-MEM-008", "VOBJC-MEM-023", "VOBJC-MEM-031", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-DYN-012",
+          "VOBJC-DYN-019",
+          "VOBJC-MEM-002",
+          "VOBJC-MEM-007",
+          "VOBJC-MEM-008",
+          "VOBJC-MEM-023",
+          "VOBJC-MEM-031",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "pure",
@@ -422,7 +442,12 @@
         "canonical_spelling": "veriObjC(pure)",
         "conceptual_doc_spelling": "@pure",
         "plugin_tag": "objc_pure",
-        "checks_json_refs": ["VOBJC-MEM-007", "VOBJC-MEM-008", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-MEM-007",
+          "VOBJC-MEM-008",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "export",
@@ -430,7 +455,12 @@
         "canonical_spelling": "veriObjC(export)",
         "conceptual_doc_spelling": "@export",
         "plugin_tag": "objc_export",
-        "checks_json_refs": ["VOBJC-MEM-022", "VOBJC-META-006", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-MEM-022",
+          "VOBJC-META-006",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "effect_alloc",
@@ -438,7 +468,11 @@
         "canonical_spelling": "veriObjC(effect_alloc)",
         "conceptual_doc_spelling": "@alloc",
         "plugin_tag": "objc_effect_alloc",
-        "checks_json_refs": ["VOBJC-MEM-008", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-MEM-008",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "effect_io",
@@ -446,7 +480,11 @@
         "canonical_spelling": "veriObjC(effect_io)",
         "conceptual_doc_spelling": "@io",
         "plugin_tag": "objc_effect_io",
-        "checks_json_refs": ["VOBJC-MEM-008", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-MEM-008",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "effect_blocking",
@@ -454,7 +492,12 @@
         "canonical_spelling": "veriObjC(effect_blocking)",
         "conceptual_doc_spelling": "@blocking",
         "plugin_tag": "objc_effect_blocking",
-        "checks_json_refs": ["VOBJC-MEM-002", "VOBJC-MEM-008", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-MEM-002",
+          "VOBJC-MEM-008",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "effect_fence",
@@ -462,7 +505,11 @@
         "canonical_spelling": "veriObjC(effect_fence)",
         "conceptual_doc_spelling": "@fence",
         "plugin_tag": "objc_effect_fence",
-        "checks_json_refs": ["VOBJC-MEM-008", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-MEM-008",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "effect_shared_retain",
@@ -470,7 +517,12 @@
         "canonical_spelling": "veriObjC(effect_shared_retain)",
         "conceptual_doc_spelling": "@shared",
         "plugin_tag": "objc_effect_shared_retain",
-        "checks_json_refs": ["VOBJC-MEM-003", "VOBJC-MEM-008", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-MEM-003",
+          "VOBJC-MEM-008",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "sealed",
@@ -478,7 +530,15 @@
         "canonical_spelling": "veriObjC(sealed)",
         "conceptual_doc_spelling": "@sealed",
         "plugin_tag": "objc_sealed",
-        "checks_json_refs": ["VOBJC-DYN-014", "VOBJC-DYN-015", "VOBJC-DYN-017", "VOBJC-DYN-018", "VOBJC-META-002", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-DYN-014",
+          "VOBJC-DYN-015",
+          "VOBJC-DYN-017",
+          "VOBJC-DYN-018",
+          "VOBJC-META-002",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "final",
@@ -486,7 +546,12 @@
         "canonical_spelling": "veriObjC(final)",
         "conceptual_doc_spelling": "@final",
         "plugin_tag": "objc_final",
-        "checks_json_refs": ["VOBJC-DYN-014", "VOBJC-DYN-016", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-DYN-014",
+          "VOBJC-DYN-016",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "consumed",
@@ -494,7 +559,13 @@
         "canonical_spelling": "veriObjC(consumed)",
         "conceptual_doc_spelling": "@owned (consumed param)",
         "plugin_tag": "objc_consumed",
-        "checks_json_refs": ["VOBJC-MEM-013", "VOBJC-MEM-014", "VOBJC-MEM-015", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-MEM-013",
+          "VOBJC-MEM-014",
+          "VOBJC-MEM-015",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "flat",
@@ -502,7 +573,12 @@
         "canonical_spelling": "veriObjC(flat)",
         "conceptual_doc_spelling": "@flat",
         "plugin_tag": "objc_flat",
-        "checks_json_refs": ["VOBJC-MEM-016", "VOBJC-MEM-017", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-MEM-016",
+          "VOBJC-MEM-017",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "partitioned",
@@ -510,7 +586,11 @@
         "canonical_spelling": "veriObjC(partitioned) / veriobjc_partitioned",
         "conceptual_doc_spelling": "@partitioned",
         "plugin_tag": "objc_partitioned",
-        "checks_json_refs": ["VOBJC-MEM-030", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-MEM-030",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "vconstexpr",
@@ -518,7 +598,12 @@
         "canonical_spelling": "vconstexpr (routes through veriObjC(vconstexpr) static inline)",
         "conceptual_doc_spelling": "vconstexpr",
         "plugin_tag": "objc_vconstexpr",
-        "checks_json_refs": ["VOBJC-META-005", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-META-005",
+          "VOBJC-META-012",
+          "VOBJC-META-013",
+          "VOBJC-META-016"
+        ]
       },
       {
         "id": "vtrait",
@@ -526,7 +611,11 @@
         "canonical_spelling": "vtrait (routes through veriObjC(vtrait) static inline)",
         "conceptual_doc_spelling": "vtrait",
         "plugin_tag": "objc_vtrait",
-        "checks_json_refs": ["VOBJC-META-005", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-META-005",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "soa",
@@ -534,7 +623,11 @@
         "canonical_spelling": "veriObjC(soa) / veriobjc_soa",
         "conceptual_doc_spelling": "@soa",
         "plugin_tag": "objc_soa",
-        "checks_json_refs": ["VOBJC-MEM-016", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-MEM-016",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "vvariant",
@@ -542,7 +635,11 @@
         "canonical_spelling": "veriObjC(vvariant) / veriobjc_vvariant",
         "conceptual_doc_spelling": "vvariant",
         "plugin_tag": "objc_vvariant",
-        "checks_json_refs": ["VOBJC-META-009", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-META-009",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "inplace_only",
@@ -550,7 +647,11 @@
         "canonical_spelling": "veriObjC(inplace_only) / veriobjc_inplace_only",
         "conceptual_doc_spelling": "@inplace",
         "plugin_tag": "objc_inplace_only",
-        "checks_json_refs": ["VOBJC-MEM-021", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-MEM-021",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "specialize",
@@ -558,7 +659,11 @@
         "canonical_spelling": "veriObjC(specialize)",
         "conceptual_doc_spelling": "(banned ad-hoc specialization)",
         "plugin_tag": "objc_specialize",
-        "checks_json_refs": ["VOBJC-META-003", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-META-003",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "hw_kernel",
@@ -566,7 +671,12 @@
         "canonical_spelling": "veriObjC(hw_kernel)",
         "conceptual_doc_spelling": "@hw_kernel",
         "plugin_tag": "objc_hw_kernel",
-        "checks_json_refs": ["VOBJC-HW-003", "VOBJC-HW-004", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-HW-003",
+          "VOBJC-HW-004",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "pre",
@@ -574,7 +684,11 @@
         "canonical_spelling": "veriObjC(pre(\"...\"))",
         "conceptual_doc_spelling": "@pre",
         "plugin_tag": "objc_pre:",
-        "checks_json_refs": ["VOBJC-META-011", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-META-011",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       },
       {
         "id": "post",
@@ -582,26 +696,110 @@
         "canonical_spelling": "veriObjC(post(\"...\"))",
         "conceptual_doc_spelling": "@post",
         "plugin_tag": "objc_post:",
-        "checks_json_refs": ["VOBJC-META-011", "VOBJC-META-012", "VOBJC-META-013"]
+        "checks_json_refs": [
+          "VOBJC-META-011",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       }
     ],
     "internal_container_tags": [
-      { "plugin_tag": "objc_variant", "owner_macro": "vvariant_def", "header": "vstd/include/vstd/variant.h", "tier": "Stable" },
-      { "plugin_tag": "objc_vresult", "owner_macro": "veriobjc_vresult / vresult_def", "header": "vstd/include/vstd/result.h", "tier": "Stable" },
-      { "plugin_tag": "objc_vasync_task", "owner_macro": "vasync_task_def", "header": "vstd/include/vstd/execution.h", "tier": "Stable" },
-      { "plugin_tag": "objc_vatomic", "owner_macro": "vatomic_def", "header": "vstd/include/vstd/atomic.h", "tier": "Stable" },
-      { "plugin_tag": "veriobjc_vvector", "owner_macro": "VVector_decl", "header": "vstd/include/vstd/vector.h", "tier": "Stable" },
-      { "plugin_tag": "objc_vflat_map:", "owner_macro": "vflat_map_def", "header": "vstd/include/vstd/map.h", "tier": "Stable" },
-      { "plugin_tag": "objc_vhash_flat:", "owner_macro": "vhash_flat_def", "header": "vstd/include/vstd/hash.h", "tier": "Stable" },
-      { "plugin_tag": "objc_interface_by_value:", "owner_macro": "vinterface_by_value", "header": "vstd/include/vstd/vector.h", "tier": "Stable" },
-      { "plugin_tag": "objc_vvector:", "owner_macro": "VVector", "header": "vstd/include/vstd/vector.h", "tier": "Stable" },
-      { "plugin_tag": "objc_vbits:", "owner_macro": "vbits_def", "header": "vstd/include/vstd/stream.h", "tier": "Experimental" },
-      { "plugin_tag": "objc_vstream:", "owner_macro": "vstream_def", "header": "vstd/include/vstd/stream.h", "tier": "Experimental" },
-      { "plugin_tag": "objc_token_shift:", "owner_macro": "vstream_token_shift_def", "header": "vstd/include/vstd/stream.h", "tier": "Experimental" },
-      { "plugin_tag": "objc_kv_arena:", "owner_macro": "vstream_kv_arena_def", "header": "vstd/include/vstd/stream.h", "tier": "Experimental" },
-      { "plugin_tag": "objc_spsc_channel:", "owner_macro": "vspsc_channel_def", "header": "vstd/include/vstd/channel.h", "tier": "Stable" },
-      { "plugin_tag": "objc_vdma_ring:", "owner_macro": "vdma_ring_def", "header": "vstd/include/vstd/io.h", "tier": "Stable" },
-      { "plugin_tag": "objc_vblocklist:", "owner_macro": "vblocklist_def", "header": "vstd/include/vstd/blocklist.h", "tier": "Stable" }
+      {
+        "plugin_tag": "objc_variant",
+        "owner_macro": "vvariant_def",
+        "header": "vstd/include/vstd/variant.h",
+        "tier": "Stable"
+      },
+      {
+        "plugin_tag": "objc_vresult",
+        "owner_macro": "veriobjc_vresult / vresult_def",
+        "header": "vstd/include/vstd/result.h",
+        "tier": "Stable"
+      },
+      {
+        "plugin_tag": "objc_vasync_task",
+        "owner_macro": "vasync_task_def",
+        "header": "vstd/include/vstd/execution.h",
+        "tier": "Stable"
+      },
+      {
+        "plugin_tag": "objc_vatomic",
+        "owner_macro": "vatomic_def",
+        "header": "vstd/include/vstd/atomic.h",
+        "tier": "Stable"
+      },
+      {
+        "plugin_tag": "veriobjc_vvector",
+        "owner_macro": "VVector_decl",
+        "header": "vstd/include/vstd/vector.h",
+        "tier": "Stable"
+      },
+      {
+        "plugin_tag": "objc_vflat_map:",
+        "owner_macro": "vflat_map_def",
+        "header": "vstd/include/vstd/map.h",
+        "tier": "Stable"
+      },
+      {
+        "plugin_tag": "objc_vhash_flat:",
+        "owner_macro": "vhash_flat_def",
+        "header": "vstd/include/vstd/hash.h",
+        "tier": "Stable"
+      },
+      {
+        "plugin_tag": "objc_interface_by_value:",
+        "owner_macro": "vinterface_by_value",
+        "header": "vstd/include/vstd/vector.h",
+        "tier": "Stable"
+      },
+      {
+        "plugin_tag": "objc_vvector:",
+        "owner_macro": "VVector",
+        "header": "vstd/include/vstd/vector.h",
+        "tier": "Stable"
+      },
+      {
+        "plugin_tag": "objc_vbits:",
+        "owner_macro": "vbits_def",
+        "header": "vstd/include/vstd/stream.h",
+        "tier": "Experimental"
+      },
+      {
+        "plugin_tag": "objc_vstream:",
+        "owner_macro": "vstream_def",
+        "header": "vstd/include/vstd/stream.h",
+        "tier": "Experimental"
+      },
+      {
+        "plugin_tag": "objc_token_shift:",
+        "owner_macro": "vstream_token_shift_def",
+        "header": "vstd/include/vstd/stream.h",
+        "tier": "Experimental"
+      },
+      {
+        "plugin_tag": "objc_kv_arena:",
+        "owner_macro": "vstream_kv_arena_def",
+        "header": "vstd/include/vstd/stream.h",
+        "tier": "Experimental"
+      },
+      {
+        "plugin_tag": "objc_spsc_channel:",
+        "owner_macro": "vspsc_channel_def",
+        "header": "vstd/include/vstd/channel.h",
+        "tier": "Stable"
+      },
+      {
+        "plugin_tag": "objc_vdma_ring:",
+        "owner_macro": "vdma_ring_def",
+        "header": "vstd/include/vstd/io.h",
+        "tier": "Stable"
+      },
+      {
+        "plugin_tag": "objc_vblocklist:",
+        "owner_macro": "vblocklist_def",
+        "header": "vstd/include/vstd/blocklist.h",
+        "tier": "Stable"
+      }
     ]
   },
   "provisional_roadmap": [

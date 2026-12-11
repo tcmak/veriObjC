@@ -255,8 +255,10 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="Escaping function block is banned"
     elif [[ "$base_name" == test_banned_unconstrained_generic* ]]; then
         EXPECTED_MSG="Generic type parameter"
-    elif [[ "$base_name" == test_banned_vconstexpr_fuel* ]]; then
+    elif [[ "$base_name" == test_banned_vconstexpr_fuel* ]] || [[ "$base_name" == test_banned_vconstexpr_forward_proto_fuel* ]]; then
         EXPECTED_MSG="vconstexpr evaluation"
+    elif [[ "$base_name" == test_banned_vconstexpr_missing_body* ]]; then
+        EXPECTED_MSG="whole-TU vconstexpr evaluation requires a statically visible function definition"
     elif [[ "$base_name" == test_banned_backref_regex* ]]; then
         EXPECTED_MSG="Banned backreference or lookaround in vregex pattern"
     elif [[ "$base_name" == test_banned_auto_param* ]] || [[ "$base_name" == test_banned_auto_export* ]]; then

@@ -8,10 +8,10 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 
 ## Summary Metrics
 
-- **Registered Check Descriptors:** `67`
-- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `109`
+- **Registered Check Descriptors:** `68`
+- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `111`
 - **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `61`
-- **Checks by Enforcement Stage:** `SEMA`: 1, `AST`: 56, `CFG`: 9, `SMT`: 1
+- **Checks by Enforcement Stage:** `SEMA`: 1, `AST`: 57, `CFG`: 9, `SMT`: 1
 
 ---
 
@@ -79,7 +79,7 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 
 ---
 
-## C. Metaprogramming, Inference & SMT Contracts (`VOBJC-META-*`) (13 checks)
+## C. Metaprogramming, Inference & SMT Contracts (`VOBJC-META-*`) (14 checks)
 
 | Check ID | Stage | Source | Normative Rule Summary | Diagnostic Substring | Negative Tests | Corpus Tests | Approved Replacement |
 | :--- | :---: | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -87,7 +87,7 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 | `VOBJC-META-002` | `AST` | `ContainerChecks.cpp` | Reject specializing a constrained vgeneric interface with an unsealed class argument. | `"VeriObjC Violation: Invalid vgeneric type argument"` | `test_banned_vvector_unsealed_arg.m` | `valid_objc_vvector_unsealed_arg.m` | Annotate concrete type arguments with veriObjC(sealed) |
 | `VOBJC-META-003` | `AST` | `AstBanChecks.cpp` | Reject ad-hoc template specialization or SFINAE-style probing (veriObjC(specialize)). | `"VeriObjC Violation: Banned specialization/probing"` | `test_banned_specialization.m` | — | Definition-site constrained vgeneric or closed vtrait tables |
 | `VOBJC-META-004` | `AST` | `AstBanChecks.cpp` | Reject GNU statement-expression ({ ... }) computation macros in user code outside system/runtime headers. | `"VeriObjC Violation: Banned computation macro"` | `test_banned_computation_macro.m` | — | Fueled vconstexpr inline functions |
-| `VOBJC-META-005` | `AST` | `AstBanChecks.cpp` | Fail closed when vconstexpr evaluation exceeds the deterministic compile-time step/depth fuel budget. | `"VeriObjC Violation: Fuel exhausted: vconstexpr evaluation"` | `test_banned_vconstexpr_fuel.m` | — | Bounded recursion/loops within MAX_STEPS = 4096, MAX_DEPTH = 64 |
+| `VOBJC-META-005` | `AST` | `AstBanChecks.cpp` | Fail closed when vconstexpr evaluation exceeds the deterministic compile-time step/depth fuel budget. | `"VeriObjC Violation: Fuel exhausted: vconstexpr evaluation"` | `test_banned_vconstexpr_forward_proto_fuel.m`, `test_banned_vconstexpr_fuel.m` | — | Bounded recursion/loops within MAX_STEPS = 4096, MAX_DEPTH = 64 |
 | `VOBJC-META-006` | `AST` | `AstBanChecks.cpp` | Reject 'auto' / vauto type inference in function/method parameters and @export/protocol return types. | `"VeriObjC Violation: Banned inference in signature position"` | `test_banned_auto_export.m`, `test_banned_auto_param.m` | — | Explicit nominal parameter and return types |
 | `VOBJC-META-007` | `AST` | `AstBanChecks.cpp` | Reject non-regular backreferences and lookarounds in compile-time vregex patterns. | `"Banned backreference or lookaround in vregex pattern"` | `test_banned_backref_regex.m` | — | Pure regular expressions compilable to O(1)-per-byte .rodata DFAs |
 | `VOBJC-META-008` | `AST` | `AstBanChecks.cpp` | Reject vregex patterns whose minimized DFA transition table exceeds the 4096-byte .rodata budget. | `"VeriObjC Violation: Byte budget exceeded"` | `test_regex_state_explosion.m` | — | Factor or Bound vregex state count <= 16 minimized states (4096 bytes) |
@@ -96,6 +96,7 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 | `VOBJC-META-011` | `SMT` | `SmtContractVerifier.cpp` | Reject bounded @pre/@post functions when Z3 QF_BV finds a concrete counterexample witness under --smt-verify. *(flags: `--smt-verify`)* | `"Z3_SAT_COUNTEREXAMPLE"` | `test_banned_smt_z3_counterexample.m` | `valid_objc_contract_counterexample.m` | Strengthen @pre guards or fix arithmetic/bounds logic so Z3 proves UNSAT_PROVEN |
 | `VOBJC-META-012` | `AST` | `AstBanChecks.cpp` | Reject unrecognized raw annotate("veriobjc_*") or annotate("objc_*") spellings with canonical veriObjC(...) suggestions. | `"VeriObjC Violation: Unknown VeriObjC annotation"` | `test_banned_unknown_veriobjc_annotate.m` | `valid_objc_unknown_veriobjc_annotate.m` | Canonical veriObjC(...) annotations (veriObjC(cold), veriObjC(pure), veriObjC(nolatency), veriObjC(export)) |
 | `VOBJC-META-013` | `AST` | `AstBanChecks.cpp` | Reject non-canonical VeriObjC annotation spellings (raw __attribute__((objc_*)), raw annotate("objc_*"), raw [[clang::annotate_type("objc_*")]], user wrapper macros, or direct private _VERIOBJC_* plumbing) outside rt/include/veriobjc_runtime.h. | `"VeriObjC Violation: Non-canonical VeriObjC annotation spelling"` | `test_banned_noncanonical_annotation_spelling.m`, `test_banned_user_runloop_def_macro.m` | `valid_objc_noncanonical_annotation_spelling.m` | Single canonical veriObjC(...) surface (plus whitelisted vconstexpr/vtrait/layout keywords and rt/vstd *_def macros including vrunloop_sealed_def) |
+| `VOBJC-META-016` | `AST` | `AstBanChecks.cpp` | Reject calls to vconstexpr-annotated functions whose definition body is absent from the translation unit (whole-TU position-independent vconstexpr rule, Task 9.1.2c). | `"whole-TU vconstexpr evaluation requires a statically visible function definition"` | `test_banned_vconstexpr_missing_body.m` | — | Provide an in-TU or header-inline vconstexpr function definition |
 
 ---
 
