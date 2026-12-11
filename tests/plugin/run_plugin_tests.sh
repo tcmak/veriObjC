@@ -397,6 +397,10 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="Banned runtime scheduling on constrained paths"
     elif [[ "$base_name" == test_banned_pipeline_cold_drain_in_steady* ]]; then
         EXPECTED_MSG="@cold function 'pipeline_cold_audit_drain' cannot be called from non-@cold function"
+    elif [[ "$base_name" == test_banned_forward_proto_cold_in_nolatency* ]]; then
+        EXPECTED_MSG="@cold function 'sneaky_forward_cold_drain' cannot be called from non-@cold function"
+    elif [[ "$base_name" == test_banned_redecl_guarantee_intersection* ]]; then
+        EXPECTED_MSG="@cold function 'cold_helper' cannot be called from non-@cold function"
     elif [[ "$base_name" == test_banned_sealed_dispatch_effects* ]]; then
         EXPECTED_MSG="VeriObjC Violation: Sealed message send"
     elif [[ "$base_name" == test_banned_sealed_clock_blocking_now* ]]; then

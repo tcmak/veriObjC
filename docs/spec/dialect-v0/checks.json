@@ -387,9 +387,11 @@
         "tests/plugin/negative/test_banned_batch_wait_in_steady.m",
         "tests/plugin/negative/test_banned_capability_forged_init.m",
         "tests/plugin/negative/test_banned_checkpoint_replay_in_nolatency.m",
+        "tests/plugin/negative/test_banned_forward_proto_cold_in_nolatency.m",
         "tests/plugin/negative/test_banned_host_io_in_default_fn.m",
         "tests/plugin/negative/test_banned_journal_host_load_in_nolatency.m",
-        "tests/plugin/negative/test_banned_pipeline_cold_drain_in_steady.m"
+        "tests/plugin/negative/test_banned_pipeline_cold_drain_in_steady.m",
+        "tests/plugin/negative/test_banned_redecl_guarantee_intersection.m"
       ],
       "ban_corpus_tests": [
         "examples/banned/valid_objc_batch_wait_in_steady.m",
@@ -982,7 +984,7 @@
       "stage": "AST",
       "source_file": "compiler/src/ContainerChecks.cpp",
       "summary": "Reject static token/KV-arena indices exceeding the declared ContextCap ceiling.",
-      "diagnostic_substring": "Context cap exceeded — compile error",
+      "diagnostic_substring": "Context cap exceeded \u2014 compile error",
       "plugin_negative_tests": [
         "tests/plugin/negative/test_banned_context_overflow.m",
         "tests/plugin/negative/test_banned_kv_arena_overflow.m"
