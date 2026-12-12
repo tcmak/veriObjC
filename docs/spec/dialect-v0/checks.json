@@ -949,7 +949,7 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_unknown_veriobjc_annotate.m"
       ],
-      "replacement": "Canonical veriObjC(...) annotations (veriObjC(cold), veriObjC(pure), veriObjC(nolatency), veriObjC(export))"
+      "replacement": "Canonical veriObjC(...) annotations (veriObjC(cold), veriObjC(pure), veriObjC(nolatency), veriObjC(export), and veriObjC(fn_effect(...)) in function-pointer type position)"
     },
     {
       "id": "VOBJC-META-013",
@@ -966,6 +966,39 @@
         "examples/banned/valid_objc_noncanonical_annotation_spelling.m"
       ],
       "replacement": "Single canonical veriObjC(...) surface (plus whitelisted vconstexpr/vtrait/layout keywords and rt/vstd *_def macros including vrunloop_sealed_def)"
+    },
+    {
+      "id": "VOBJC-META-014",
+      "category": "metaprogramming_contracts",
+      "stage": "SEMA",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject indirect calls through unqualified function-pointer types inside veriObjC(nolatency) or veriObjC(pure) contexts (Task 7c.1 / LG-002).",
+      "diagnostic_substring": "VeriObjC Violation: Unqualified indirect call via",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_fn_effect_unqualified_indirect_call.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_unqualified_indirect_call_in_nolatency.m"
+      ],
+      "replacement": "Qualify function-pointer typedefs/parameters with veriObjC(fn_effect(nolatency)) or veriObjC(fn_effect(pure, nolatency))"
+    },
+    {
+      "id": "VOBJC-META-015",
+      "category": "metaprogramming_contracts",
+      "stage": "SEMA",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Enforce split-polarity function-pointer effect subtyping (permissions(F) <= permissions(T) and guarantees(F) >= guarantees(T), rejecting unannotated functions and unqualified pointers) across conversions, assignments, initializers, returns, and callback registrations (Task 7c.1 / LG-002 / LG-003).",
+      "diagnostic_substring": "VeriObjC Violation: Incompatible function-effect conversion",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_fn_effect_cold_to_nolatency.m",
+        "tests/plugin/negative/test_banned_fn_effect_guarantee_shortfall.m",
+        "tests/plugin/negative/test_banned_fn_effect_kit_registrations.m",
+        "tests/plugin/negative/test_banned_fn_effect_unannotated_to_qualified.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_runloop_cold_callback_registration.m"
+      ],
+      "replacement": "Annotate callbacks explicitly with veriObjC(...) matching the target veriObjC(fn_effect(...)) guarantees and permissions"
     },
     {
       "id": "VOBJC-META-016",

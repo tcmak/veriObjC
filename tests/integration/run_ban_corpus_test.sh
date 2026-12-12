@@ -213,6 +213,12 @@ for corpus_file in "$REPO_ROOT"/examples/banned/valid_objc_*.m; do
         valid_objc_orderbook_unchecked_add_vresult.m)
             EXPECTED_DIAG="Unchecked vresult access"
             ;;
+        valid_objc_unqualified_indirect_call_in_nolatency.m)
+            EXPECTED_DIAG="VeriObjC Violation: Unqualified indirect call via"
+            ;;
+        valid_objc_runloop_cold_callback_registration.m)
+            EXPECTED_DIAG="VeriObjC Violation: Incompatible function-effect conversion"
+            ;;
         *)
             echo "[FAIL] Unmapped corpus file $base_name in Ban Registry!"
             exit 1

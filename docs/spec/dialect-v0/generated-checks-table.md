@@ -8,10 +8,10 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 
 ## Summary Metrics
 
-- **Registered Check Descriptors:** `68`
-- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `111`
-- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `61`
-- **Checks by Enforcement Stage:** `SEMA`: 1, `AST`: 57, `CFG`: 9, `SMT`: 1
+- **Registered Check Descriptors:** `70`
+- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `116`
+- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `63`
+- **Checks by Enforcement Stage:** `SEMA`: 3, `AST`: 57, `CFG`: 9, `SMT`: 1
 
 ---
 
@@ -79,7 +79,7 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 
 ---
 
-## C. Metaprogramming, Inference & SMT Contracts (`VOBJC-META-*`) (14 checks)
+## C. Metaprogramming, Inference & SMT Contracts (`VOBJC-META-*`) (16 checks)
 
 | Check ID | Stage | Source | Normative Rule Summary | Diagnostic Substring | Negative Tests | Corpus Tests | Approved Replacement |
 | :--- | :---: | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -94,8 +94,10 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 | `VOBJC-META-009` | `AST` | `AstBanChecks.cpp` | Reject non-exhaustive vmatch switch statements missing any enumerator of a vvariant tag enum. | `"VeriObjC Violation: Non-exhaustive vmatch on vvariant"` | `test_banned_nonexhaustive_match.m`, `test_banned_vvariant_added_case.m` | `valid_objc_vvariant_added_case.m` | Handle every vvariant enum tag explicitly in vmatch |
 | `VOBJC-META-010` | `AST` | `AstBanChecks.cpp` | Reject generic instantiations exceeding a package's declared vmono_instantiate count budget. | `"VeriObjC Violation: Monomorphization budget exceeded"` | `test_banned_mono_budget.m` | — | Deduplicate specializations or size package monomorphization budget explicitly |
 | `VOBJC-META-011` | `SMT` | `SmtContractVerifier.cpp` | Reject bounded @pre/@post functions when Z3 QF_BV finds a concrete counterexample witness under --smt-verify. *(flags: `--smt-verify`)* | `"Z3_SAT_COUNTEREXAMPLE"` | `test_banned_smt_z3_counterexample.m` | `valid_objc_contract_counterexample.m` | Strengthen @pre guards or fix arithmetic/bounds logic so Z3 proves UNSAT_PROVEN |
-| `VOBJC-META-012` | `AST` | `AstBanChecks.cpp` | Reject unrecognized raw annotate("veriobjc_*") or annotate("objc_*") spellings with canonical veriObjC(...) suggestions. | `"VeriObjC Violation: Unknown VeriObjC annotation"` | `test_banned_unknown_veriobjc_annotate.m` | `valid_objc_unknown_veriobjc_annotate.m` | Canonical veriObjC(...) annotations (veriObjC(cold), veriObjC(pure), veriObjC(nolatency), veriObjC(export)) |
+| `VOBJC-META-012` | `AST` | `AstBanChecks.cpp` | Reject unrecognized raw annotate("veriobjc_*") or annotate("objc_*") spellings with canonical veriObjC(...) suggestions. | `"VeriObjC Violation: Unknown VeriObjC annotation"` | `test_banned_unknown_veriobjc_annotate.m` | `valid_objc_unknown_veriobjc_annotate.m` | Canonical veriObjC(...) annotations (veriObjC(cold), veriObjC(pure), veriObjC(nolatency), veriObjC(export), and veriObjC(fn_effect(...)) in function-pointer type position) |
 | `VOBJC-META-013` | `AST` | `AstBanChecks.cpp` | Reject non-canonical VeriObjC annotation spellings (raw __attribute__((objc_*)), raw annotate("objc_*"), raw [[clang::annotate_type("objc_*")]], user wrapper macros, or direct private _VERIOBJC_* plumbing) outside rt/include/veriobjc_runtime.h. | `"VeriObjC Violation: Non-canonical VeriObjC annotation spelling"` | `test_banned_noncanonical_annotation_spelling.m`, `test_banned_user_runloop_def_macro.m` | `valid_objc_noncanonical_annotation_spelling.m` | Single canonical veriObjC(...) surface (plus whitelisted vconstexpr/vtrait/layout keywords and rt/vstd *_def macros including vrunloop_sealed_def) |
+| `VOBJC-META-014` | `SEMA` | `AstBanChecks.cpp` | Reject indirect calls through unqualified function-pointer types inside veriObjC(nolatency) or veriObjC(pure) contexts (Task 7c.1 / LG-002). | `"VeriObjC Violation: Unqualified indirect call via"` | `test_banned_fn_effect_unqualified_indirect_call.m` | `valid_objc_unqualified_indirect_call_in_nolatency.m` | Qualify function-pointer typedefs/parameters with veriObjC(fn_effect(nolatency)) or veriObjC(fn_effect(pure, nolatency)) |
+| `VOBJC-META-015` | `SEMA` | `AstBanChecks.cpp` | Enforce split-polarity function-pointer effect subtyping (permissions(F) <= permissions(T) and guarantees(F) >= guarantees(T), rejecting unannotated functions and unqualified pointers) across conversions, assignments, initializers, returns, and callback registrations (Task 7c.1 / LG-002 / LG-003). | `"VeriObjC Violation: Incompatible function-effect conversion"` | `test_banned_fn_effect_cold_to_nolatency.m`, `test_banned_fn_effect_guarantee_shortfall.m`, `test_banned_fn_effect_kit_registrations.m`, `test_banned_fn_effect_unannotated_to_qualified.m` | `valid_objc_runloop_cold_callback_registration.m` | Annotate callbacks explicitly with veriObjC(...) matching the target veriObjC(fn_effect(...)) guarantees and permissions |
 | `VOBJC-META-016` | `AST` | `AstBanChecks.cpp` | Reject calls to vconstexpr-annotated functions whose definition body is absent from the translation unit (whole-TU position-independent vconstexpr rule, Task 9.1.2c). | `"whole-TU vconstexpr evaluation requires a statically visible function definition"` | `test_banned_vconstexpr_missing_body.m` | — | Provide an in-TU or header-inline vconstexpr function definition |
 
 ---

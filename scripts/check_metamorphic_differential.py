@@ -525,6 +525,7 @@ STOCK_CLANG_DIFF_FAMILY: list[StockDiffCase] = [
     # 20 standalone runnable examples (-DVERIOBJC_EXAMPLE_MAIN=1)
     StockDiffCase("examples/blocklist_mark_rewind.m"),
     StockDiffCase("examples/cfg_branch_move_router.m"),
+    StockDiffCase("examples/fn_effect_kit_callbacks.m"),
     StockDiffCase("examples/hello_uart.m"),
     StockDiffCase("examples/hello_world.m"),
     StockDiffCase("examples/journal_checkpoint_replay.m"),

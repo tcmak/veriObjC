@@ -368,7 +368,9 @@
     "VOBJC-HW-002": "Experimental",
     "VOBJC-HW-003": "Experimental",
     "VOBJC-HW-004": "Experimental",
-    "VOBJC-META-016": "Experimental"
+    "VOBJC-META-016": "Experimental",
+    "VOBJC-META-014": "Experimental",
+    "VOBJC-META-015": "Experimental"
   },
   "cli_flags": {
     "--smt-verify": "Stable",
@@ -415,7 +417,9 @@
           "VOBJC-MEM-031",
           "VOBJC-DYN-019",
           "VOBJC-META-012",
-          "VOBJC-META-013"
+          "VOBJC-META-013",
+          "VOBJC-META-014",
+          "VOBJC-META-015"
         ]
       },
       {
@@ -433,7 +437,9 @@
           "VOBJC-MEM-023",
           "VOBJC-MEM-031",
           "VOBJC-META-012",
-          "VOBJC-META-013"
+          "VOBJC-META-013",
+          "VOBJC-META-014",
+          "VOBJC-META-015"
         ]
       },
       {
@@ -446,7 +452,9 @@
           "VOBJC-MEM-007",
           "VOBJC-MEM-008",
           "VOBJC-META-012",
-          "VOBJC-META-013"
+          "VOBJC-META-013",
+          "VOBJC-META-014",
+          "VOBJC-META-015"
         ]
       },
       {
@@ -471,7 +479,9 @@
         "checks_json_refs": [
           "VOBJC-MEM-008",
           "VOBJC-META-012",
-          "VOBJC-META-013"
+          "VOBJC-META-013",
+          "VOBJC-META-014",
+          "VOBJC-META-015"
         ]
       },
       {
@@ -483,7 +493,9 @@
         "checks_json_refs": [
           "VOBJC-MEM-008",
           "VOBJC-META-012",
-          "VOBJC-META-013"
+          "VOBJC-META-013",
+          "VOBJC-META-014",
+          "VOBJC-META-015"
         ]
       },
       {
@@ -496,7 +508,9 @@
           "VOBJC-MEM-002",
           "VOBJC-MEM-008",
           "VOBJC-META-012",
-          "VOBJC-META-013"
+          "VOBJC-META-013",
+          "VOBJC-META-014",
+          "VOBJC-META-015"
         ]
       },
       {
@@ -508,7 +522,9 @@
         "checks_json_refs": [
           "VOBJC-MEM-008",
           "VOBJC-META-012",
-          "VOBJC-META-013"
+          "VOBJC-META-013",
+          "VOBJC-META-014",
+          "VOBJC-META-015"
         ]
       },
       {
@@ -521,7 +537,9 @@
           "VOBJC-MEM-003",
           "VOBJC-MEM-008",
           "VOBJC-META-012",
-          "VOBJC-META-013"
+          "VOBJC-META-013",
+          "VOBJC-META-014",
+          "VOBJC-META-015"
         ]
       },
       {
@@ -799,6 +817,49 @@
         "owner_macro": "vblocklist_def",
         "header": "vstd/include/vstd/blocklist.h",
         "tier": "Stable"
+      }
+    ],
+    "fn_effect_type_qualifiers": [
+      {
+        "id": "veriObjC(fn_effect(...))",
+        "tier": "Experimental",
+        "canonical_spelling": "veriObjC(fn_effect(e1, e2, ...))",
+        "checks_json_refs": [
+          "VOBJC-META-012",
+          "VOBJC-META-013",
+          "VOBJC-META-014",
+          "VOBJC-META-015"
+        ]
+      },
+      {
+        "id": "vstd/include/vstd/runloop.h::vrunloop_poll_fn",
+        "tier": "Experimental",
+        "qualifier": "veriObjC(fn_effect(nolatency))"
+      },
+      {
+        "id": "sys0/include/sys0/time.h::sys0_tick_source_fn",
+        "tier": "Experimental",
+        "qualifier": "veriObjC(fn_effect(nolatency))"
+      },
+      {
+        "id": "vstd/include/vstd/timer.h::vtimer_tick_source_fn",
+        "tier": "Experimental",
+        "qualifier": "veriObjC(fn_effect(nolatency))"
+      },
+      {
+        "id": "vstd/include/vstd/batch.h::vbatch_handler_fn",
+        "tier": "Experimental",
+        "qualifier": "veriObjC(fn_effect(cold, effect_io, effect_blocking))"
+      },
+      {
+        "id": "vstd/include/vstd/batch.h::vbatch_cold_wait_fn",
+        "tier": "Experimental",
+        "qualifier": "veriObjC(fn_effect(cold, effect_io, effect_blocking))"
+      },
+      {
+        "id": "host/include/host/journal_replay.h::rt_journal_replay_step_fn",
+        "tier": "Experimental",
+        "qualifier": "veriObjC(fn_effect(cold, effect_io))"
       }
     ]
   },

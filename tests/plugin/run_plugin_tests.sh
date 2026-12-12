@@ -259,6 +259,10 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="vconstexpr evaluation"
     elif [[ "$base_name" == test_banned_vconstexpr_missing_body* ]]; then
         EXPECTED_MSG="whole-TU vconstexpr evaluation requires a statically visible function definition"
+    elif [[ "$base_name" == test_banned_fn_effect_unqualified_indirect_call* ]]; then
+        EXPECTED_MSG="VeriObjC Violation: Unqualified indirect call via"
+    elif [[ "$base_name" == test_banned_fn_effect_* ]]; then
+        EXPECTED_MSG="VeriObjC Violation: Incompatible function-effect conversion"
     elif [[ "$base_name" == test_banned_backref_regex* ]]; then
         EXPECTED_MSG="Banned backreference or lookaround in vregex pattern"
     elif [[ "$base_name" == test_banned_auto_param* ]] || [[ "$base_name" == test_banned_auto_export* ]]; then

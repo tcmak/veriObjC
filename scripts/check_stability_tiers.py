@@ -475,6 +475,10 @@ def collect_flat_grades(manifest: dict) -> Dict[str, Tuple[str, int]]:
         tid = ctag.get("plugin_tag", "<unnamed>")
         tt = ctag["tier"]
         grades[f"dialect_container_tag:{tid}"] = (tt, TIER_RANK[tt])
+    for fq in ds.get("fn_effect_type_qualifiers", []):
+        fid = fq.get("id", "<unnamed>")
+        ft = fq["tier"]
+        grades[f"dialect_fn_effect:{fid}"] = (ft, TIER_RANK[ft])
     return grades
 
 
