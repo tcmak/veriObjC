@@ -44,3 +44,9 @@ void local_alias_cold_fn(void) {}
 // 5. Raw [[clang::annotate_type("objc_nolatency")]] and private _VERIOBJC_TY_* on 7c.1 fn-ptr types
 typedef uint32_t (*raw_type_attr_cb_t)(uint32_t) [[clang::annotate_type("objc_nolatency")]];
 typedef uint32_t (*priv_type_attr_cb_t)(uint32_t) _VERIOBJC_TY_pure;
+typedef uint32_t (*unknown_type_attr_cb_t)(uint32_t) [[clang::annotate_type("objc_unknown_fn_ty")]];
+
+void probe_unknown_type_attr_peel(unknown_type_attr_cb_t cb) {
+    unknown_type_attr_cb_t copy = cb;
+    (void)copy;
+}

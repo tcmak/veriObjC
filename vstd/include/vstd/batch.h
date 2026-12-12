@@ -32,8 +32,8 @@ typedef enum : uint32_t {
     VBATCH_ERR_HANDLER_FAILED = 3u
 } vbatch_status_t;
 
-typedef bool (*vbatch_handler_fn)(const void *req_ptr, void *out_resp_ptr, void *ctx);
-typedef void (*vbatch_cold_wait_fn)(void *wait_ctx);
+typedef bool (*vbatch_handler_fn)(const void *req_ptr, void *out_resp_ptr, void *ctx) veriObjC(fn_effect(cold, effect_io, effect_blocking));
+typedef void (*vbatch_cold_wait_fn)(void *wait_ctx) veriObjC(fn_effect(cold, effect_io, effect_blocking));
 
 #define vbatch_exchange_def(Name, ReqType, RespType, CapPow2) \
     VBATCH_STATIC_ASSERT((CapPow2) >= 2u && (((CapPow2) & ((CapPow2) - 1u)) == 0u), \

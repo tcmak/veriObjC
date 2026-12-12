@@ -72,7 +72,7 @@ static uint32_t kit_poll_orders(void *raw_ctx, vticks now, uint32_t budget) {
         ctx->steady_lots += items[i];
         struct kit_fill_req req = { .order_id = i + 1u, .lots = items[i] };
         (void)vbatch_submit_steady(&ctx->batch, req);
-        (void)vjournal_append_raw(&ctx->journal, now, VJOURNAL_SRC_SPSC_RECV, 1u, &items[i], sizeof(uint32_t));
+        (void)vjournal_append_raw(&ctx->journal, now, VJOURNAL_SRC_SPSC, 1u, &items[i], sizeof(uint32_t));
     }
     return drained;
 }

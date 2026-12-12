@@ -198,7 +198,7 @@ vrunloop_def(HftRunloop, 4, 16);
 
 // --- Deterministic Virtual Clock Helper ------------------------------------
 
-static inline vticks hft_vclock_read_cb_(void *ctx) {
+veriObjC(pure, nolatency) static inline vticks hft_vclock_read_cb_(void *ctx) {
     const uint64_t *raw_ptr = (const uint64_t *)ctx;
     return (vticks){ .raw = raw_ptr ? *raw_ptr : 0ULL };
 }
@@ -704,7 +704,7 @@ static inline size_t hft_pipeline_export_journal_vobj(
     return written;
 }
 
-static inline bool hft_cold_audit_handler_(const void *req_raw, void *resp_raw, void *ctx) {
+veriObjC(cold) static inline bool hft_cold_audit_handler_(const void *req_raw, void *resp_raw, void *ctx) {
     const struct hft_audit_req *req = (const struct hft_audit_req *)req_raw;
     struct hft_audit_ack *ack = (struct hft_audit_ack *)resp_raw;
     uint64_t *persisted_lots = (uint64_t *)ctx;
@@ -792,7 +792,7 @@ static inline struct hft_compact_order_v1 *hft_replay_find_active_(
     return (struct hft_compact_order_v1 *)NULL;
 }
 
-static inline bool hft_replay_apply_journal_record(
+veriObjC(cold) static inline bool hft_replay_apply_journal_record(
     const struct veriobjc_journal_record_v1 *rec,
     void *ctx
 ) {

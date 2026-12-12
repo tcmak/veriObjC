@@ -121,13 +121,13 @@ Full runnable examples in [`examples/`](examples/) include `@sealed` mixed-size 
 
 ## 🚫 What Gets Banned (and How You Know)
 
-VeriObjC's design lives in its *impossible list*: 67 registered checks (`docs/spec/dialect-v0/checks.json`) rejected at compile time, each with a named diagnostic and dedicated negative + stock-ObjC rejection tests — **a ban that isn't tested isn't a ban**.
+VeriObjC's design lives in its *impossible list*: 70 registered checks (`docs/spec/dialect-v0/checks.json`) rejected at compile time, each with a named diagnostic and dedicated negative + stock-ObjC rejection tests — **a ban that isn't tested isn't a ban**.
 
 | Category | Count | Highlights |
 | :--- | :--- | :--- |
 | Dynamic & nominal dispatch | 19 | `id`, `NSObject`, categories, KVC/KVO, swizzling, nil messaging, GCD/`pthread_create` spawns, `@try`/`@catch`, unsealed inheritance, raw casts to `@sealed`/`@final`, un-restated/widened override effect contracts (`VOBJC-DYN-019`) |
 | Memory & ownership | 31 | Escaping data-stack refs (incl. helper sinks), use-after-move (incl. struct/field aliases), `vblocklist` capacity/rewind-invalidation/LIFO marks, unpadded `@partitioned` cache-line sharing, FFI stack-ref export, non-flat channel payloads, heap/blocking in `@nolatency`, closed-world `@sealed` message-send effect violations (`VOBJC-MEM-031`) |
-| Metaprogramming & attributes | 13 | Unconstrained generics, SFINAE-style probing, un-fueled `vconstexpr`, non-exhaustive `vmatch`, Z3 `QF_BV` contract counterexamples, unknown `annotate("veriobjc_*")` spellings, non-canonical raw `objc_*` / private `_VERIOBJC_*` spellings (`VOBJC-META-013`) |
+| Metaprogramming & attributes | 16 | Unconstrained generics, SFINAE-style probing, un-fueled or bodyless `vconstexpr` (`VOBJC-META-016`), non-exhaustive `vmatch`, Z3 `QF_BV` contract counterexamples, unknown `annotate("veriobjc_*")` spellings, non-canonical raw `objc_*` / private `_VERIOBJC_*` spellings (`VOBJC-META-013`), unqualified indirect calls in `@nolatency`/`@pure` (`VOBJC-META-014`), split-polarity `fn_effect` conversion subtyping (`VOBJC-META-015`) |
 | Hardware streams & 0-DSP | 4 | Width-mismatched `zip`, `ContextCap` overflow, direct/transitive runtime multiply/divide or opaque indirect/`extern` calls in `veriObjC(hw_kernel)` |
 
 The **Valid-ObjC Rejection Corpus** (`examples/banned/`) is dual-direction gated in CI: every file must compile `-Werror` clean under stock Clang *and* be rejected by the plugin with the exact named diagnostic. A file that isn't valid Objective-C proves nothing.

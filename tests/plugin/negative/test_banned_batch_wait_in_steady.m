@@ -9,6 +9,7 @@ struct veriObjC(flat) b_ack { uint32_t y; };
 
 vbatch_exchange_def(SteadyBadEx, struct b_req, struct b_ack, 4);
 
+veriObjC(nolatency)
 static bool noop_handler(const void *r, void *a, void *c) {
     (void)r; (void)a; (void)c;
     return true;

@@ -9,6 +9,7 @@
 vtimer_wheel_def(AppWheel, 6, 2, 8);
 
 // A virtual tick source (not @cold: pure in-memory operation)
+veriObjC(nolatency)
 static vticks test_poll_tick(void *ctx) {
     uint64_t *counter = (uint64_t *)ctx;
     (*counter)++;

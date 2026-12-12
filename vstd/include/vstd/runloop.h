@@ -26,6 +26,12 @@
 //         effect gate (`AstBanChecks.cpp`).
 //       * SPSC single-producer invariant (`vspsc_channel`) and static ring
 //         capacity (`vdma_ring`) are enforced by `ContainerChecks.cpp`.
+//       * Indirect `vrunloop_poll_fn` callbacks registered into `vrunloop_def`
+//         carry `veriObjC(fn_effect(nolatency))` (Task 7c.1, `VOBJC-META-014` /
+//         `VOBJC-META-015`, closing `LG-002` & `LG-003`): registering an
+//         unannotated, `@cold`, `@io`, `@blocking`, or `@alloc` function fails
+//         at compile time at the `vrunloop_register` site with zero runtime
+//         representation overhead.
 //   - [DOCUMENTED CONVENTION / RUNTIME FAIL-CLOSED IN 7a]:
 //       * Per-step work bound (`lmax` convention, `1 <= budget <= MaxWorkPerPollable`
 //         and `<= VRUNLOOP_LMAX_CAP`): `vrunloop_register` and the direct drain
@@ -34,12 +40,6 @@
 //         and `vrunloop_step` fails closed if a pollable reports `work > budget`.
 //         Static AST/CFG loop-trip (`lmax`) discharge on arbitrary user loops
 //         is deferred to Block 7c (Candidate 7c.3, gated on Block 7b evidence).
-//       * Indirect `vrunloop_poll_fn` callbacks registered into `vrunloop_def`
-//         must carry `veriObjC(nolatency)` by convention in 7a because C function
-//         pointer types do not yet carry effect qualifiers (recorded as LG-002
-//         in `docs/veriobjc-lowlatency-frictions.md` for Candidate 7c.1).
-//         Direct inline adapters (`vrunloop_drain_spsc`, `vrunloop_drain_dma_ring`,
-//         `vrunloop_poll_timers`) keep calls direct and statically visible.
 //
 // Virtual Clock Rule (7a):
 //   Time enters `vrunloop_step` and `vrunloop_poll_timers` strictly as an
@@ -234,9 +234,11 @@ static inline vrunloop_status_t vrunloop_poll_timers_raw_(
 // 2. Composable Step-Based Runloop Engine (vrunloop_def)
 // ---------------------------------------------------------------------------
 
-// Pollable callback contract: must be marked `veriobjc_nolatency` (LG-002)
-// and process at most `budget` items, returning the count processed (`<= budget`).
-typedef uint32_t (*vrunloop_poll_fn)(void *ctx, vticks now, uint32_t budget);
+// Pollable callback contract: enforced at compile time via
+// `veriObjC(fn_effect(nolatency))` (Task 7c.1, closing LG-002/LG-003); must
+// process at most `budget` items and return the count processed (`<= budget`).
+typedef uint32_t (*vrunloop_poll_fn)(void *ctx, vticks now, uint32_t budget)
+    veriObjC(fn_effect(nolatency));
 
 struct vrunloop_pollable {
     vrunloop_poll_fn poll_fn;

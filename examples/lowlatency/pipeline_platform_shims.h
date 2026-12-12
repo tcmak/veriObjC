@@ -23,7 +23,7 @@ extern "C" {
 
 typedef bool (*hft_shim_replay_step_fn)(
     const struct veriobjc_journal_record_v1 *rec,
-    void *ctx);
+    void *ctx) veriObjC(fn_effect(cold, effect_io));
 
 enum hft_shim_replay_status {
     HFT_SHIM_REPLAY_OK                      = 0,
@@ -111,6 +111,7 @@ static inline enum hft_shim_replay_status hft_shim_verify_state_bytes_bm_(
     return HFT_SHIM_REPLAY_OK;
 }
 
+veriObjC(cold, effect_io)
 static inline enum hft_shim_replay_status hft_shim_validate_and_step_record_bm_(
     const struct veriobjc_journal_record_v1 *r,
     uint32_t idx,

@@ -421,7 +421,7 @@ static inline vtimer_status_t vtimer_wheel_cancel_raw_(
 // vtimer_spin_until — bounded busy-wait spin until deadline or budget
 // ---------------------------------------------------------------------------
 
-typedef vticks (*vtimer_tick_source_fn)(void *ctx);
+typedef vticks (*vtimer_tick_source_fn)(void *ctx) veriObjC(fn_effect(nolatency));
 
 static inline vtimer_status_t vtimer_spin_until(
     vdeadline dl,

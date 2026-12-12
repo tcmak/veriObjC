@@ -26,6 +26,7 @@ struct veriObjC(flat) log_ack_t {
 vbatch_exchange_def(LogBatchEx4, struct log_req_t, struct log_ack_t, LOG_BATCH_CAP);
 vresult_def(LogPostResult, uint32_t, vbatch_status_t);
 
+veriObjC(nolatency)
 static bool persist_log_entry(const void *req_raw, void *ack_raw, void *ctx) {
     uint64_t *total_notional = (uint64_t *)ctx;
     const struct log_req_t *req = (const struct log_req_t *)req_raw;

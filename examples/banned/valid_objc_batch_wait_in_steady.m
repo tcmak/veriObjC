@@ -10,6 +10,7 @@ struct veriObjC(flat) corpus_back { uint32_t id; };
 
 vbatch_exchange_def(CorpusBatchEx, struct corpus_breq, struct corpus_back, 4);
 
+veriObjC(nolatency)
 static bool corpus_bhandler(const void *r, void *a, void *c) {
     (void)r; (void)a; (void)c;
     return true;

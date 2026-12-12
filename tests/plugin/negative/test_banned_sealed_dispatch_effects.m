@@ -124,3 +124,23 @@ veriObjC(sealed, final)
     return self->doorbell;
 }
 @end
+
+typedef uint32_t (*step0_unqual_poll_cb_t)(uint32_t x);
+typedef uint32_t (*step0_nonsteady_io_cb_t)(uint32_t x) veriObjC(fn_effect(effect_io));
+
+veriObjC(sealed, final)
+@interface UnqualCallbackPollable : Step0Pollable {
+@public
+    step0_unqual_poll_cb_t raw_cb;
+    step0_nonsteady_io_cb_t io_only_cb;
+}
+- (uint32_t)poll;
+@end
+
+@implementation UnqualCallbackPollable
+- (uint32_t)poll {
+    uint32_t a = self->raw_cb ? self->raw_cb(self->poll_id) : 0u;
+    uint32_t b = self->io_only_cb ? self->io_only_cb(self->poll_id) : 0u;
+    return a + b;
+}
+@end

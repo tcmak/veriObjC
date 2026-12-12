@@ -46,48 +46,48 @@ The guide inherits three facts the memo could not know:
 
 ### 1.1 Red: failing tests first
 
-- [ ] Negative: a `veriObjC(cold, effect_io)` function converted to a `fn_effect(nolatency)` typedef is rejected (`VOBJC-META-015`).
-- [ ] Negative: a `veriObjC(nolatency)` function converted to `fn_effect(pure, nolatency)` is rejected (guarantee direction: the function promises less than the type demands).
-- [ ] Negative: an unannotated function converted to any qualified fn-pointer type is rejected (fail-closed conversion).
-- [ ] Valid twin: a `veriObjC(pure, nolatency)` function converts to `fn_effect(nolatency)` (guarantee direction, the case a naive single-set rule wrongly rejects).
-- [ ] Valid twin: a `veriObjC(nolatency)` handler converts to `fn_effect(cold, effect_io, effect_blocking)` (permission direction: a permissive type demands nothing).
-- [ ] Negative: calling through an unqualified fn-pointer typedef inside `veriObjC(nolatency)` code is rejected (`VOBJC-META-014`).
-- [ ] Negative: registering a `@blocking` callback through `vbatch_cold_drain_batch`'s `vbatch_cold_wait_fn` from steady context is rejected at the registration site.
-- [ ] Valid twins for each: correctly qualified typedefs and callbacks compile under `-Werror` on stock Clang (macro path only, no plugin) *and* under `veriobjc-cc` with the plugin.
+- [x] Negative: a `veriObjC(cold, effect_io)` function converted to a `fn_effect(nolatency)` typedef is rejected (`VOBJC-META-015`).
+- [x] Negative: a `veriObjC(nolatency)` function converted to `fn_effect(pure, nolatency)` is rejected (guarantee direction: the function promises less than the type demands).
+- [x] Negative: an unannotated function converted to any qualified fn-pointer type is rejected (fail-closed conversion).
+- [x] Valid twin: a `veriObjC(pure, nolatency)` function converts to `fn_effect(nolatency)` (guarantee direction, the case a naive single-set rule wrongly rejects).
+- [x] Valid twin: a `veriObjC(nolatency)` handler converts to `fn_effect(cold, effect_io, effect_blocking)` (permission direction: a permissive type demands nothing).
+- [x] Negative: calling through an unqualified fn-pointer typedef inside `veriObjC(nolatency)` code is rejected (`VOBJC-META-014`).
+- [x] Negative: registering a `@blocking` callback through `vbatch_cold_drain_batch`'s `vbatch_cold_wait_fn` from steady context is rejected at the registration site.
+- [x] Valid twins for each: correctly qualified typedefs and callbacks compile under `-Werror` on stock Clang (macro path only, no plugin) *and* under `veriobjc-cc` with the plugin.
 
 ### 1.2 Type plumbing
 
-- [ ] Classification, not parsing: walk the existing per-token `AnnotateTypeAttr` nodes on the `AttributedType` chain (landed in 7f.3) and classify each token into the guarantee mask or the permission mask; unknown or malformed tokens fail hard (typo = compile error, per the 7f.3 finding).
-- [ ] Helpers: `effectsAndGuaranteesFromPointee(QualType)` returning both masks, or "unqualified".
-- [ ] Check-id confirmation from the registry: `VOBJC-META-014`, `VOBJC-META-015` (Part 1) and `VOBJC-MEM-032`, `VOBJC-MEM-033` (Part 2) are the exact next unused ids in `checks.json` — no renumbering needed.
-- [ ] Note for the corpus: `__has_c_attribute` does not see plugin attributes; the header macros must not conditionalize on it (7f.3 spike §2.2). GNU `__has_attribute(objc_cold)` is the only working probe and stays unused in headers.
+- [x] Classification, not parsing: walk the existing per-token `AnnotateTypeAttr` nodes on the `AttributedType` chain (landed in 7f.3) and classify each token into the guarantee mask or the permission mask; unknown or malformed tokens fail hard (typo = compile error, per the 7f.3 finding).
+- [x] Helpers: `effectsAndGuaranteesFromPointee(QualType)` returning both masks, or "unqualified".
+- [x] Check-id confirmation from the registry: `VOBJC-META-014`, `VOBJC-META-015` (Part 1) and `VOBJC-MEM-032`, `VOBJC-MEM-033` (Part 2) are the exact next unused ids in `checks.json` — no renumbering needed.
+- [x] Note for the corpus: `__has_c_attribute` does not see plugin attributes; the header macros must not conditionalize on it (7f.3 spike §2.2). GNU `__has_attribute(objc_cold)` is the only working probe and stays unused in headers.
 
 ### 1.3 Indirect-call effect checking (closes the LG-002/LG-003 mechanism)
 
-- [ ] Extend `inspectCallSiteEffects` (`AstBanChecks.cpp`): for a `CallExpr` whose callee is not `getDirectCallee()`-resolvable, resolve the pointee's declared effect set and check it exactly as a direct callee's summary.
-- [ ] Keep the direct-callee path byte-identical in behavior: the 9.1.1/9.1.2 gates plus the existing suite prove no regression on direct calls.
+- [x] Extend `inspectCallSiteEffects` (`AstBanChecks.cpp`): for a `CallExpr` whose callee is not `getDirectCallee()`-resolvable, resolve the pointee's declared effect set and check it exactly as a direct callee's summary.
+- [x] Keep the direct-callee path byte-identical in behavior: the 9.1.1/9.1.2 gates plus the existing suite prove no regression on direct calls.
 
 ### 1.4 Registration/conversion compatibility
 
-- [ ] On implicit function-to-pointer and pointer-to-pointer conversions, check the subtyping rule of §1.0. This is the check that fires at `vrunloop_register`, `sys0_virtual_clock` binding, `vbatch_exchange_init`/`submit`, and the replayer step registration.
-- [ ] Interaction with VOBJC-MEM-031/DYN-019: sealed-dispatch methods keep their existing path; a method reference converted to a qualified fn-pointer goes through the same rule (its effects from its `veriObjC(...)` annotations).
+- [x] On implicit function-to-pointer and pointer-to-pointer conversions, check the subtyping rule of §1.0. This is the check that fires at `vrunloop_register`, `sys0_virtual_clock` binding, `vbatch_exchange_init`/`submit`, and the replayer step registration.
+- [x] Interaction with VOBJC-MEM-031/DYN-019: sealed-dispatch methods keep their existing path; a method reference converted to a qualified fn-pointer goes through the same rule (its effects from its `veriObjC(...)` annotations).
 
 ### 1.5 Kit migration (qualified by invocation context, not by header)
 
-- [ ] `<vstd/runloop.h>`: `vrunloop_poll_fn` gains `fn_effect(nolatency)`; registration sites updated; the `vrunloop_def` contract scorecard wording updated to type-level enforcement.
-- [ ] `<sys0/time.h>`: `sys0_tick_source_fn` gains `fn_effect(nolatency)`; the wall-clock cold callback keeps its own cold-qualified typedef for cold contexts.
-- [ ] `<vstd/timer.h>`: `vtimer_tick_source_fn` gains `fn_effect(nolatency)`.
-- [ ] `<vstd/batch.h>`: `vbatch_cold_wait_fn` gains `fn_effect(cold, effect_io, effect_blocking)`; **`vbatch_handler_fn` gains `fn_effect(cold, effect_io, effect_blocking)` too** — it is invoked inside the `cold`/`io`/`blocking` drain worker, so its type must *permit* persistence work; qualifying it `nolatency` would forbid the cold handlers it exists to run. Under the split subtyping rule, `pure`/`nolatency` handlers still convert to it cleanly.
-- [ ] `<host/journal_replay.h>`: `rt_journal_replay_step_fn` gains its replay effect set, and `examples/lowlatency/pipeline_platform_shims.h`'s `hft_shim_replay_step_fn` gains `fn_effect(cold, effect_io)`.
-- [ ] Flagship and examples: concrete callbacks already annotated keep compiling; delete now-redundant workarounds only where the type makes them provably redundant.
-- [ ] `<vstd/clock_sealed.h>` / `<vstd/runloop_sealed.h>` (Experimental, LG-018) stay: sealed classes and effect types are complementary; record the per-family outcome in 7f.5's lasting-fix decision.
+- [x] `<vstd/runloop.h>`: `vrunloop_poll_fn` gains `fn_effect(nolatency)`; registration sites updated; the `vrunloop_def` contract scorecard wording updated to type-level enforcement.
+- [x] `<sys0/time.h>`: `sys0_tick_source_fn` gains `fn_effect(nolatency)`; the wall-clock cold callback keeps its own cold-qualified typedef for cold contexts.
+- [x] `<vstd/timer.h>`: `vtimer_tick_source_fn` gains `fn_effect(nolatency)`.
+- [x] `<vstd/batch.h>`: `vbatch_cold_wait_fn` gains `fn_effect(cold, effect_io, effect_blocking)`; **`vbatch_handler_fn` gains `fn_effect(cold, effect_io, effect_blocking)` too** — it is invoked inside the `cold`/`io`/`blocking` drain worker, so its type must *permit* persistence work; qualifying it `nolatency` would forbid the cold handlers it exists to run. Under the split subtyping rule, `pure`/`nolatency` handlers still convert to it cleanly.
+- [x] `<host/journal_replay.h>`: `rt_journal_replay_step_fn` gains its replay effect set, and `examples/lowlatency/pipeline_platform_shims.h`'s `hft_shim_replay_step_fn` gains `fn_effect(cold, effect_io)`.
+- [x] Flagship and examples: concrete callbacks already annotated keep compiling; delete now-redundant workarounds only where the type makes them provably redundant.
+- [x] `<vstd/clock_sealed.h>` / `<vstd/runloop_sealed.h>` (Experimental, LG-018) stay: sealed classes and effect types are complementary; record the per-family outcome in 7f.5's lasting-fix decision.
 
 ### 1.6 Governance artifacts
 
-- [ ] `checks.json` descriptors for the new ids: enforcement stage `SEMA`, exact diagnostic substrings, negative plugin tests, stock-ObjC corpus twins.
-- [ ] VOBJC-META-012 canonical-suggestion strings updated to `veriObjC(fn_effect(...))` spellings.
-- [ ] `stability.json`: new check grades start `Experimental`; the four kit typedefs' effect qualifiers graded in `dialect_surface`.
-- [ ] Friction log: LG-002 and LG-003 closed with the closing tests; LG-004 note that the type half is done (module half is Part 2).
+- [x] `checks.json` descriptors for the new ids: enforcement stage `SEMA`, exact diagnostic substrings, negative plugin tests, stock-ObjC corpus twins.
+- [x] VOBJC-META-012 canonical-suggestion strings updated to `veriObjC(fn_effect(...))` spellings.
+- [x] `stability.json`: new check grades start `Experimental`; the four kit typedefs' effect qualifiers graded in `dialect_surface`.
+- [x] Friction log: LG-002 and LG-003 closed with the closing tests; LG-004 note that the type half is done (module half is Part 2).
 
 ### 1.7 Mapping to 7f.5 (avoid double implementation)
 

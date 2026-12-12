@@ -37,7 +37,7 @@ enum rt_journal_replay_status {
 
 typedef bool (*rt_journal_replay_step_fn)(
     const struct veriobjc_journal_record_v1 *rec,
-    void *ctx);
+    void *ctx) veriObjC(fn_effect(cold, effect_io));
 
 struct rt_journal_replay_report {
     enum rt_journal_replay_status status;

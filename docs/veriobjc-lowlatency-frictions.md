@@ -18,7 +18,7 @@ Per Phase 7a Rule 8 and the Part C friction-log discipline (`phase-7-kickoff-7a-
 - Workaround:    Provide both (a) direct inline bounded adapters (`vrunloop_drain_spsc`, `vrunloop_drain_dma_ring`, `vrunloop_poll_timers`) whose callees are 100% statically visible in the caller's AST, and (b) `vrunloop_def` / `vrunloop_register` / `vrunloop_step` with an explicit header Contract Scorecard requiring every `vrunloop_poll_fn` implementation to carry `veriobjc_nolatency` so Task 2.8.1 rejects `@blocking`/`@io`/`@alloc`/`@cold` inside the callback body (`test_banned_runloop_blocking_in_step.m`, `test_banned_runloop_alloc_in_step.m`).
 - Candidate:     7c.1
 - Recommendation: promote — attach effect qualifiers to function pointer types so registering a non-`@nolatency` / `@cold` / `@blocking` callback into a steady-path table fails at compile time.
-- Status:        open
+- Status:        resolved-by 7c.1 (`VOBJC-META-014`, `VOBJC-META-015`; `vrunloop_poll_fn` qualified with `veriObjC(fn_effect(nolatency))`; closed by `tests/plugin/negative/test_banned_fn_effect_unqualified_indirect_call.m`, `tests/plugin/negative/test_banned_fn_effect_kit_registrations.m`, `examples/banned/valid_objc_unqualified_indirect_call_in_nolatency.m`, `examples/banned/valid_objc_runloop_cold_callback_registration.m`, `examples/fn_effect_kit_callbacks.m`)
 
 ### LG-003: Batch Handler, Cold-Wait & Replay Function Pointers Also Erase Effect Bounds
 - Found while:   Tasks 7e.4 & 7b.1 / `vstd/include/vstd/batch.h:35-36`, `host/include/host/journal_replay.h:38-40`, `examples/lowlatency/pipeline_batch_drain.m:28-36`
@@ -26,7 +26,7 @@ Per Phase 7a Rule 8 and the Part C friction-log discipline (`phase-7-kickoff-7a-
 - Workaround:    Annotate every concrete callback (`hft_poll_quote_timers`, `hft_poll_market_data_rx`, `hft_poll_batch_acks`) explicitly with `__attribute__((annotate("objc_nolatency")))`, quarantine `vbatch_cold_drain_batch` and `rt_batch_os_yield_or_sleep_cold` with `objc_cold` + `objc_effect_io` + `objc_effect_blocking`, and audit `--effects-report` across `examples/lowlatency/*.m` in Task `7b.3`.
 - Candidate:     7c.1
 - Recommendation: promote — make effect sets part of function and function-pointer types (`@nolatency`, `@pure`, `@cold`) so indirect registration sites (`vrunloop_register`, `sys0_virtual_clock`, `vbatch_cold_drain_batch`) are checked by ordinary type compatibility.
-- Status:        open
+- Status:        resolved-by 7c.1 (`VOBJC-META-015`; `sys0_tick_source_fn`, `vtimer_tick_source_fn`, `vbatch_handler_fn`, `vbatch_cold_wait_fn`, `rt_journal_replay_step_fn`, and `hft_shim_replay_step_fn` qualified with `veriObjC(fn_effect(...))`; closed by `tests/plugin/negative/test_banned_fn_effect_kit_registrations.m`, `tests/plugin/positive/test_valid_fn_effect_subtyping.m`, `examples/fn_effect_kit_callbacks.m`)
 
 ### LG-004: Boot/Cold and Steady Functions Coexist Without a Module-Level `@steady` Phase Barrier
 - Found while:   Task 7b.1 / `examples/lowlatency/pipeline.m:20-89`, `examples/lowlatency/pipeline_batch_drain.m:11-88`, `examples/lowlatency/feed_book_pipeline.h:260-615`
@@ -34,7 +34,7 @@ Per Phase 7a Rule 8 and the Part C friction-log discipline (`phase-7-kickoff-7a-
 - Workaround:    Explicitly mark every steady function and pollable `objc_nolatency`, encapsulate all pipeline state inside `struct hft_pipeline_ctx` bound exclusively via `sys0_arena_cap_bind_stack` / `sys0_core_set_is_valid` / `sys0_map_cap_is_valid`, and ship negative corpus rows (`valid_objc_pipeline_cold_drain_in_steady.m`, `valid_objc_batch_wait_in_steady.m`) verifying `@cold` calls are rejected inside `@nolatency`.
 - Candidate:     7c.2
 - Recommendation: promote — add a `@steady` module/file-level phase gate (paired with `LG-001` opaque capability sealing) so every declaration in a steady translation unit is implicitly `@nolatency` and OS/boot globals are rejected with a Goose-style diagnostic naming the `@cold @io` bootstrap module.
-- Status:        open
+- Status:        open (callback type-level enforcement half resolved by `7c.1`; module-level `@steady` region & `static`-global gate half tracked for `7c.2`)
 
 ### LG-005: Guarded Early-Exit (`if (!vresult_is_ok(r)) continue;` / `return;`) Rejected by Lexical `IfStmt` Check
 - Found while:   Task 7b.1 / `examples/lowlatency/feed_book_pipeline.h:438-442`, `examples/lowlatency/feed_book_pipeline.h:841-845`, `compiler/src/ContainerChecks.cpp:207-239`

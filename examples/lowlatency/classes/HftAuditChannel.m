@@ -1,6 +1,7 @@
 #include "../HftAuditChannel.h"
 #include "../pipeline_platform_shims.h"
 
+veriObjC(nolatency)
 static inline bool hft_oo_cold_audit_handler_(const void *req_raw, void *resp_raw, void *ctx) {
     const struct hft_audit_req *req = (const struct hft_audit_req *)req_raw;
     struct hft_audit_ack *ack = (struct hft_audit_ack *)resp_raw;

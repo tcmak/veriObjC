@@ -19,6 +19,7 @@ struct veriObjC(flat) pipe_audit_ack {
 
 vbatch_exchange_def(PipeAuditBatch4, struct pipe_audit_req, struct pipe_audit_ack, 4);
 
+veriObjC(nolatency)
 static bool noop_audit_handler(const void *req, void *resp, void *ctx) {
     (void)req;
     (void)resp;

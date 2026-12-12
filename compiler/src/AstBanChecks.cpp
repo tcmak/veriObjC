@@ -1103,11 +1103,265 @@ struct MethodHazardSite {
     std::string Detail;  // Callee or method name triggering the hazard
 };
 
+enum FnGuaranteeBit : uint32_t {
+    kFnGuarNone      = 0u,
+    kFnGuarNolatency = 1u << 0,
+    kFnGuarPure      = 1u << 1,
+};
+
+enum FnPermissionBit : uint32_t {
+    kFnPermNone         = 0u,
+    kFnPermCold         = 1u << 0,
+    kFnPermAlloc        = 1u << 1,
+    kFnPermIo           = 1u << 2,
+    kFnPermBlocking     = 1u << 3,
+    kFnPermFence        = 1u << 4,
+    kFnPermSharedRetain = 1u << 5,
+};
+
+struct FnEffectProfile {
+    bool IsFnPtr         = false;
+    bool IsQualified     = false;
+    uint32_t Guarantees  = 0u; // pure => nolatency normalized
+    uint32_t Permissions = 0u;
+};
+
+struct FnEffectTokenRule {
+    llvm::StringRef Ann;
+    uint32_t Guarantees;
+    uint32_t Permissions;
+};
+
+static constexpr FnEffectTokenRule kFnEffectTokenRules[] = {
+    {"objc_nolatency",            kFnGuarNolatency,               0u},
+    {"objc_pure",                 kFnGuarPure | kFnGuarNolatency, 0u},
+    {"objc_cold",                 0u,                             kFnPermCold},
+    {"objc_effect_alloc",         0u,                             kFnPermAlloc},
+    {"objc_effect_io",            0u,                             kFnPermIo},
+    {"objc_effect_blocking",      0u,                             kFnPermBlocking},
+    {"objc_effect_fence",         0u,                             kFnPermFence},
+    {"objc_effect_shared_retain", 0u,                             kFnPermSharedRetain},
+};
+
+static constexpr std::pair<uint32_t, llvm::StringRef> kFnPermHazardTags[] = {
+    {kFnPermAlloc,        "@alloc"},
+    {kFnPermBlocking,     "@blocking"},
+    {kFnPermSharedRetain, "@shared-retain"},
+    {kFnPermIo,           "@io"},
+    {kFnPermFence,        "@fence"},
+};
+
+bool classifyFnEffectToken(llvm::StringRef Ann, uint32_t &Guarantees, uint32_t &Permissions) {
+    for (const FnEffectTokenRule &Rule : kFnEffectTokenRules) {
+        if (Ann == Rule.Ann) {
+            Guarantees  |= Rule.Guarantees;
+            Permissions |= Rule.Permissions;
+            return true;
+        }
+    }
+    return false;
+}
+
+QualType peelSingleSugarStepCollectingFnEffects(
+    const ASTContext &Ctx,
+    QualType T,
+    uint32_t &Guarantees,
+    uint32_t &Permissions,
+    bool &SawToken
+) {
+    while (!T.isNull()) {
+        const Type *TP = T.getTypePtr();
+        if (const auto *AT = dyn_cast<AttributedType>(TP)) {
+            if (const auto *ATA = dyn_cast_or_null<AnnotateTypeAttr>(AT->getAttr())) {
+                if (classifyFnEffectToken(ATA->getAnnotation(), Guarantees, Permissions)) {
+                    SawToken = true;
+                }
+            }
+            T = AT->getModifiedType();
+            continue;
+        }
+        QualType Next = T.getSingleStepDesugaredType(Ctx);
+        if (Next.isNull() || Next.getTypePtr() == TP) {
+            break;
+        }
+        T = Next;
+    }
+    return T;
+}
+
+// Task 7c.1 (§1.2): Classify per-token AnnotateTypeAttr nodes on a function pointee
+// QualType into guarantee and permission bitmasks, or report unqualified.
+FnEffectProfile effectsAndGuaranteesFromPointee(const ASTContext &Ctx, QualType PointeeTy) {
+    FnEffectProfile Out;
+    bool SawToken = false;
+    QualType Base = peelSingleSugarStepCollectingFnEffects(
+        Ctx, PointeeTy, Out.Guarantees, Out.Permissions, SawToken);
+    if (!Base.isNull() && isa<FunctionType>(Base.getTypePtr())) {
+        Out.IsFnPtr = true;
+        Out.IsQualified = SawToken;
+    }
+    return Out;
+}
+
+FnEffectProfile effectsAndGuaranteesFromFnPtrType(const ASTContext &Ctx, QualType PtrTy) {
+    FnEffectProfile Out;
+    uint32_t OuterG = 0u;
+    uint32_t OuterP = 0u;
+    bool OuterSaw = false;
+    QualType BasePtr = peelSingleSugarStepCollectingFnEffects(
+        Ctx, PtrTy, OuterG, OuterP, OuterSaw);
+    const auto *PT = BasePtr.isNull() ? nullptr : dyn_cast<PointerType>(BasePtr.getTypePtr());
+    if (!PT) {
+        return Out;
+    }
+    Out = effectsAndGuaranteesFromPointee(Ctx, PT->getPointeeType());
+    if (Out.IsFnPtr) {
+        Out.Guarantees |= OuterG;
+        Out.Permissions |= OuterP;
+        if (OuterSaw) {
+            Out.IsQualified = true;
+        }
+    }
+    return Out;
+}
+
+FnEffectProfile resolveIndirectCalleeProfile(const ASTContext &Ctx, const Expr *CalleeExpr) {
+    if (!CalleeExpr) return {};
+    return effectsAndGuaranteesFromFnPtrType(Ctx, CalleeExpr->getType());
+}
+
+std::string describeIndirectExprLabel(const Expr *E) {
+    if (!E) return "<fn-ptr>";
+    const Expr *Cur = E->IgnoreParenImpCasts();
+    if (const auto *UO = dyn_cast<UnaryOperator>(Cur);
+        UO && (UO->getOpcode() == UO_Deref || UO->getOpcode() == UO_AddrOf)) {
+        Cur = UO->getSubExpr()->IgnoreParenImpCasts();
+    }
+    if (const auto *DRE = dyn_cast<DeclRefExpr>(Cur)) {
+        return DRE->getDecl()->getNameAsString();
+    }
+    if (const auto *ME = dyn_cast<MemberExpr>(Cur)) {
+        return ME->getMemberDecl()->getNameAsString();
+    }
+    if (const auto *ECE = dyn_cast<ExplicitCastExpr>(Cur)) {
+        return describeIndirectExprLabel(ECE->getSubExpr());
+    }
+    return "<fn-ptr>";
+}
+
+std::string formatFnMaskTokens(uint32_t Guarantees, uint32_t Permissions) {
+    llvm::SmallVector<llvm::StringRef, 8> Toks;
+    if (Guarantees & kFnGuarPure) Toks.push_back("pure");
+    if (Guarantees & kFnGuarNolatency) Toks.push_back("nolatency");
+    if (Permissions & kFnPermCold) Toks.push_back("cold");
+    if (Permissions & kFnPermAlloc) Toks.push_back("effect_alloc");
+    if (Permissions & kFnPermIo) Toks.push_back("effect_io");
+    if (Permissions & kFnPermBlocking) Toks.push_back("effect_blocking");
+    if (Permissions & kFnPermFence) Toks.push_back("effect_fence");
+    if (Permissions & kFnPermSharedRetain) Toks.push_back("effect_shared_retain");
+    if (Toks.empty()) return "{}";
+    std::string Out = "{";
+    for (size_t i = 0; i < Toks.size(); ++i) {
+        if (i > 0) Out += ", ";
+        Out += Toks[i].str();
+    }
+    Out += "}";
+    return Out;
+}
+
+std::string formatFnEffectProfileForDiag(const FnEffectProfile &P, bool IsDecl) {
+    if (!P.IsQualified) {
+        return IsDecl ? "unannotated" : "unqualified";
+    }
+    std::string Inner = formatFnMaskTokens(P.Guarantees, P.Permissions);
+    if (Inner.size() >= 2 && Inner.front() == '{' && Inner.back() == '}') {
+        Inner = Inner.substr(1, Inner.size() - 2);
+    }
+    return (IsDecl ? "veriObjC(" : "fn_effect(") + Inner + ")";
+}
+
+llvm::StringRef primaryPermissionEffectTag(uint32_t Permissions) {
+    for (const auto &[Bit, Tag] : kFnPermHazardTags) {
+        if (Permissions & Bit) return Tag;
+    }
+    return "@cold";
+}
+
 } // namespace
 
 void VeriObjCVisitor::inspectCallSiteEffects(const CallExpr *CE, const Decl *CallerDecl, std::vector<std::string> &Survivors) {
     const FunctionDecl *CalleeFD = CE->getDirectCallee();
-    if (!CalleeFD) return;
+    if (!CalleeFD) {
+        const Expr *CalleeExpr = CE ? CE->getCallee() : nullptr;
+        if (!CalleeExpr || CalleeExpr->getType()->isBlockPointerType()) return;
+
+        FnEffectProfile CalleeProf = resolveIndirectCalleeProfile(*Context, CalleeExpr);
+        if (!CalleeProf.IsFnPtr) return;
+
+        const SourceManager &SM = Context->getSourceManager();
+        SourceLocation FileLoc = SM.getFileLoc(CE->getExprLoc());
+        unsigned Line = SM.getSpellingLineNumber(FileLoc);
+        unsigned Col  = SM.getSpellingColumnNumber(FileLoc);
+        std::string CalleeLabel = describeIndirectExprLabel(CalleeExpr);
+
+        bool IsColdCaller = hasIntersectedRedeclAnnotation(CallerDecl, "objc_cold");
+        bool IsNolatency  = hasEffectiveCallableAnnotation(CallerDecl, "objc_nolatency");
+        bool IsPure       = hasEffectiveCallableAnnotation(CallerDecl, "objc_pure");
+        std::string CallerName = formatCallableDisplayName(CallerDecl);
+
+        if (!CalleeProf.IsQualified) {
+            if (IsNolatency || IsPure) {
+                llvm::StringRef CtxStr = IsPure ? "@pure" : "@nolatency";
+                reportError(
+                    FileLoc,
+                    "VeriObjC Violation: Unqualified indirect call via '%0' in %1 '%2' at %3:%4; qualify the function-pointer type with 'veriObjC(fn_effect(...))'."
+                ) << CalleeLabel << CtxStr << CallerName << Line << Col;
+            }
+            return;
+        }
+
+        for (const auto &[Bit, Label] : kFnPermHazardTags) {
+            if (CalleeProf.Permissions & Bit) {
+                Survivors.push_back("Line " + std::to_string(Line) + ": " + Label.str() + " (" + CalleeLabel + ")");
+            }
+        }
+
+        if ((CalleeProf.Permissions & kFnPermSharedRetain) && !IsColdCaller) {
+            reportError(FileLoc, "VeriObjC Violation: @shared retain permitted only in @cold quarantine context (called '%0' outside @cold).")
+                << CalleeLabel;
+            return;
+        }
+        if ((CalleeProf.Permissions & kFnPermCold) && !IsColdCaller) {
+            reportError(
+                FileLoc,
+                "VeriObjC Violation: @cold function '%0' cannot be called from non-@cold function '%1'; mark the caller 'veriObjC(cold)'."
+            ) << CalleeLabel << CallerName;
+            return;
+        }
+        if (!IsNolatency && !IsPure) return;
+
+        if (CalleeProf.Permissions & kFnPermBlocking) {
+            reportError(FileLoc, "VeriObjC Violation: Banned blocking I/O in @nolatency context: '%0' disrupts deterministic execution.")
+                << CalleeLabel;
+        } else if (IsNolatency && (CalleeProf.Permissions & kFnPermAlloc)) {
+            reportError(FileLoc, "VeriObjC Violation: @alloc not permitted in @nolatency context: heap allocation '%0' is banned.")
+                << CalleeLabel;
+        } else if (IsPure && (CalleeProf.Permissions != 0u)) {
+            reportError(FileLoc, "VeriObjC Violation: Effectful call '%0' (%1) is not permitted in a @pure context.")
+                << CalleeLabel << primaryPermissionEffectTag(CalleeProf.Permissions);
+        } else if (IsPure && !(CalleeProf.Guarantees & kFnGuarPure)) {
+            reportError(
+                FileLoc,
+                "VeriObjC Violation: Unqualified indirect call via '%0' in @pure '%1' at %2:%3; '@pure' caller requires 'veriObjC(fn_effect(pure))' on '%0'."
+            ) << CalleeLabel << CallerName << Line << Col;
+        } else if (IsNolatency && !(CalleeProf.Guarantees & kFnGuarNolatency)) {
+            reportError(
+                FileLoc,
+                "VeriObjC Violation: Unqualified indirect call via '%0' in @nolatency '%1' at %2:%3; '@nolatency' caller requires 'veriObjC(fn_effect(nolatency))' on '%0'."
+            ) << CalleeLabel << CallerName << Line << Col;
+        }
+        return;
+    }
 
     llvm::StringRef Name = CalleeFD->getName();
     llvm::StringRef Eff = classifyCallEffect(CalleeFD);
@@ -1301,6 +1555,23 @@ void VeriObjCVisitor::inspectMessageSendEffects(const ObjCMessageExpr *OME, cons
                         Visited.insert(BodyFD->getCanonicalDecl()).second) {
                         walkTransitiveStmt(BodyFD->getBody());
                     }
+                } else if (const Expr *IndCallee = CE->getCallee();
+                           IndCallee && !IndCallee->getType()->isBlockPointerType()) {
+                    FnEffectProfile IndProf = resolveIndirectCalleeProfile(*Context, IndCallee);
+                    if (IndProf.IsFnPtr) {
+                        std::string IndLabel = describeIndirectExprLabel(IndCallee);
+                        if (!IndProf.IsQualified) {
+                            addHazard("@unannotated-extern", IndLabel);
+                        } else {
+                            if (IndProf.Permissions & kFnPermCold) addHazard("@cold", IndLabel);
+                            for (const auto &[Bit, Label] : kFnPermHazardTags) {
+                                if (IndProf.Permissions & Bit) addHazard(Label, IndLabel);
+                            }
+                            if (!(IndProf.Guarantees & kFnGuarNolatency)) {
+                                addHazard("@unannotated-extern", IndLabel);
+                            }
+                        }
+                    }
                 }
             } else if (const auto *InnerOME = dyn_cast<ObjCMessageExpr>(S)) {
                 llvm::SmallVector<ResolvedMethodTarget, 4> InnerTargets;
@@ -1459,6 +1730,220 @@ void VeriObjCVisitor::auditCallableEffectsAndReport(const Decl *Callable) {
                      << " | Proven: " << Proven
                      << " | Hinted: " << Hinted
                      << " | Unproven: " << Unproven << "\n";
+    }
+}
+
+void VeriObjCVisitor::verifyAllFnEffectConversions() {
+    const SourceManager &SM = Context->getSourceManager();
+    llvm::DenseSet<uint64_t> EmittedConvDiags;
+
+    static constexpr std::pair<llvm::StringRef, uint32_t> kCallablePermAnns[] = {
+        {"objc_cold",                 kFnPermCold},
+        {"objc_effect_alloc",         kFnPermAlloc},
+        {"objc_effect_io",            kFnPermIo},
+        {"objc_effect_blocking",      kFnPermBlocking},
+        {"objc_effect_fence",         kFnPermFence},
+        {"objc_effect_shared_retain", kFnPermSharedRetain},
+    };
+
+    auto extractCallableProfile = [&](const Decl *Callable) -> FnEffectProfile {
+        FnEffectProfile Out;
+        if (!Callable) return Out;
+        Out.IsFnPtr = true;
+
+        for (const auto &[AnnName, Bit] : kCallablePermAnns) {
+            if (hasEffectiveCallableAnnotation(Callable, AnnName)) {
+                Out.Permissions |= Bit;
+            }
+        }
+        if (const auto *FD = dyn_cast<FunctionDecl>(Callable)) {
+            llvm::StringRef Name = FD->getName();
+            if (Name == "malloc" || Name == "calloc" || Name == "realloc") {
+                Out.Permissions |= kFnPermAlloc;
+            } else if (Name == "read" || Name == "write" || Name == "recv" ||
+                       Name == "send" || Name == "accept" || Name == "sleep" || Name == "usleep") {
+                Out.Permissions |= kFnPermBlocking;
+            } else if (Name == "veriobjc_shared_retain" || Name == "objc_retain") {
+                Out.Permissions |= kFnPermSharedRetain;
+            }
+        }
+
+        if (hasIntersectedRedeclAnnotation(Callable, "objc_nolatency")) {
+            Out.Guarantees |= kFnGuarNolatency;
+        }
+        if (hasIntersectedRedeclAnnotation(Callable, "objc_pure") ||
+            hasVeriObjCAnnotation(Callable, "objc_vconstexpr")) {
+            Out.Guarantees |= (kFnGuarPure | kFnGuarNolatency);
+        }
+
+        Out.IsQualified = (Out.Guarantees != 0u || Out.Permissions != 0u);
+        return Out;
+    };
+
+    std::function<void(QualType, const Expr *, llvm::StringRef)> checkConversion =
+        [&](QualType DstTy, const Expr *SrcExpr, llvm::StringRef EnclosingName) {
+            if (DstTy.isNull() || !SrcExpr) return;
+            FnEffectProfile DstProf = effectsAndGuaranteesFromFnPtrType(*Context, DstTy);
+            if (!DstProf.IsFnPtr || !DstProf.IsQualified) return;
+
+            const Expr *Peeled = SrcExpr->IgnoreParens();
+            if (Peeled->isNullPointerConstant(*Context, Expr::NPC_ValueDependentIsNull) != Expr::NPCK_NotNull) {
+                return;
+            }
+            if (const auto *ACO = dyn_cast<AbstractConditionalOperator>(Peeled)) {
+                checkConversion(DstTy, ACO->getTrueExpr(), EnclosingName);
+                checkConversion(DstTy, ACO->getFalseExpr(), EnclosingName);
+                return;
+            }
+            if (const auto *ECE = dyn_cast<ExplicitCastExpr>(Peeled)) {
+                checkConversion(DstTy, ECE->getSubExpr(), EnclosingName);
+                return;
+            }
+
+            FnEffectProfile SrcProf;
+            std::string SrcLabel;
+            bool SrcIsDecl = false;
+
+            const Expr *Core = Peeled->IgnoreParenImpCasts();
+            if (const auto *UO = dyn_cast<UnaryOperator>(Core); UO && UO->getOpcode() == UO_AddrOf) {
+                Core = UO->getSubExpr()->IgnoreParenImpCasts();
+            }
+
+            if (const auto *DRE = dyn_cast<DeclRefExpr>(Core);
+                DRE && isa<FunctionDecl>(DRE->getDecl())) {
+                const auto *FD = cast<FunctionDecl>(DRE->getDecl());
+                SrcProf   = extractCallableProfile(FD);
+                SrcLabel  = FD->getNameAsString();
+                SrcIsDecl = true;
+            } else {
+                SrcProf   = resolveIndirectCalleeProfile(*Context, Peeled);
+                SrcLabel  = describeIndirectExprLabel(Peeled);
+                SrcIsDecl = false;
+            }
+
+            bool PermsOk = (SrcProf.Permissions & ~DstProf.Permissions) == 0u;
+            bool GuarsOk = (DstProf.Guarantees & ~SrcProf.Guarantees) == 0u;
+            if (SrcProf.IsQualified && PermsOk && GuarsOk) {
+                return;
+            }
+
+            SourceLocation FileLoc = SM.getFileLoc(Peeled->getExprLoc());
+            uint64_t DedupKey =
+                (static_cast<uint64_t>(FileLoc.getRawEncoding()) << 32) ^
+                static_cast<uint64_t>((DstProf.Guarantees << 16) | DstProf.Permissions);
+            if (!EmittedConvDiags.insert(DedupKey).second) {
+                return;
+            }
+
+            unsigned Line = SM.getSpellingLineNumber(FileLoc);
+            unsigned Col  = SM.getSpellingColumnNumber(FileLoc);
+            std::string SrcDesc  = formatFnEffectProfileForDiag(SrcProf, SrcIsDecl);
+            std::string DstDesc  = formatFnEffectProfileForDiag(DstProf, /*IsDecl=*/false);
+            std::string ReqPerms = formatFnMaskTokens(0u, DstProf.Permissions);
+            std::string ReqGuars = formatFnMaskTokens(DstProf.Guarantees, 0u);
+
+            reportError(
+                FileLoc,
+                "VeriObjC Violation: Incompatible function-effect conversion of '%0' (%1) to '%2' (%3) in '%4' at %5:%6; target requires permissions <= %7 and guarantees >= %8."
+            ) << SrcLabel << SrcDesc << DstTy.getAsString() << DstDesc
+              << EnclosingName << Line << Col << ReqPerms << ReqGuars;
+        };
+
+    auto checkInitListExpr = [&](const InitListExpr *ILE, llvm::StringRef EnclosingName) {
+        if (!ILE) return;
+        const InitListExpr *SemILE = ILE->isSemanticForm() ? ILE : ILE->getSemanticForm();
+        if (!SemILE) SemILE = ILE;
+
+        QualType AggTy = SemILE->getType();
+        if (const auto *RT = AggTy->getAs<RecordType>()) {
+            const RecordDecl *RD = RT->getDecl()->getDefinition();
+            if (!RD) return;
+            unsigned Idx = 0u;
+            for (const FieldDecl *Field : RD->fields()) {
+                if (Idx >= SemILE->getNumInits()) break;
+                if (Field->isUnnamedBitField()) continue;
+                checkConversion(Field->getType(), SemILE->getInit(Idx), EnclosingName);
+                ++Idx;
+            }
+        } else if (const auto *AT = Context->getAsArrayType(AggTy)) {
+            QualType ElemTy = AT->getElementType();
+            for (unsigned Idx = 0u; Idx < SemILE->getNumInits(); ++Idx) {
+                checkConversion(ElemTy, SemILE->getInit(Idx), EnclosingName);
+            }
+        }
+    };
+
+    std::function<void(const Stmt *, QualType, llvm::StringRef)> walkStmt =
+        [&](const Stmt *S, QualType EnclosingRetTy, llvm::StringRef EnclosingName) {
+            if (!S) return;
+            if (const auto *DS = dyn_cast<DeclStmt>(S)) {
+                for (const Decl *D : DS->decls()) {
+                    if (const auto *VD = dyn_cast<VarDecl>(D); VD && VD->hasInit()) {
+                        checkConversion(VD->getType(), VD->getInit(), EnclosingName);
+                    }
+                }
+            } else if (const auto *ILE = dyn_cast<InitListExpr>(S)) {
+                checkInitListExpr(ILE, EnclosingName);
+            } else if (const auto *BO = dyn_cast<BinaryOperator>(S);
+                       BO && BO->getOpcode() == BO_Assign) {
+                checkConversion(BO->getLHS()->getType(), BO->getRHS(), EnclosingName);
+            } else if (const auto *CE = dyn_cast<CallExpr>(S)) {
+                if (const FunctionDecl *CalleeFD = CE->getDirectCallee()) {
+                    const FunctionDecl *ParamFD = CalleeFD->getDefinition() ? CalleeFD->getDefinition() : CalleeFD;
+                    for (unsigned i = 0u; i < CE->getNumArgs() && i < ParamFD->getNumParams(); ++i) {
+                        checkConversion(ParamFD->getParamDecl(i)->getType(), CE->getArg(i), EnclosingName);
+                    }
+                } else if (const Expr *CalleeE = CE->getCallee()) {
+                    QualType CalleeTy = CalleeE->getType();
+                    if (const auto *PT = CalleeTy->getAs<PointerType>()) {
+                        if (const auto *FPT = PT->getPointeeType()->getAs<FunctionProtoType>()) {
+                            for (unsigned i = 0u; i < CE->getNumArgs() && i < FPT->getNumParams(); ++i) {
+                                checkConversion(FPT->getParamType(i), CE->getArg(i), EnclosingName);
+                            }
+                        }
+                    }
+                }
+            } else if (const auto *OME = dyn_cast<ObjCMessageExpr>(S)) {
+                if (const ObjCMethodDecl *MD = OME->getMethodDecl()) {
+                    for (unsigned i = 0u; i < OME->getNumArgs() && i < MD->param_size(); ++i) {
+                        checkConversion(MD->parameters()[i]->getType(), OME->getArg(i), EnclosingName);
+                    }
+                }
+            } else if (const auto *RS = dyn_cast<ReturnStmt>(S)) {
+                if (RS->getRetValue() && !EnclosingRetTy.isNull()) {
+                    checkConversion(EnclosingRetTy, RS->getRetValue(), EnclosingName);
+                }
+            } else if (const auto *ECE = dyn_cast<ExplicitCastExpr>(S)) {
+                checkConversion(ECE->getType(), ECE->getSubExpr(), EnclosingName);
+            }
+
+            for (const Stmt *Child : S->children()) {
+                walkStmt(Child, EnclosingRetTy, EnclosingName);
+            }
+        };
+
+    for (const Decl *Callable : AuditedCallables) {
+        if (!Callable || !Callable->getBody()) continue;
+        QualType RetTy;
+        if (const auto *FD = dyn_cast<FunctionDecl>(Callable)) {
+            RetTy = FD->getReturnType();
+        } else if (const auto *MD = dyn_cast<ObjCMethodDecl>(Callable)) {
+            RetTy = MD->getReturnType();
+        }
+        std::string Name = formatCallableDisplayName(Callable);
+        walkStmt(Callable->getBody(), RetTy, Name);
+    }
+
+    if (const TranslationUnitDecl *TU = Context->getTranslationUnitDecl()) {
+        for (const Decl *D : TU->decls()) {
+            const auto *VD = dyn_cast<VarDecl>(D);
+            if (!VD || !VD->hasInit()) continue;
+            SourceLocation VLoc = SM.getFileLoc(VD->getLocation());
+            if (VLoc.isInvalid() || isInRuntimeHeader(VLoc) || SM.isInSystemHeader(VLoc)) continue;
+            std::string InitOwner = "global initializer '" + VD->getNameAsString() + "'";
+            checkConversion(VD->getType(), VD->getInit(), InitOwner);
+            walkStmt(VD->getInit(), QualType(), InitOwner);
+        }
     }
 }
 

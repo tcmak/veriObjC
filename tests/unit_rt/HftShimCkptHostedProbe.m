@@ -7,6 +7,7 @@
 #undef run_pipeline_checkpoint_replay_to_journal
 #undef run_pipeline_checkpoint_replay_belief
 
+veriObjC(cold)
 static bool hft_noop_replay_step_hosted_(const struct veriobjc_journal_record_v1 *rec, void *ctx) {
     (void)rec;
     (void)ctx;
@@ -35,6 +36,7 @@ void hft_probe_hosted_full_replay_summary_on_dirty_out(
     *out_final_hash       = sum.final_chain_hash;
 }
 
+veriObjC(cold)
 static bool hft_ckpt_step_set_second_hosted_(const struct veriobjc_journal_record_v1 *rec, void *ctx) {
     (void)rec;
     ((uint8_t *)ctx)[1] = 2u;

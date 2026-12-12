@@ -1,4 +1,5 @@
 [VeriObjC --effects-report] Function: hft_vclock_read_cb_ | Survivors: 0 (effect-free)
+[VeriObjC --branch-report] Function: hft_vclock_read_cb_ | Proven: 0 | Hinted: 0 | Unproven: 0
 [VeriObjC --effects-report] Function: sys0_virtual_clock_advance | Survivors: 0 (effect-free)
 [VeriObjC --effects-report] Function: hft_decode_wire_frame | Survivors: 0 (effect-free)
 [VeriObjC --branch-report] Function: hft_decode_wire_frame | Proven: 0 | Hinted: 0 | Unproven: 10

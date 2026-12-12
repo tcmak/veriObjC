@@ -19,6 +19,7 @@ struct veriObjC(flat) corpus_pipe_ack {
 
 vbatch_exchange_def(CorpusPipeBatch4, struct corpus_pipe_req, struct corpus_pipe_ack, 4);
 
+veriObjC(nolatency)
 static bool corpus_audit_handler(const void *req, void *resp, void *ctx) {
     (void)req;
     (void)resp;

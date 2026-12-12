@@ -13,6 +13,7 @@ struct veriObjC(flat) audit_ack_t {
 
 vbatch_exchange_def(AuditBatchEx4, struct audit_req_t, struct audit_ack_t, 4);
 
+veriObjC(nolatency)
 static bool handle_audit_item(const void *req_raw, void *resp_raw, void *ctx) {
     (void)ctx;
     const struct audit_req_t *r = (const struct audit_req_t *)req_raw;

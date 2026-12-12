@@ -100,7 +100,7 @@ struct sys0_clock_cal {
 
 // A virtual tick source replaces sys0_rdtsc for deterministic tests.
 // Tests inject a tick source; production code uses sys0_read_ticks().
-typedef vticks (*sys0_tick_source_fn)(void *ctx);
+typedef vticks (*sys0_tick_source_fn)(void *ctx) veriObjC(fn_effect(nolatency));
 
 struct sys0_virtual_clock {
     sys0_tick_source_fn read_fn;   // User-supplied tick reader

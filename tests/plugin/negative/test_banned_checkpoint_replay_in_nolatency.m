@@ -4,6 +4,7 @@
 #include "veriobjc_runtime.h"
 #include <host/journal_replay.h>
 
+veriObjC(cold)
 static bool dummy_step(const struct veriobjc_journal_record_v1 *rec, void *ctx) {
     (void)rec;
     (void)ctx;
