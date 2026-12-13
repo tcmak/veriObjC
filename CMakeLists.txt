@@ -466,3 +466,13 @@ add_test(NAME metamorphic_differential_tests
 add_test(NAME hotloop_insn_budget_tests
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_hotloop_insn_budget.sh ${CMAKE_BINARY_DIR}/libVeriObjCPlugin.so ${CMAKE_CURRENT_SOURCE_DIR}
 )
+
+# Test target for Plugin Totality Fuzzing Gate (Task 9.1.3, brought forward in Task 7f.9)
+add_test(NAME plugin_totality_fuzz_tests
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_plugin_totality_fuzz.sh ${CMAKE_BINARY_DIR}/libVeriObjCPlugin.so ${CMAKE_CURRENT_SOURCE_DIR}
+)
+
+# Test target for ThreadSanitizer Concurrency Verification Gate (Task 9.3.3, brought forward in Task 7f.9)
+add_test(NAME tsan_concurrency_tests
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_tsan_concurrency.sh ${CMAKE_BINARY_DIR}/libVeriObjCPlugin.so ${CMAKE_CURRENT_SOURCE_DIR}
+)

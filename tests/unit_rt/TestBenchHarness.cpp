@@ -1,8 +1,11 @@
-#include <CppUTest/TestHarness.h>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <string>
+#include <CppUTest/TestHarness.h>
 
 #include "host/bench_harness.h"
+#include "host/latency_gate.h"
 #include "vstd/vector.h"
 
 VVector_decl(int32_t, 4);
@@ -285,4 +288,124 @@ TEST(BenchHarnessGroup, Task7f7ContendedParallelLanesRunConcurrentlyAcrossBarrie
     for (uint32_t t = 0u; t < 8u; ++t) {
         CHECK(cycles[t] > 0ULL);
     }
+}
+
+namespace {
+std::string extract_kv_val(const std::string &line, const char *key, bool *out_found = nullptr) {
+    const std::string needle = std::string(key) + "=";
+    size_t pos = 0u;
+    while (pos < line.size()) {
+        while (pos < line.size() && line[pos] == ' ') ++pos;
+        size_t end = line.find(' ', pos);
+        if (end == std::string::npos) end = line.size();
+        std::string tok = line.substr(pos, end - pos);
+        if (tok.rfind(needle, 0u) == 0u) {
+            if (out_found) *out_found = true;
+            return tok.substr(needle.size());
+        }
+        pos = end + 1u;
+    }
+    if (out_found) *out_found = false;
+    return "";
+}
+} // namespace
+
+TEST(BenchHarnessGroup, Task7f9CommittedVmProvisionalBaselineSatisfiesAll7f7ProvenanceAndSampleGates) {
+    const std::string path =
+        std::string(VERIOBJC_SOURCE_DIR) + "/fixtures/bench_7b3_lowlatency_v1_vm_provisional.txt";
+    std::ifstream ifs(path);
+    CHECK_TRUE(ifs.is_open());
+
+    bool saw_prov   = false;
+    bool saw_pipe   = false;
+    bool saw_fs_unp = false;
+    bool saw_fs_pad = false;
+    bool saw_ppd    = false;
+    uint32_t rec_cnt = 0u;
+
+    std::string line;
+    while (std::getline(ifs, line)) {
+        if (line.empty() || line[0] == '#') {
+            continue;
+        }
+        CHECK(line.find("dsp_mode") == std::string::npos);
+        CHECK(line.find("dollar_cents") == std::string::npos);
+
+        if (line.rfind("provenance: ", 0u) == 0u) {
+            std::string body  = line.substr(12u);
+            std::string cpu   = extract_kv_val(body, "cpu_model");
+            std::string env   = extract_kv_val(body, "environment");
+            std::string iso   = extract_kv_val(body, "core_isolation");
+            std::string comp  = extract_kv_val(body, "compiler");
+            std::string dt    = extract_kv_val(body, "date");
+            std::string smps  = extract_kv_val(body, "samples");
+            struct rt_bench_cpu_provenance prov = {
+                .cpu_model      = cpu.c_str(),
+                .environment    = env.c_str(),
+                .core_isolation = iso.c_str(),
+                .compiler       = comp.c_str(),
+                .recorded_date  = dt.c_str(),
+                .sample_count   = static_cast<uint32_t>(std::strtoull(smps.c_str(), nullptr, 10))
+            };
+            LONGS_EQUAL(1, rt_bench_validate_cpu_provenance(&prov, true));
+            STRCMP_EQUAL("vm-container", prov.environment);
+            STRCMP_EQUAL("none", prov.core_isolation);
+            UNSIGNED_LONGS_EQUAL(RT_BENCH_MIN_SAMPLES_P999, prov.sample_count);
+            saw_prov = true;
+        } else if (line.rfind("bench_id=", 0u) == 0u) {
+            std::string claim = extract_kv_val(line, "cycle_claim");
+            STRCMP_EQUAL("recorded-only", claim.c_str());
+            std::string bid   = extract_kv_val(line, "bench_id");
+            std::string base  = extract_kv_val(line, "baseline");
+            bool has_p999     = false;
+            std::string p999s = extract_kv_val(line, "p999", &has_p999);
+
+            struct rt_bench_cpu_record rec = {
+                .bench_id       = bid.c_str(),
+                .lane_count     = static_cast<uint32_t>(std::strtoull(extract_kv_val(line, "lanes").c_str(), nullptr, 10)),
+                .work_units     = static_cast<uint32_t>(std::strtoull(extract_kv_val(line, "work_units").c_str(), nullptr, 10)),
+                .cited_baseline = base.c_str(),
+                .sample_count   = static_cast<uint32_t>(std::strtoull(extract_kv_val(line, "samples").c_str(), nullptr, 10)),
+                .has_p999       = has_p999,
+                .stats          = {
+                    .min_cycles      = std::strtoull(extract_kv_val(line, "min").c_str(), nullptr, 10),
+                    .p50_cycles      = std::strtoull(extract_kv_val(line, "p50").c_str(), nullptr, 10),
+                    .p99_cycles      = std::strtoull(extract_kv_val(line, "p99").c_str(), nullptr, 10),
+                    .p999_cycles     = std::strtoull(p999s.c_str(), nullptr, 10),
+                    .max_cycles      = std::strtoull(extract_kv_val(line, "max").c_str(), nullptr, 10),
+                    .teardown_cycles = std::strtoull(extract_kv_val(line, "teardown").c_str(), nullptr, 10)
+                }
+            };
+            CHECK_TRUE(rec.has_p999);
+            UNSIGNED_LONGS_EQUAL(RT_BENCH_MIN_SAMPLES_P999, rec.sample_count);
+            LONGS_EQUAL(1, rt_bench_validate_cpu_record(&rec));
+
+            struct rt_latency_cpu_budget budget;
+            LONGS_EQUAL(1, rt_latency_derive_cpu_budget(&rec, 25u, 64ULL, &budget));
+            struct rt_latency_gate_report grep;
+            LONGS_EQUAL(RT_LATENCY_GATE_OK,
+                        rt_latency_gate_check_cpu(&budget, &rec, "7f.9-v1-provisional", &grep));
+
+            struct rt_bench_cpu_record reg = rec;
+            reg.stats.p50_cycles = budget.max_p50_cycles + 1ULL;
+            if (reg.stats.p99_cycles < reg.stats.p50_cycles) reg.stats.p99_cycles = reg.stats.p50_cycles;
+            if (reg.stats.p999_cycles < reg.stats.p99_cycles) reg.stats.p999_cycles = reg.stats.p99_cycles;
+            if (reg.stats.max_cycles < reg.stats.p999_cycles) reg.stats.max_cycles = reg.stats.p999_cycles;
+            LONGS_EQUAL(RT_LATENCY_GATE_P50_EXCEEDED,
+                        rt_latency_gate_check_cpu(&budget, &reg, "7f.9-injected", &grep));
+
+            rec_cnt++;
+            if (bid == "lowlatency_7b_hft_pipeline_8step_v1") saw_pipe = true;
+            if (bid == "lowlatency_7b_false_sharing_unpadded_v1") saw_fs_unp = true;
+            if (bid == "lowlatency_7b_false_sharing_padded_64b_v1") saw_fs_pad = true;
+            if (bid == "lowlatency_7b_partitioned_4lane_512p_v1") saw_ppd = true;
+        }
+    }
+
+    CHECK_TRUE(saw_prov);
+    UNSIGNED_LONGS_EQUAL(4u, rec_cnt);
+    CHECK_TRUE(saw_pipe);
+    CHECK_TRUE(saw_fs_unp);
+    CHECK_TRUE(saw_fs_pad);
+    CHECK_TRUE(saw_ppd);
 }
