@@ -214,6 +214,27 @@ EOF
             exit 1
         fi
     fi
+    if [[ "$(basename "$pos_file")" == "test_valid_probe_shapes_7f6.m" ]]; then
+        OPAQUE_OUT=$(clang-23 -std=gnu23 -fblocks -Xclang -load -Xclang "$PLUGIN_PATH" -Xclang -add-plugin -Xclang veriobjc-check -Xclang -plugin-arg-veriobjc-check -Xclang --opaque-report -I"$REPO_ROOT/rt/include" -I"$REPO_ROOT/vstd/include" -I"$REPO_ROOT/sys0/include" -fsyntax-only "$pos_file" 2>&1)
+        for clean_fn in \
+            "Function: valid_vresult_cfg_guard_clauses | Opaque: 0 (fully-analyzed)" \
+            "Function: -[ValidProbeGainStage apply:] | Opaque: 0 (fully-analyzed)" \
+            "Function: -[ValidProbeComposite runSteady:] | Opaque: 0 (fully-analyzed)" \
+            "Function: valid_recursive_helpers_both_orders | Opaque: 0 (fully-analyzed)"; do
+            if ! echo "$OPAQUE_OUT" | grep -qF "$clean_fn"; then
+                echo "[FAIL] Expected --opaque-report to contain '$clean_fn' in test_valid_probe_shapes_7f6.m!"
+                echo "$OPAQUE_OUT"
+                exit 1
+            fi
+        done
+        if ! echo "$OPAQUE_OUT" | grep -qF "Function: cold_opaque_audit_probe | " || \
+           ! echo "$OPAQUE_OUT" | grep -qF "@bodyless-extern (cold_external_audit_sink)" || \
+           ! echo "$OPAQUE_OUT" | grep -qF "@unqualified-indirect-call (hook)"; then
+            echo "[FAIL] Expected --opaque-report to list @bodyless-extern and @unqualified-indirect-call in cold_opaque_audit_probe!"
+            echo "$OPAQUE_OUT"
+            exit 1
+        fi
+    fi
     echo "[PASS] Positive Test $(basename "$pos_file") succeeded (0 dynamic dispatch calls)."
 done
 
@@ -321,7 +342,7 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="Intermediate copy of built-in-place type"
     elif [[ "$base_name" == test_banned_view_escapes_root* ]]; then
         EXPECTED_MSG="Escaping data-stack reference"
-    elif [[ "$base_name" == test_banned_unchecked_vresult* ]]; then
+    elif [[ "$base_name" == test_banned_unchecked_vresult* ]] || [[ "$base_name" == test_banned_vresult_nonaborting_guard* ]]; then
         EXPECTED_MSG="Unchecked vresult access"
     elif [[ "$base_name" == test_banned_two_stack_arrays* ]]; then
         EXPECTED_MSG="Second live vstack_array"
@@ -355,7 +376,7 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="VeriObjC Violation: Unknown VeriObjC annotation"
     elif [[ "$base_name" == test_banned_noncanonical_annotation_spelling* ]]; then
         EXPECTED_MSG="VeriObjC Violation: Non-canonical VeriObjC annotation spelling"
-    elif [[ "$base_name" == test_banned_user_runloop_def_macro* ]]; then
+    elif [[ "$base_name" == test_banned_user_runloop_def_macro* ]] || [[ "$base_name" == test_banned_spoofed_kit_def_macro* ]]; then
         EXPECTED_MSG="VeriObjC Violation: Non-canonical VeriObjC annotation spelling"
     elif [[ "$base_name" == test_banned_host_io_in_default_fn* ]]; then
         EXPECTED_MSG="@cold function 'veriobjc_host_load_file_staged' cannot be called from non-@cold function"
@@ -371,7 +392,7 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="closed-world 0-DSP verification requires statically visible callee bodies"
     elif [[ "$base_name" == test_banned_hw_kernel_extern_call* ]]; then
         EXPECTED_MSG="closed-world 0-DSP verification requires statically visible callee bodies"
-    elif [[ "$base_name" == test_banned_raw_cast_to_sealed* ]]; then
+    elif [[ "$base_name" == test_banned_raw_cast_to_sealed* ]] || [[ "$base_name" == test_banned_sealed_alloc_bad_size_or_tag* ]]; then
         EXPECTED_MSG="Banned raw or unchecked pointer cast to @sealed/@final class"
     elif [[ "$base_name" == test_banned_isystem_c99_in_nolatency* ]]; then
         EXPECTED_MSG="defaults to @cold and cannot be called from a @nolatency context"
@@ -653,6 +674,59 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
             for req_tok in "scoped_slot" "sink" "escape_stack_alloc_via_unqualified_fn_ptr" "local_wire" "ptr_cb" "view" "span_cb" "pkt" "obj_cb" "ptr_cb" "<fn-ptr>" "escape_via_conditional_fn_ptr_expr"; do
                 if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
                     echo "[FAIL] Missing expected indirect-call escape token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_escape_recursive_helpers* ]]; then
+            for req_tok in "scoped_a" "g_rec_global_sink" "illegal_escape_order_b_primed_then_a" "scoped_cyc" "g_alt_global_sink" "illegal_escape_three_way_recursive_cycle" "scoped_out" "outer_slot" "illegal_escape_recursive_out_param" "scoped_ret" "outer_ret" "illegal_escape_recursive_return"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing expected recursive-helper escape token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_use_after_move_array_slot* ]]; then
+            for req_tok in "illegal_read_array_slot_after_move_original" "illegal_read_initlist_array_slot_after_move" "illegal_read_original_after_move_array_slot" "illegal_read_array_slot_after_pool_free"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing expected array-slot use-after-move token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_sealed_alloc_bad_size_or_tag* ]]; then
+            SEALED_BAD_CNT=$(echo "$OUTPUT" | grep -cF "Banned raw or unchecked pointer cast to @sealed/@final class 'ProbeAllocTarget'" || true)
+            if [[ "$SEALED_BAD_CNT" -ne 5 ]]; then
+                echo "[FAIL] Expected 5 VOBJC-DYN-018 diagnostics in $base_name, got $SEALED_BAD_CNT!"
+                echo "$OUTPUT"
+                exit 1
+            fi
+        fi
+        if [[ "$base_name" == test_banned_vresult_nonaborting_guard* ]]; then
+            for req_tok in "Unchecked vresult access on 'r'" "Unchecked vresult access on 'cur'" "Unchecked vresult access on 'first'"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing expected vresult CFG guard violation token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_escape_objc_ivar_and_method_sink* ]]; then
+            for req_tok in "inner_self" "stashed_ptr" "illegalDirectSelfIvarEscape:" "inner_obj" "illegal_direct_obj_ivar_escape" "inner_msg" "illegal_method_ivar_summary_escape" "inner_poly" "illegal_sealed_poly_method_escape" "inner_echo" "g_objc_method_global_sink" "illegal_method_return_and_global_escape" "illegal_factory_escape_past_active_scoped_mark" "g_leaked_param_arena_holder" "illegal_param_arena_alloc_to_global"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing expected ObjC ivar/method/arena escape token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_spoofed_kit_def_macro* ]]; then
+            for req_tok in "vblocklist_def" "SpoofedBlocklist" "vrunloop_sealed_def" "SpoofedRunloop"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing expected spoofed kit-macro rejection token '$req_tok' in $base_name!"
                     echo "$OUTPUT"
                     exit 1
                 fi

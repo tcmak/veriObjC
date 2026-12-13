@@ -231,6 +231,21 @@ for corpus_file in "$REPO_ROOT"/examples/banned/valid_objc_*.m; do
         valid_objc_escape_via_indirect_call.m)
             EXPECTED_DIAG="cannot be passed to indirect function-pointer call"
             ;;
+        valid_objc_escape_recursive_helpers.m)
+            EXPECTED_DIAG="Escaping data-stack reference"
+            ;;
+        valid_objc_use_after_move_array_slot.m)
+            EXPECTED_DIAG="Use of consumed linear variable"
+            ;;
+        valid_objc_sealed_alloc_bad_size_or_tag.m)
+            EXPECTED_DIAG="Banned raw or unchecked pointer cast to @sealed/@final class"
+            ;;
+        valid_objc_escape_objc_ivar_sink.m)
+            EXPECTED_DIAG="Escaping data-stack reference"
+            ;;
+        valid_objc_spoofed_kit_def_macro.m)
+            EXPECTED_DIAG="Non-canonical VeriObjC annotation spelling"
+            ;;
         *)
             echo "[FAIL] Unmapped corpus file $base_name in Ban Registry!"
             exit 1

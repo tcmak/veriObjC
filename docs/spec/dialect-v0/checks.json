@@ -263,10 +263,12 @@
       "summary": "Reject raw pointer casts or unchecked downcasts forging @sealed/@final object pointers without veriobjc_sealed_header.",
       "diagnostic_substring": "VeriObjC Violation: Banned raw or unchecked pointer cast to @sealed/@final class",
       "plugin_negative_tests": [
-        "tests/plugin/negative/test_banned_raw_cast_to_sealed.m"
+        "tests/plugin/negative/test_banned_raw_cast_to_sealed.m",
+        "tests/plugin/negative/test_banned_sealed_alloc_bad_size_or_tag.m"
       ],
       "ban_corpus_tests": [
-        "examples/banned/valid_objc_raw_cast_to_sealed.m"
+        "examples/banned/valid_objc_raw_cast_to_sealed.m",
+        "examples/banned/valid_objc_sealed_alloc_bad_size_or_tag.m"
       ],
       "replacement": "veriobjc_alloc_sealed(Cls, stack) and safe derived-to-base upcasts"
     },
@@ -294,6 +296,8 @@
       "diagnostic_substring": "VeriObjC Violation: Escaping data-stack reference",
       "plugin_negative_tests": [
         "tests/plugin/negative/test_banned_escape_identity_helper.m",
+        "tests/plugin/negative/test_banned_escape_objc_ivar_and_method_sink.m",
+        "tests/plugin/negative/test_banned_escape_recursive_helpers.m",
         "tests/plugin/negative/test_banned_escape_sealed_compound_span.m",
         "tests/plugin/negative/test_banned_escape_sealed_field_and_outparam.m",
         "tests/plugin/negative/test_banned_escape_sealed_span.m",
@@ -309,6 +313,8 @@
         "tests/plugin/negative/test_banned_view_escapes_root.m"
       ],
       "ban_corpus_tests": [
+        "examples/banned/valid_objc_escape_objc_ivar_sink.m",
+        "examples/banned/valid_objc_escape_recursive_helpers.m",
         "examples/banned/valid_objc_escape_via_helper_global.m",
         "examples/banned/valid_objc_escape_via_out_param.m",
         "examples/banned/valid_objc_sealed_upcast_escape.m",
@@ -369,10 +375,12 @@
         "tests/plugin/negative/test_banned_double_free.m",
         "tests/plugin/negative/test_banned_use_after_move.m",
         "tests/plugin/negative/test_banned_use_after_move_alias.m",
+        "tests/plugin/negative/test_banned_use_after_move_array_slot.m",
         "tests/plugin/negative/test_banned_use_after_move_field_alias.m",
         "tests/plugin/negative/test_banned_use_after_move_loop_backedge.m"
       ],
       "ban_corpus_tests": [
+        "examples/banned/valid_objc_use_after_move_array_slot.m",
         "examples/banned/valid_objc_use_after_move_field_alias.m"
       ],
       "replacement": "Single-consumption linear transfer via veriobjc_move or branch-symmetric moves"
@@ -519,7 +527,8 @@
       "summary": "Reject reading vresult '.value' without proving '.is_ok' in an enclosing branch or early-return guard.",
       "diagnostic_substring": "VeriObjC Violation: Unchecked vresult access",
       "plugin_negative_tests": [
-        "tests/plugin/negative/test_banned_unchecked_vresult.m"
+        "tests/plugin/negative/test_banned_unchecked_vresult.m",
+        "tests/plugin/negative/test_banned_vresult_nonaborting_guard.m"
       ],
       "ban_corpus_tests": [
         "examples/banned/valid_objc_orderbook_unchecked_add_vresult.m",
@@ -1009,10 +1018,12 @@
       "diagnostic_substring": "VeriObjC Violation: Non-canonical VeriObjC annotation spelling",
       "plugin_negative_tests": [
         "tests/plugin/negative/test_banned_noncanonical_annotation_spelling.m",
+        "tests/plugin/negative/test_banned_spoofed_kit_def_macro.m",
         "tests/plugin/negative/test_banned_user_runloop_def_macro.m"
       ],
       "ban_corpus_tests": [
-        "examples/banned/valid_objc_noncanonical_annotation_spelling.m"
+        "examples/banned/valid_objc_noncanonical_annotation_spelling.m",
+        "examples/banned/valid_objc_spoofed_kit_def_macro.m"
       ],
       "replacement": "Single canonical veriObjC(...) surface (plus whitelisted vconstexpr/vtrait/layout keywords and rt/vstd *_def macros including vrunloop_sealed_def)"
     },

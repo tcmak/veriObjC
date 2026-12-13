@@ -149,7 +149,7 @@ for c_file in "$REPO_ROOT"/examples/*.c; do
 done
 
 # 3. Link & run standalone @sealed executables end-to-end WITHOUT -lobjc
-for standalone_ex in "sealed_synth_hierarchy.m" "sealed_mixed_scope.m" "sealed_pollable_effect_dispatch.m" "batch_cold_drain.m" "steady_phase_barrier.m" "indirect_call_escape_quarantine.m"; do
+for standalone_ex in "sealed_synth_hierarchy.m" "sealed_mixed_scope.m" "sealed_pollable_effect_dispatch.m" "batch_cold_drain.m" "steady_phase_barrier.m" "indirect_call_escape_quarantine.m" "probe_shapes_and_opaque_audit.m"; do
     echo "[RUN] Standalone Executable Example: $standalone_ex"
     clang-23 -std=gnu23 -O2 -Werror -fblocks \
              -DVERIOBJC_EXAMPLE_MAIN=1 \
@@ -400,6 +400,68 @@ if grep -nE 'feed_book_pipeline\.h|hft_pipeline_ctx' \
     exit 1
 fi
 echo "[PASS] Both low-latency pipeline satellites drive HftFeedPipeline (zero feed_book_pipeline.h dependency)."
+
+# 9. Task 7f.6 --opaque-report Zero-Unanalyzed-Construct Steady-Path Gate & Injected-Regression Self-Test
+echo "[RUN] --opaque-report Zero-Unanalyzed-Construct Steady-Path Audit"
+TMP_OPQ_OUT=$(mktemp /tmp/veriobjc_opaque_oo_XXXXXX.txt)
+TMP_OPQ_BAD_SRC=$(mktemp /tmp/veriobjc_opaque_bad_XXXXXX.m)
+TMP_OPQ_BAD_OUT=$(mktemp /tmp/veriobjc_opaque_bad_out_XXXXXX.txt)
+clang-23 -std=gnu23 -O2 -Werror -Wno-objc-root-class -fblocks \
+         -Xclang -load -Xclang "$PLUGIN_PATH" \
+         -Xclang -add-plugin -Xclang veriobjc-check \
+         -Xclang -plugin-arg-veriobjc-check -Xclang --opaque-report \
+         -I"$REPO_ROOT/examples/lowlatency" \
+         -I"$REPO_ROOT/rt/include" \
+         -I"$REPO_ROOT/vstd/include" \
+         -I"$REPO_ROOT/sys0/include" \
+         -I"$REPO_ROOT/hw/include" \
+         -I"$REPO_ROOT/host/include" \
+         -fsyntax-only "$REPO_ROOT/examples/lowlatency/pipeline_oo.m" 2> "$TMP_OPQ_OUT"
+
+for steady_fn in \
+    "-[HftFeedPipeline enqueueWireFrame:]" \
+    "-[HftFeedPipeline stepSteady]" \
+    "-[HftFeedPipeline hotStep:]" \
+    "-[HftPollableRunloop stepAt:trace:]" \
+    "-[HftQuoteTimerPollable poll:budget:]" \
+    "-[HftMarketDataRxPollable poll:budget:]" \
+    "-[HftBatchAckPollable poll:budget:]" \
+    "-[HftOrderBook applyDecodedEvent:at:]" \
+    "-[HftOrderBook computeSnapshot:]"; do
+    if ! grep -qF "[VeriObjC --opaque-report] Function: $steady_fn | Opaque: 0 (fully-analyzed)" "$TMP_OPQ_OUT"; then
+        echo "[FAIL] Steady flagship callable '$steady_fn' did not report Opaque: 0 (fully-analyzed)!"
+        cat "$TMP_OPQ_OUT"
+        rm -f "$TMP_OPQ_OUT" "$TMP_OPQ_BAD_SRC" "$TMP_OPQ_BAD_OUT"
+        exit 1
+    fi
+done
+
+# Negative self-test: inject inline asm into a steady function and verify --opaque-report catches it
+cat > "$TMP_OPQ_BAD_SRC" << 'EOF'
+#include "veriobjc_runtime.h"
+veriObjC(steady_begin);
+veriObjC(nolatency)
+int __injected_opaque_asm_probe(int x) {
+    __asm__ __volatile__("" ::: "memory");
+    return x;
+}
+veriObjC(steady_end);
+EOF
+clang-23 -std=gnu23 -O2 -Werror -fblocks \
+         -Xclang -load -Xclang "$PLUGIN_PATH" \
+         -Xclang -add-plugin -Xclang veriobjc-check \
+         -Xclang -plugin-arg-veriobjc-check -Xclang --opaque-report \
+         -I"$REPO_ROOT/rt/include" \
+         -fsyntax-only "$TMP_OPQ_BAD_SRC" 2> "$TMP_OPQ_BAD_OUT"
+if ! grep -qF "[VeriObjC --opaque-report] Function: __injected_opaque_asm_probe | " "$TMP_OPQ_BAD_OUT" || \
+   ! grep -qF "@inline-asm" "$TMP_OPQ_BAD_OUT"; then
+    echo "[FAIL] --opaque-report self-test failed: injected @inline-asm construct was NOT reported!"
+    cat "$TMP_OPQ_BAD_OUT"
+    rm -f "$TMP_OPQ_OUT" "$TMP_OPQ_BAD_SRC" "$TMP_OPQ_BAD_OUT"
+    exit 1
+fi
+rm -f "$TMP_OPQ_OUT" "$TMP_OPQ_BAD_SRC" "$TMP_OPQ_BAD_OUT"
+echo "[PASS] Flagship steady path reports Opaque: 0 (fully-analyzed) across all steady methods (injected @inline-asm caught)."
 
 echo "=== All Examples Smoke & Acceptance Tests Passed! ==="
 exit 0
