@@ -347,6 +347,25 @@
       ]
     },
     {
+      "id": "VOBJC-DYN-020",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Enforce closed-world anonymous class extension (@interface Cls ()) invariants: must appear in the same FileID as @implementation Cls, declare only private methods (no ivars, properties, protocol conformances, or redeclarations of primary/superclass/protocol selectors), define every declared method in @implementation Cls, and be messaged exclusively within @implementation Cls.",
+      "diagnostic_substring": "VeriObjC Violation: Invalid anonymous class extension",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_invalid_class_extension.m",
+        "tests/plugin/negative/test_banned_private_extension_external_call.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_invalid_class_extension.m"
+      ],
+      "replacement": "Declare private helper methods in '@interface Cls () ... @end' inside the same .m file as '@implementation Cls', implement them in '@implementation Cls', and message them only from '@implementation Cls'",
+      "positive_examples": [
+        "examples/private_class_extension_methods.m"
+      ]
+    },
+    {
       "id": "VOBJC-MEM-001",
       "category": "memory_ownership",
       "stage": "CFG",

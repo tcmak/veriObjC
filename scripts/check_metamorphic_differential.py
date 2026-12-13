@@ -697,6 +697,7 @@ SEALED_AND_LOWERED_DIFF_FAMILY: list[str] = [
     "examples/lowlatency/pipeline_oo.m",
     "examples/lowlatency/hft_pipeline_bench.m",
     "examples/multi_tu_sealed_dispatch.m",
+    "examples/private_class_extension_methods.m",
     "examples/runloop_step_pollables.m",
     "examples/sealed_mixed_scope.m",
     "examples/sealed_pollable_effect_dispatch.m",

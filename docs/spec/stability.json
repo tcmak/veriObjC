@@ -377,7 +377,8 @@
     "VOBJC-MEM-032": "Experimental",
     "VOBJC-MEM-033": "Experimental",
     "VOBJC-MEM-034": "Experimental",
-    "VOBJC-MEM-035": "Experimental"
+    "VOBJC-MEM-035": "Experimental",
+    "VOBJC-DYN-020": "Experimental"
   },
   "cli_flags": {
     "--smt-verify": "Stable",

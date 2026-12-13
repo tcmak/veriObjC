@@ -252,6 +252,9 @@ for corpus_file in "$REPO_ROOT"/examples/banned/valid_objc_*.m; do
         valid_objc_effectful_call_in_pure.m)
             EXPECTED_DIAG="VeriObjC Violation: Effectful call"
             ;;
+        valid_objc_invalid_class_extension.m)
+            EXPECTED_DIAG="VeriObjC Violation: Invalid anonymous class extension"
+            ;;
         *)
             echo "[FAIL] Unmapped corpus file $base_name in Ban Registry!"
             exit 1

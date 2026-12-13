@@ -448,6 +448,10 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="VeriObjC Violation: Steady-region phase barrier violated"
     elif [[ "$base_name" == test_banned_out_of_header_sealed_subclass* ]]; then
         EXPECTED_MSG="VeriObjC Violation: Out-of-file @sealed subclass"
+    elif [[ "$base_name" == test_banned_effectful_call_in_pure* ]]; then
+        EXPECTED_MSG="VeriObjC Violation: Effectful call"
+    elif [[ "$base_name" == test_banned_invalid_class_extension* ]] || [[ "$base_name" == test_banned_private_extension_external_call* ]]; then
+        EXPECTED_MSG="VeriObjC Violation: Invalid anonymous class extension"
     else
         echo "[FAIL] Unmapped negative test $base_name in run_plugin_tests.sh!"
         exit 1
@@ -750,6 +754,24 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
                 echo "$OUTPUT"
                 exit 1
             fi
+        fi
+        if [[ "$base_name" == test_banned_invalid_class_extension* ]]; then
+            for req_tok in "HeaderSplitExtCls" "OrphanNoImplExtCls" "IvarAndProtoExtCls" "UnimplMethodExtCls" "missingBodyHelper:" "ShadowSubExtCls" "evalStep:" "ownPublicStep:"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing expected VOBJC-DYN-020 token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_private_extension_external_call* ]]; then
+            for req_tok in "secretAdjust:" "PrivEncapBox" "VOBJC-DYN-020" "secretColdReset:" "VOBJC-MEM-031" "inner_slot" "VOBJC-MEM-001"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing expected private-extension enforcement token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
         fi
         echo "[PASS] Successfully caught violation in $base_name"
     else

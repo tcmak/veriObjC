@@ -211,7 +211,7 @@ for c_file in "$REPO_ROOT"/examples/*.c; do
 done
 
 # 3. Link & run standalone @sealed executables end-to-end WITHOUT -lobjc
-for standalone_ex in "sealed_synth_hierarchy.m" "sealed_mixed_scope.m" "sealed_pollable_effect_dispatch.m" "batch_cold_drain.m" "steady_phase_barrier.m" "indirect_call_escape_quarantine.m" "probe_shapes_and_opaque_audit.m"; do
+for standalone_ex in "sealed_synth_hierarchy.m" "sealed_mixed_scope.m" "sealed_pollable_effect_dispatch.m" "batch_cold_drain.m" "steady_phase_barrier.m" "indirect_call_escape_quarantine.m" "probe_shapes_and_opaque_audit.m" "private_class_extension_methods.m"; do
     echo "[RUN] Standalone Executable Example: $standalone_ex"
     clang-23 -std=gnu23 -O2 -Werror -fblocks \
              -DVERIOBJC_EXAMPLE_MAIN=1 \
@@ -228,6 +228,14 @@ for standalone_ex in "sealed_synth_hierarchy.m" "sealed_mixed_scope.m" "sealed_p
         echo "[FAIL] $standalone_ex linked binary contains forbidden ObjC runtime or heap symbols!"
         nm "$TMP_SEALED_BIN"
         exit 1
+    fi
+
+    if [[ "$standalone_ex" == "private_class_extension_methods.m" ]]; then
+        if nm "$TMP_SEALED_BIN" | grep -qE "[[:space:]]T[[:space:]]+_i_BracketOrderBook__(wipeSlotsCold|findActiveSlot_|findEmptySlot|deactivateSlot_)"; then
+            echo "[FAIL] private_class_extension_methods.m globally exported a .m-private class-extension method!"
+            nm "$TMP_SEALED_BIN"
+            exit 1
+        fi
     fi
 
     "$TMP_SEALED_BIN"
