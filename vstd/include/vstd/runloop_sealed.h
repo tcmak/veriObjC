@@ -30,7 +30,7 @@ vresult_def(vrunloop_sealed_step_result_t, uint32_t, uint32_t);
 #define __VRUNLOOP_SEALED_STATIC_ASSERT(cond, msg) _Static_assert((cond), msg)
 #endif
 
-#define vrunloop_sealed_def(Name, BaseClass, N) \
+#define vrunloop_sealed_decl(Name, BaseClass, N) \
     __VRUNLOOP_SEALED_STATIC_ASSERT( \
         (N) >= 1u && (N) <= VRUNLOOP_MAX_POLLABLES_TRACE, \
         "vrunloop_sealed_def capacity N must be in [1, VRUNLOOP_MAX_POLLABLES_TRACE]"); \
@@ -49,7 +49,9 @@ vresult_def(vrunloop_sealed_step_result_t, uint32_t, uint32_t);
     - (bool)registerPollable:(BaseClass *)pollable budget:(uint32_t)budget veriObjC(cold); \
     - (vrunloop_sealed_step_result_t)stepAt:(vticks)now \
                                       trace:(struct vrunloop_step_result *)out_trace veriObjC(nolatency); \
-    @end \
+    @end
+
+#define vrunloop_sealed_impl(Name, BaseClass, N) \
     @implementation Name \
     - (bool)initAtTick:(vticks)start_tick veriObjC(cold) { \
         for (uint32_t i = 0u; i < (uint32_t)(N); ++i) { \
@@ -106,5 +108,9 @@ vresult_def(vrunloop_sealed_step_result_t, uint32_t, uint32_t);
         return vresult_ok(vrunloop_sealed_step_result_t, total_work); \
     } \
     @end
+
+#define vrunloop_sealed_def(Name, BaseClass, N) \
+    vrunloop_sealed_decl(Name, BaseClass, N) \
+    vrunloop_sealed_impl(Name, BaseClass, N)
 
 #endif /* __OBJC__ */

@@ -695,6 +695,7 @@ SEALED_AND_LOWERED_DIFF_FAMILY: list[str] = [
     "examples/lowlatency/pipeline_batch_drain.m",
     "examples/lowlatency/pipeline_checkpoint_replay.m",
     "examples/lowlatency/pipeline_oo.m",
+    "examples/multi_tu_sealed_dispatch.m",
     "examples/runloop_step_pollables.m",
     "examples/sealed_mixed_scope.m",
     "examples/sealed_pollable_effect_dispatch.m",
@@ -702,6 +703,26 @@ SEALED_AND_LOWERED_DIFF_FAMILY: list[str] = [
     "examples/timer_wheel_deadlines.m",
     "examples/vexecution_irq_pipeline.m",
 ]
+
+HFT_OO_CLASS_REL_PATHS: list[str] = [
+    "examples/lowlatency/classes/HftOrderBook.m",
+    "examples/lowlatency/classes/HftLedger.m",
+    "examples/lowlatency/classes/HftAuditChannel.m",
+    "examples/lowlatency/classes/HftPollable.m",
+    "examples/lowlatency/classes/HftQuoteTimerPollable.m",
+    "examples/lowlatency/classes/HftMarketDataRxPollable.m",
+    "examples/lowlatency/classes/HftBatchAckPollable.m",
+    "examples/lowlatency/classes/HftPollableRunloop.m",
+    "examples/lowlatency/classes/HftFeedPipeline.m",
+    "examples/lowlatency/classes/HftReplayer.m",
+]
+
+MULTI_TU_COMPANIONS: dict[str, list[str]] = {
+    "examples/lowlatency/pipeline_batch_drain.m": HFT_OO_CLASS_REL_PATHS,
+    "examples/lowlatency/pipeline_checkpoint_replay.m": HFT_OO_CLASS_REL_PATHS,
+    "examples/lowlatency/pipeline_oo.m": HFT_OO_CLASS_REL_PATHS,
+    "examples/multi_tu_sealed_dispatch.m": ["examples/multi_tu/multi_tu_sealed_impl.m"],
+}
 
 
 def run_stock_vs_veriobjc_case(
@@ -784,11 +805,13 @@ def run_sealed_three_way_case(
     veriobjc_cc: Path,
     repo_root: Path,
     rel_path: str,
+    companion_objs: list[str] | None = None,
 ) -> tuple[bool, str]:
     orig_path = repo_root / rel_path
     orig_dir = orig_path.parent
     orig_src = orig_path.read_text(encoding="utf-8")
     inc_flags = build_common_includes(repo_root, orig_dir)
+    extra_objs = companion_objs or []
 
     meta_src = (
         transform_reverse_objc_methods(orig_src)
@@ -809,9 +832,9 @@ def run_sealed_three_way_case(
         meta_p.write_text(meta_src, encoding="utf-8")
 
         builds = [
-            ("O0", [str(veriobjc_cc), "-O0", "-DVERIOBJC_EXAMPLE_MAIN=1", *inc_flags, str(orig_p), "-lpthread", "-o", str(bin_o0)], bin_o0),
-            ("O2", [str(veriobjc_cc), "-O2", "-DVERIOBJC_EXAMPLE_MAIN=1", *inc_flags, str(orig_p), "-lpthread", "-o", str(bin_o2)], bin_o2),
-            ("O2-metamorphic", [str(veriobjc_cc), "-O2", "-DVERIOBJC_EXAMPLE_MAIN=1", *inc_flags, str(meta_p), "-lpthread", "-o", str(bin_meta)], bin_meta),
+            ("O0", [str(veriobjc_cc), "-O0", "-DVERIOBJC_EXAMPLE_MAIN=1", *inc_flags, str(orig_p), *extra_objs, "-lpthread", "-o", str(bin_o0)], bin_o0),
+            ("O2", [str(veriobjc_cc), "-O2", "-DVERIOBJC_EXAMPLE_MAIN=1", *inc_flags, str(orig_p), *extra_objs, "-lpthread", "-o", str(bin_o2)], bin_o2),
+            ("O2-metamorphic", [str(veriobjc_cc), "-O2", "-DVERIOBJC_EXAMPLE_MAIN=1", *inc_flags, str(meta_p), *extra_objs, "-lpthread", "-o", str(bin_meta)], bin_meta),
         ]
         results: list[tuple[str, int, str]] = []
         for label, cmd, bpath in builds:
@@ -964,6 +987,10 @@ def main() -> int:
         pos_files.append(str(p.relative_to(repo_root)).replace("\\", "/"))
     for p in sorted((repo_root / "examples" / "lowlatency").glob("*.m")):
         pos_files.append(str(p.relative_to(repo_root)).replace("\\", "/"))
+    for p in sorted((repo_root / "examples" / "lowlatency" / "classes").glob("Hft*.m")):
+        pos_files.append(str(p.relative_to(repo_root)).replace("\\", "/"))
+    for p in sorted((repo_root / "examples" / "multi_tu").glob("*.m")):
+        pos_files.append(str(p.relative_to(repo_root)).replace("\\", "/"))
 
     checks_data = load_and_validate_descriptors(
         repo_root, repo_root / "docs" / "spec" / "dialect-v0" / "checks.json"
@@ -1026,45 +1053,66 @@ def main() -> int:
     )
 
     failures: list[str] = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futs = []
-        for rel, label, vsrc in pos_jobs:
-            futs.append(
-                pool.submit(check_positive_variant, clang_bin, plugin_path, repo_root, rel, label, vsrc)
+    with tempfile.TemporaryDirectory(prefix="veriobjc_diff_companions_") as comp_td:
+        comp_td_p = Path(comp_td)
+        compiled_companion_obj: dict[str, str] = {}
+        unique_companions = sorted({c for comps in MULTI_TU_COMPANIONS.values() for c in comps})
+        for idx, comp_rel in enumerate(unique_companions):
+            comp_src_p = repo_root / comp_rel
+            comp_obj_p = comp_td_p / f"comp_{idx}_{comp_src_p.stem}.o"
+            comp_inc = build_common_includes(repo_root, comp_src_p.parent)
+            cp = subprocess.run(
+                [str(veriobjc_cc), "-O2", *comp_inc, "-c", str(comp_src_p), "-o", str(comp_obj_p)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                check=False,
             )
-        for rel, diag, eargs, is_corp, label, vsrc in neg_jobs:
-            futs.append(
-                pool.submit(
-                    check_negative_variant,
-                    clang_bin,
-                    plugin_path,
-                    repo_root,
-                    rel,
-                    diag,
-                    eargs,
-                    is_corp,
-                    label,
-                    vsrc,
-                )
-            )
-        for case in STOCK_CLANG_DIFF_FAMILY:
-            futs.append(
-                pool.submit(
-                    run_stock_vs_veriobjc_case,
-                    clang_bin,
-                    veriobjc_cc,
-                    rt_archive,
-                    repo_root,
-                    case,
-                )
-            )
-        for rel in SEALED_AND_LOWERED_DIFF_FAMILY:
-            futs.append(pool.submit(run_sealed_three_way_case, veriobjc_cc, repo_root, rel))
+            if cp.returncode != 0:
+                print(f"[FAIL] Companion TU {comp_rel} build failed:\n{cp.stdout}", file=sys.stderr)
+                return 1
+            compiled_companion_obj[comp_rel] = str(comp_obj_p)
 
-        for fut in concurrent.futures.as_completed(futs):
-            ok, msg = fut.result()
-            if not ok:
-                failures.append(msg)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            futs = []
+            for rel, label, vsrc in pos_jobs:
+                futs.append(
+                    pool.submit(check_positive_variant, clang_bin, plugin_path, repo_root, rel, label, vsrc)
+                )
+            for rel, diag, eargs, is_corp, label, vsrc in neg_jobs:
+                futs.append(
+                    pool.submit(
+                        check_negative_variant,
+                        clang_bin,
+                        plugin_path,
+                        repo_root,
+                        rel,
+                        diag,
+                        eargs,
+                        is_corp,
+                        label,
+                        vsrc,
+                    )
+                )
+            for case in STOCK_CLANG_DIFF_FAMILY:
+                futs.append(
+                    pool.submit(
+                        run_stock_vs_veriobjc_case,
+                        clang_bin,
+                        veriobjc_cc,
+                        rt_archive,
+                        repo_root,
+                        case,
+                    )
+                )
+            for rel in SEALED_AND_LOWERED_DIFF_FAMILY:
+                comp_objs = [compiled_companion_obj[c] for c in MULTI_TU_COMPANIONS.get(rel, [])]
+                futs.append(pool.submit(run_sealed_three_way_case, veriobjc_cc, repo_root, rel, comp_objs))
+
+            for fut in concurrent.futures.as_completed(futs):
+                ok, msg = fut.result()
+                if not ok:
+                    failures.append(msg)
 
     if failures:
         for f in sorted(failures):

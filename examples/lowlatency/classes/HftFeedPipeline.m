@@ -223,34 +223,3 @@ veriObjC(steady_end);
 }
 
 @end
-
-veriObjC(cold, effect_io)
-static inline HftFeedPipeline *hft_oo_create_pipeline(
-    struct veriobjc_stack *steady_arena_ptr,
-    varena_cap boot_arena_cap,
-    VClock *clock_ptr,
-    uint64_t initial_ticks
-) {
-    if (!steady_arena_ptr) {
-        return (HftFeedPipeline *)NULL;
-    }
-    struct hft_oo_pipeline_parts parts = {
-        .pipeline     = veriobjc_alloc_sealed(HftFeedPipeline, steady_arena_ptr),
-        .steady_arena = steady_arena_ptr,
-        .book         = veriobjc_alloc_sealed(HftOrderBook, steady_arena_ptr),
-        .ledger       = veriobjc_alloc_sealed(HftLedger, steady_arena_ptr),
-        .audit        = veriobjc_alloc_sealed(HftAuditChannel, steady_arena_ptr),
-        .runloop      = veriobjc_alloc_sealed(HftPollableRunloop, steady_arena_ptr),
-        .timer_poll   = veriobjc_alloc_sealed(HftQuoteTimerPollable, steady_arena_ptr),
-        .rx_poll      = veriobjc_alloc_sealed(HftMarketDataRxPollable, steady_arena_ptr),
-        .ack_poll     = veriobjc_alloc_sealed(HftBatchAckPollable, steady_arena_ptr)
-    };
-    if (!parts.pipeline ||
-        ![parts.pipeline bootWithParts:parts
-                                 clock:clock_ptr
-                              arenaCap:boot_arena_cap
-                          initialTicks:initial_ticks]) {
-        return (HftFeedPipeline *)NULL;
-    }
-    return parts.pipeline;
-}

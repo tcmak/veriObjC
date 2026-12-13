@@ -19,26 +19,6 @@
 // Define a 64-slot × 2-level wheel with 8 max timers (horizon = 4096 ticks)
 vtimer_wheel_def(AppWheel, 6, 2, 8);
 
-// Deterministic stepping VClock subclass advancing 1 tick per poll (zero `void *ctx`)
-veriObjC(sealed, final)
-@interface PollStepClock : VClock {
-@private
-    uint64_t counter;
-}
-- (void)initAtTicks:(uint64_t)initial_raw veriObjC(cold);
-- (vticks)now veriObjC(nolatency);
-@end
-
-@implementation PollStepClock
-- (void)initAtTicks:(uint64_t)initial_raw veriObjC(cold) {
-    self->counter = initial_raw;
-}
-- (vticks)now veriObjC(nolatency) {
-    self->counter += 1ULL;
-    return (vticks){ .raw = self->counter };
-}
-@end
-
 // @nolatency: timer wheel advance + schedule are pure integer bit-shift/mask ops
 veriObjC(nolatency)
 static vtimer_status_t steady_timer_step(AppWheel *wheel, vticks now, uint32_t *out_fired) {
@@ -66,7 +46,7 @@ vtimer_status_t run_timer_wheel_demo(void) veriObjC(cold) {
     struct veriobjc_stack arena;
     veriobjc_stack_init(&arena, backing, sizeof(backing));
 
-    PollStepClock *poll_clock = veriobjc_alloc_sealed(PollStepClock, &arena);
+    VStepClock *poll_clock = veriobjc_alloc_sealed(VStepClock, &arena);
     if (!poll_clock) {
         return VTIMER_ERR_INVALID_ARG;
     }

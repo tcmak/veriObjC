@@ -500,3 +500,7 @@ TEST(LowLatencyPipelineTests, FableReview2CheckpointReplayPreservesNonZeroTickAn
     CHECK_EQUAL(3030ULL, rep.direct_replayed_last_tick);
     CHECK_EQUAL(1u, rep.direct_replayed_acked_batches);
 }
+
+TEST(LowLatencyPipelineTests, SealedClockHierarchyAndStepClockFullCoverage) {
+    CHECK_TRUE(hft_oo_probe_sealed_clocks_full_coverage());
+}

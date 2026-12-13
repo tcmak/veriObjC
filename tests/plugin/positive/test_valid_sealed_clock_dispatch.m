@@ -5,25 +5,6 @@
 
 #include <vstd/clock_sealed.h>
 
-veriObjC(sealed, final)
-@interface SteppingTestClock : VClock {
-@private
-    uint64_t ticks;
-}
-- (void)initAtTicks:(uint64_t)initial_raw veriObjC(cold);
-- (vticks)now veriObjC(nolatency);
-@end
-
-@implementation SteppingTestClock
-- (void)initAtTicks:(uint64_t)initial_raw veriObjC(cold) {
-    self->ticks = initial_raw;
-}
-- (vticks)now veriObjC(nolatency) {
-    self->ticks += 1ULL;
-    return (vticks){ .raw = self->ticks };
-}
-@end
-
 veriObjC(nolatency)
 vticks steady_read_any_clock(VClock *clock) {
     return clock ? [clock now] : (vticks){ .raw = 0ULL };
@@ -40,7 +21,7 @@ int run_valid_sealed_clock_test(void) veriObjC(cold) {
     veriobjc_stack_init(&arena, backing, sizeof(backing));
 
     VVirtualClock *vclk = veriobjc_alloc_sealed(VVirtualClock, &arena);
-    SteppingTestClock *sclk = veriobjc_alloc_sealed(SteppingTestClock, &arena);
+    VStepClock *sclk = veriobjc_alloc_sealed(VStepClock, &arena);
     VHardwareClock *hclk = veriobjc_alloc_sealed(VHardwareClock, &arena);
     if (!vclk || !sclk || !hclk) {
         return 1;

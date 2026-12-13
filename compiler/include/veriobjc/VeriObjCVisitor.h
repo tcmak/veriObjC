@@ -279,6 +279,32 @@ private:
         return AnnotatedRedecls > 0u;
     }
 
+    static bool hasAnyCallableEffectOrGuaranteeAnnotation(const clang::Decl *Callable) {
+        if (!Callable) return false;
+        for (const clang::Decl *Redecl : Callable->redecls()) {
+            for (const auto *A : Redecl->specific_attrs<clang::AnnotateAttr>()) {
+                if (A->isInherited()) continue;
+                if (isCallableEffectOrGuaranteeTag(A->getAnnotation())) {
+                    return true;
+                }
+            }
+        }
+        if (const auto *MD = llvm::dyn_cast<clang::ObjCMethodDecl>(Callable)) {
+            if (const clang::ObjCInterfaceDecl *ID = MD->getClassInterface()) {
+                if (const clang::ObjCMethodDecl *IfaceMD = ID->getMethod(MD->getSelector(), MD->isInstanceMethod())) {
+                    if (IfaceMD != MD) {
+                        for (const auto *A : IfaceMD->specific_attrs<clang::AnnotateAttr>()) {
+                            if (!A->isInherited() && isCallableEffectOrGuaranteeTag(A->getAnnotation())) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     static bool hasEffectiveCallableAnnotation(const clang::Decl *Callable, llvm::StringRef Tag) {
         if (!Callable) return false;
         if (hasVeriObjCAnnotation(Callable, Tag)) return true;
@@ -424,6 +450,7 @@ private:
     void walkFunctionBranches(const clang::Stmt *S, unsigned &Proven, unsigned &Hinted, unsigned &Unproven);
     void walkCallableOpaqueConstructs(const clang::Stmt *S, std::vector<std::string> &OpaqueSites);
     void auditCallableEffectsAndReport(const clang::Decl *Callable);
+    void verifyAllSameFileSealedHierarchies();
     void verifyAllObjCMethodOverrideContracts();
     void verifyAllCallableEffectsAndReport();
     void verifyAllVConstexprCalls();

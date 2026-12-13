@@ -24,7 +24,8 @@ echo "Repository Root: $REPO_ROOT"
 
 TMP_OBJ=$(mktemp /tmp/veriobjc_example_XXXXXX.o)
 TMP_SEALED_BIN=$(mktemp /tmp/veriobjc_sealed_synth_XXXXXX)
-trap 'rm -f "$TMP_OBJ" "$TMP_SEALED_BIN"' EXIT
+TMP_HFT_CLASSES_DIR=$(mktemp -d /tmp/veriobjc_hft_classes_XXXXXX)
+trap 'rm -rf "$TMP_OBJ" "$TMP_SEALED_BIN" "$TMP_HFT_CLASSES_DIR"' EXIT
 
 # 1. Compile and audit Objective-C (.m) examples
 for m_file in "$REPO_ROOT"/examples/*.m; do
@@ -60,8 +61,55 @@ for m_file in "$REPO_ROOT"/examples/*.m; do
     echo "[PASS] $base_name compiled cleanly (0 warnings, 0 dynamic dispatch calls, 0 heap calls)."
 done
 
-# 1b. Compile, nm-audit, link standalone (without -lobjc), and execute Block 7b examples/lowlatency/*.m
+# 1b. Task 7f.6b: Compile all 10 examples/lowlatency/classes/Hft*.m files as separate -O2 .o TUs,
+#     then compile, nm-audit, link standalone (without -lobjc), and execute examples/lowlatency/*.m
 RT_ARCHIVE="$(dirname "$PLUGIN_PATH")/libveriobjc_rt.a"
+if [ -e "$REPO_ROOT/examples/lowlatency/classes/hft_oo_unity.m" ]; then
+    echo "[FAIL] Task 7f.6b requires examples/lowlatency/classes/hft_oo_unity.m to remain retired!"
+    exit 1
+fi
+HFT_OO_CLASS_NAMES=(
+    "HftOrderBook"
+    "HftLedger"
+    "HftAuditChannel"
+    "HftPollable"
+    "HftQuoteTimerPollable"
+    "HftMarketDataRxPollable"
+    "HftBatchAckPollable"
+    "HftPollableRunloop"
+    "HftFeedPipeline"
+    "HftReplayer"
+)
+HFT_OO_CLASS_OBJS=()
+for hft_cls in "${HFT_OO_CLASS_NAMES[@]}"; do
+    hft_cls_src="$REPO_ROOT/examples/lowlatency/classes/${hft_cls}.m"
+    hft_cls_obj="$TMP_HFT_CLASSES_DIR/${hft_cls}.o"
+    if [ ! -f "$hft_cls_src" ]; then
+        echo "[FAIL] Missing OO class TU: $hft_cls_src"
+        exit 1
+    fi
+    echo "[RUN] Block 7b OO Class TU: lowlatency/classes/${hft_cls}.m"
+    clang-23 -std=gnu23 -O2 -Werror -Wno-objc-root-class -fblocks \
+             -Xclang -load -Xclang "$PLUGIN_PATH" \
+             -Xclang -add-plugin -Xclang veriobjc-check \
+             -fpass-plugin="$PLUGIN_PATH" \
+             -I"$REPO_ROOT/examples/lowlatency" \
+             -I"$REPO_ROOT/rt/include" \
+             -I"$REPO_ROOT/vstd/include" \
+             -I"$REPO_ROOT/sys0/include" \
+             -I"$REPO_ROOT/hw/include" \
+             -I"$REPO_ROOT/host/include" \
+             -c "$hft_cls_src" \
+             -o "$hft_cls_obj"
+    if nm "$hft_cls_obj" | grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|objc_enumerationMutation|_NSConcreteStackBlock|_NSConcreteGlobalBlock|_Block_object_assign|U malloc|U free"; then
+        echo "[FAIL] lowlatency/classes/${hft_cls}.m emitted forbidden ObjC runtime, block runtime, or heap symbol!"
+        nm "$hft_cls_obj"
+        exit 1
+    fi
+    HFT_OO_CLASS_OBJS+=("$hft_cls_obj")
+done
+echo "[PASS] All ${#HFT_OO_CLASS_OBJS[@]} OO flagship class TUs compiled at -O2 & nm-audited cleanly."
+
 REQUIRED_LOWLATENCY=(
     "pipeline.m"
     "pipeline_oo.m"
@@ -112,7 +160,7 @@ for ll_file in "$REPO_ROOT"/examples/lowlatency/*.m; do
              -I"$REPO_ROOT/sys0/include" \
              -I"$REPO_ROOT/hw/include" \
              -I"$REPO_ROOT/host/include" \
-             "$ll_file" "$RT_ARCHIVE" -lpthread \
+             "$ll_file" "${HFT_OO_CLASS_OBJS[@]}" "$RT_ARCHIVE" -lpthread \
              -o "$TMP_SEALED_BIN"
 
     if nm "$TMP_SEALED_BIN" | grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|[[:space:]]U[[:space:]]+malloc|[[:space:]]U[[:space:]]+free"; then
@@ -444,17 +492,22 @@ echo "[RUN] --opaque-report Zero-Unanalyzed-Construct Steady-Path Audit"
 TMP_OPQ_OUT=$(mktemp /tmp/veriobjc_opaque_oo_XXXXXX.txt)
 TMP_OPQ_BAD_SRC=$(mktemp /tmp/veriobjc_opaque_bad_XXXXXX.m)
 TMP_OPQ_BAD_OUT=$(mktemp /tmp/veriobjc_opaque_bad_out_XXXXXX.txt)
-clang-23 -std=gnu23 -O2 -Werror -Wno-objc-root-class -fblocks \
-         -Xclang -load -Xclang "$PLUGIN_PATH" \
-         -Xclang -add-plugin -Xclang veriobjc-check \
-         -Xclang -plugin-arg-veriobjc-check -Xclang --opaque-report \
-         -I"$REPO_ROOT/examples/lowlatency" \
-         -I"$REPO_ROOT/rt/include" \
-         -I"$REPO_ROOT/vstd/include" \
-         -I"$REPO_ROOT/sys0/include" \
-         -I"$REPO_ROOT/hw/include" \
-         -I"$REPO_ROOT/host/include" \
-         -fsyntax-only "$REPO_ROOT/examples/lowlatency/pipeline_oo.m" 2> "$TMP_OPQ_OUT"
+: > "$TMP_OPQ_OUT"
+for opq_tu in \
+    "$REPO_ROOT/examples/lowlatency/pipeline_oo.m" \
+    "$REPO_ROOT"/examples/lowlatency/classes/Hft*.m; do
+    clang-23 -std=gnu23 -O2 -Werror -Wno-objc-root-class -fblocks \
+             -Xclang -load -Xclang "$PLUGIN_PATH" \
+             -Xclang -add-plugin -Xclang veriobjc-check \
+             -Xclang -plugin-arg-veriobjc-check -Xclang --opaque-report \
+             -I"$REPO_ROOT/examples/lowlatency" \
+             -I"$REPO_ROOT/rt/include" \
+             -I"$REPO_ROOT/vstd/include" \
+             -I"$REPO_ROOT/sys0/include" \
+             -I"$REPO_ROOT/hw/include" \
+             -I"$REPO_ROOT/host/include" \
+             -fsyntax-only "$opq_tu" 2>> "$TMP_OPQ_OUT"
+done
 
 for steady_fn in \
     "-[HftFeedPipeline enqueueWireFrame:]" \

@@ -1760,8 +1760,12 @@ void VeriObjCVisitor::walkCallableOpaqueConstructs(const Stmt *S, std::vector<st
                     if (!ImplMD && !IfaceMD) continue;
                     if (SeenOwners.insert(Def->getCanonicalDecl()).second) {
                         const ObjCMethodDecl *Primary = ImplMD ? ImplMD : IfaceMD;
+                        bool HasClosedSealedContract =
+                            (isSealedClass(Def) || isFinalClass(Def)) &&
+                            IfaceMD != nullptr &&
+                            hasAnyCallableEffectOrGuaranteeAnnotation(IfaceMD);
                         if (Primary && !isInRuntimeHeader(Primary->getLocation()) &&
-                            (!ImplMD || !ImplMD->hasBody())) {
+                            (!ImplMD || !ImplMD->hasBody()) && !HasClosedSealedContract) {
                             std::string Disp = (IsInst ? "-[" : "+[") + Def->getNameAsString() +
                                                " " + Sel.getAsString() + "]";
                             OpaqueSites.push_back("Line " + std::to_string(Line) + ": @bodyless-method (" + Disp + ")");
@@ -2431,6 +2435,87 @@ void VeriObjCVisitor::verifyAllSteadyRegions() {
             };
 
         walkSteadyBody(Callable->getBody(), DefLoc, /*IsRootBody=*/true);
+    }
+}
+
+void VeriObjCVisitor::verifyAllSameFileSealedHierarchies() {
+    const SourceManager &SM = Context->getSourceManager();
+
+    auto findTopmostSealedRoot = [&](const ObjCInterfaceDecl *Cls) -> const ObjCInterfaceDecl * {
+        const ObjCInterfaceDecl *TopSealed = nullptr;
+        for (const ObjCInterfaceDecl *Cur = Cls; Cur; Cur = Cur->getSuperClass()) {
+            const ObjCInterfaceDecl *Def = Cur->getDefinition() ? Cur->getDefinition() : Cur;
+            if (isSealedClass(Def)) {
+                TopSealed = Def;
+            }
+        }
+        return TopSealed;
+    };
+
+    auto classHasAnyExplicitMethod = [&](const ObjCInterfaceDecl *Cls) -> bool {
+        const ObjCInterfaceDecl *Def = Cls->getDefinition() ? Cls->getDefinition() : Cls;
+        for (const ObjCMethodDecl *M : Def->methods()) {
+            if (M && !M->isImplicit()) return true;
+        }
+        if (const ObjCImplementationDecl *Impl = KnownImplementations.lookup(Def->getCanonicalDecl())) {
+            for (const ObjCMethodDecl *M : Impl->methods()) {
+                if (M && !M->isImplicit()) return true;
+            }
+        }
+        return false;
+    };
+
+    // Precompute compiler-derived zero-method marker exemption per topmost @sealed root:
+    // exempt ONLY when the @sealed root AND every class in its transitive hierarchy declare 0 methods.
+    llvm::DenseMap<const ObjCInterfaceDecl *, bool> RootHasAnyMethod;
+    for (const ObjCInterfaceDecl *RawID : KnownInterfaces) {
+        const ObjCInterfaceDecl *ID = RawID->getDefinition() ? RawID->getDefinition() : RawID;
+        if (!ID) continue;
+        const ObjCInterfaceDecl *SealedRoot = findTopmostSealedRoot(ID);
+        if (!SealedRoot) continue;
+        const ObjCInterfaceDecl *CanonRoot = SealedRoot->getCanonicalDecl();
+        if (!RootHasAnyMethod.count(CanonRoot)) {
+            RootHasAnyMethod[CanonRoot] = classHasAnyExplicitMethod(SealedRoot);
+        }
+        if (classHasAnyExplicitMethod(ID)) {
+            RootHasAnyMethod[CanonRoot] = true;
+        }
+    }
+
+    for (const ObjCInterfaceDecl *RawID : KnownInterfaces) {
+        const ObjCInterfaceDecl *ID = RawID->getDefinition() ? RawID->getDefinition() : RawID;
+        if (!ID || !ID->getSuperClass()) continue;
+        if (isInRuntimeHeader(ID->getLocation()) || SM.isInSystemHeader(ID->getLocation())) {
+            continue;
+        }
+        const ObjCInterfaceDecl *SealedRoot = findTopmostSealedRoot(ID);
+        if (!SealedRoot || SealedRoot->getCanonicalDecl() == ID->getCanonicalDecl()) {
+            continue;
+        }
+        if (!RootHasAnyMethod.lookup(SealedRoot->getCanonicalDecl())) {
+            continue;
+        }
+
+        SourceLocation SubLoc  = SM.getExpansionLoc(ID->getLocation());
+        SourceLocation RootLoc = SM.getExpansionLoc(SealedRoot->getLocation());
+        if (SubLoc.isInvalid() || RootLoc.isInvalid()) continue;
+
+        FileID SubFID  = SM.getFileID(SubLoc);
+        FileID RootFID = SM.getFileID(RootLoc);
+        if (SubFID == RootFID) continue;
+
+        llvm::StringRef SubFile  = llvm::sys::path::filename(SM.getFilename(SubLoc));
+        llvm::StringRef RootFile = llvm::sys::path::filename(SM.getFilename(RootLoc));
+        unsigned SubLine  = SM.getSpellingLineNumber(SubLoc);
+        unsigned SubCol   = SM.getSpellingColumnNumber(SubLoc);
+        unsigned RootLine = SM.getSpellingLineNumber(RootLoc);
+        unsigned RootCol  = SM.getSpellingColumnNumber(RootLoc);
+
+        reportError(
+            SubLoc,
+            "VeriObjC Violation: Out-of-file @sealed subclass '%0' in '%1' at %2:%3 extends @sealed root '%4' declared in '%5' at %6:%7; declare every @interface in a @sealed hierarchy within the same FileID as its @sealed root so all translation units emit ODR-identical static dispatch tables."
+        ) << ID->getName() << SubFile << SubLine << SubCol
+          << SealedRoot->getName() << RootFile << RootLine << RootCol;
     }
 }
 

@@ -73,6 +73,32 @@ veriObjC(sealed, final)
 }
 @end
 
+veriObjC(sealed, final)
+@interface VStepClock : VClock {
+@private
+    uint64_t current_ticks;
+    uint64_t step_ticks;
+}
+- (void)initAtTicks:(uint64_t)initial_raw veriObjC(cold);
+- (void)initAtTicks:(uint64_t)initial_raw stepBy:(uint64_t)step_raw veriObjC(cold);
+- (vticks)now veriObjC(nolatency);
+@end
+
+@implementation VStepClock
+- (void)initAtTicks:(uint64_t)initial_raw veriObjC(cold) {
+    self->current_ticks = initial_raw;
+    self->step_ticks    = 1ULL;
+}
+- (void)initAtTicks:(uint64_t)initial_raw stepBy:(uint64_t)step_raw veriObjC(cold) {
+    self->current_ticks = initial_raw;
+    self->step_ticks    = step_raw;
+}
+- (vticks)now veriObjC(nolatency) {
+    self->current_ticks += self->step_ticks;
+    return (vticks){ .raw = self->current_ticks };
+}
+@end
+
 veriObjC(nolatency)
 static inline vtimer_status_t vtimer_spin_until_clock(
     vdeadline dl,

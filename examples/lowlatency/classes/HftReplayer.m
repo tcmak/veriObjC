@@ -205,12 +205,3 @@ static inline bool hft_replayer_bind_journal_bounds_(
 }
 
 @end
-
-veriObjC(cold)
-static inline bool hft_oo_replayer_step_adapter(
-    const struct veriobjc_journal_record_v1 *rec,
-    void *ctx
-) {
-    const struct hft_oo_replayer_cb_box *box = (const struct hft_oo_replayer_cb_box *)ctx;
-    return (box && box->replayer) ? [box->replayer applyRecord:rec] : false;
-}

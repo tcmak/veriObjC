@@ -34,6 +34,10 @@ struct SealedClassRecord {
     uint16_t TypeTag = 0;
     bool IsSealed = false;
     bool IsFinal = false;
+    bool HasInModuleImpl = false;
+    bool IsHeaderDefinedImpl = false;
+    llvm::StringMap<std::string> DeclaredInstanceMethods;
+    llvm::StringMap<std::string> DeclaredClassMethods;
     llvm::StringMap<std::string> ImplementedInstanceMethods;
     llvm::StringMap<std::string> ImplementedClassMethods;
 };
@@ -215,27 +219,50 @@ public:
             return Out;
         };
 
-        auto resolveMethodFn = [&](llvm::StringRef ClsName, llvm::StringRef SelStr, bool IsInstance) -> llvm::Function * {
+        auto resolveMethodSym = [&](llvm::StringRef ClsName, llvm::StringRef SelStr, bool IsInstance) -> std::string {
             std::string Cur = ClsName.str();
             std::set<std::string> Seen;
             std::string MangledSel = mangleSelString(SelStr);
             while (!Cur.empty() && Seen.insert(Cur).second) {
                 auto It = Classes.find(Cur);
                 if (It != Classes.end()) {
-                    const auto &Map = IsInstance ? It->second.ImplementedInstanceMethods
-                                                 : It->second.ImplementedClassMethods;
-                    auto MIt = Map.find(SelStr);
-                    if (MIt != Map.end()) {
-                        if (llvm::Function *F = M.getFunction(MIt->second)) return F;
+                    const auto &ImplMap = IsInstance ? It->second.ImplementedInstanceMethods
+                                                     : It->second.ImplementedClassMethods;
+                    auto MIt = ImplMap.find(SelStr);
+                    if (MIt != ImplMap.end()) {
+                        return MIt->second;
+                    }
+                    const auto &DeclMap = IsInstance ? It->second.DeclaredInstanceMethods
+                                                     : It->second.DeclaredClassMethods;
+                    auto DIt = DeclMap.find(SelStr);
+                    if (DIt != DeclMap.end()) {
+                        return DIt->second;
                     }
                 }
                 std::string FallbackSym = (IsInstance ? "_i_" : "_c_") + Cur + "__" + MangledSel;
-                if (llvm::Function *F = M.getFunction(FallbackSym)) {
-                    return F;
+                if (M.getFunction(FallbackSym)) {
+                    return FallbackSym;
                 }
                 Cur = (It != Classes.end()) ? It->second.SuperName : std::string();
             }
-            return nullptr;
+            return {};
+        };
+
+        auto getOrDeclareMethodFn = [&](llvm::StringRef SymName,
+                                        llvm::FunctionType *MsgFnTy,
+                                        llvm::CallingConv::ID CallCC,
+                                        llvm::AttributeList CallAttrs) -> llvm::Function * {
+            if (SymName.empty()) return nullptr;
+            if (llvm::Function *Existing = M.getFunction(SymName)) {
+                return Existing;
+            }
+            llvm::FunctionCallee FC = M.getOrInsertFunction(SymName, MsgFnTy);
+            auto *DeclFn = llvm::dyn_cast<llvm::Function>(FC.getCallee()->stripPointerCasts());
+            if (DeclFn) {
+                DeclFn->setCallingConv(CallCC);
+                DeclFn->setAttributes(CallAttrs);
+            }
+            return DeclFn;
         };
 
         auto inferFallbackRootForSelector = [&](llvm::StringRef SelStr) -> std::string {
@@ -243,6 +270,7 @@ public:
             for (const auto &KV : Classes) {
                 const SealedClassRecord &Rec = KV.getValue();
                 if (Rec.ImplementedInstanceMethods.count(SelStr) ||
+                    Rec.DeclaredInstanceMethods.count(SelStr) ||
                     M.getFunction("_i_" + Rec.Name + "__" + mangleSelString(SelStr))) {
                     std::string Root = Rec.Name;
                     std::set<std::string> Seen;
@@ -262,15 +290,19 @@ public:
                                               llvm::StringRef SelStr,
                                               bool IsInstance,
                                               llvm::FunctionType *MsgFnTy,
-                                              bool HasSRet) -> llvm::Function * {
+                                              bool HasSRet,
+                                              llvm::CallingConv::ID CallCC,
+                                              llvm::AttributeList CallAttrs) -> llvm::Function * {
             std::string DispName = "__veriobjc_dispatch_" + StaticClass.str() + "__" + mangleSelString(SelStr);
             if (llvm::Function *Existing = M.getFunction(DispName)) {
                 return Existing;
             }
 
             auto *DispFn = llvm::Function::Create(
-                MsgFnTy, llvm::GlobalValue::InternalLinkage, DispName, &M
+                MsgFnTy, llvm::GlobalValue::LinkOnceODRLinkage, DispName, &M
             );
+            DispFn->setCallingConv(CallCC);
+            DispFn->setAttributes(CallAttrs);
             llvm::LLVMContext &Ctx = M.getContext();
             llvm::Type *PtrTy = llvm::PointerType::getUnqual(Ctx);
             llvm::Type *I16Ty = llvm::Type::getInt16Ty(Ctx);
@@ -279,8 +311,9 @@ public:
             unsigned SelfArgIdx = HasSRet ? 1u : 0u;
             unsigned CmdArgIdx = HasSRet ? 2u : 1u;
 
-            llvm::Function *DefaultImp = resolveMethodFn(StaticClass, SelStr, IsInstance);
-            if (DefaultImp) {
+            std::string DefaultSym = resolveMethodSym(StaticClass, SelStr, IsInstance);
+            llvm::Function *DefaultImp = getOrDeclareMethodFn(DefaultSym, MsgFnTy, CallCC, CallAttrs);
+            if (DefaultImp && !DefaultImp->isDeclaration()) {
                 DispFn->setCallingConv(DefaultImp->getCallingConv());
                 DispFn->setAttributes(DefaultImp->getAttributes());
             }
@@ -311,7 +344,7 @@ public:
                 }
                 llvm::CallInst *CI = B.CreateCall(TargetImp->getFunctionType(), TargetImp, ForwardArgs);
                 CI->setCallingConv(TargetImp->getCallingConv());
-                CI->setAttributes(TargetImp->getAttributes());
+                CI->setAttributes(!TargetImp->isDeclaration() ? TargetImp->getAttributes() : DispFn->getAttributes());
                 if (RetTy->isVoidTy()) {
                     B.CreateRetVoid();
                 } else {
@@ -338,8 +371,10 @@ public:
             std::set<uint16_t> AddedTags;
             for (const std::string &SubName : Subtree) {
                 if (SubName == StaticClass) continue;
-                llvm::Function *SubImp = resolveMethodFn(SubName, SelStr, IsInstance);
-                if (!SubImp || SubImp == DefaultImp) continue;
+                std::string SubSym = resolveMethodSym(SubName, SelStr, IsInstance);
+                if (SubSym.empty() || SubSym == DefaultSym) continue;
+                llvm::Function *SubImp = getOrDeclareMethodFn(SubSym, MsgFnTy, CallCC, CallAttrs);
+                if (!SubImp) continue;
                 uint16_t Tag = 0u;
                 auto CIt = Classes.find(SubName);
                 Tag = (CIt != Classes.end() && CIt->second.TypeTag != 0u)
@@ -382,6 +417,29 @@ public:
         };
 
         bool Modified = false;
+
+        // 0. Promote @sealed/@final _i_*/_c_* definitions so -O2 retains them across TUs:
+        //    - Main-file .m @implementation -> ExternalLinkage
+        //    - Header-inline @implementation (<vstd/clock_sealed.h>, header vrunloop_sealed_def) -> LinkOnceODRLinkage
+        for (llvm::Function &F : M) {
+            if (F.isDeclaration()) continue;
+            llvm::StringRef FName = F.getName();
+            if (!FName.starts_with("_i_") && !FName.starts_with("_c_")) continue;
+            size_t Sep = FName.find("__", 3);
+            if (Sep == llvm::StringRef::npos || Sep <= 3) continue;
+            llvm::StringRef OwnerCls = FName.slice(3, Sep);
+            auto CIt = Classes.find(OwnerCls);
+            if (CIt == Classes.end() || (!CIt->second.IsSealed && !CIt->second.IsFinal)) continue;
+            if (F.hasInternalLinkage() || F.hasPrivateLinkage()) {
+                F.setLinkage(
+                    CIt->second.IsHeaderDefinedImpl
+                        ? llvm::GlobalValue::LinkOnceODRLinkage
+                        : llvm::GlobalValue::ExternalLinkage
+                );
+                F.setComdat(nullptr);
+                Modified = true;
+            }
+        }
 
         // 1. Rewrite every @objc_msg_lookup + indirect message call pair
         llvm::SmallVector<llvm::Function *, 32> WorkFns;
@@ -427,6 +485,13 @@ public:
                     IsFinalRecv = true;
                 }
 
+                bool IsSuperLookup =
+                    (LookupCB->getCalledFunction() &&
+                     LookupCB->getCalledFunction()->getName() == "objc_msg_lookup_super");
+                if (IsSuperLookup) {
+                    IsFinalRecv = true;
+                }
+
                 std::string MangledSel = mangleSelString(SelStr);
                 llvm::Function *HeaderDirectFn = M.getFunction("__veriobjc_direct_" + StaticClass + "__" + MangledSel);
 
@@ -454,30 +519,38 @@ public:
                         NewCall->setCallingConv(HeaderDirectFn->getCallingConv());
                         NewCall->setAttributes(HeaderDirectFn->getAttributes());
                     } else {
-                        std::set<llvm::Function *> UniqueImps;
+                        llvm::CallingConv::ID CallCC = MsgCB->getCallingConv();
+                        llvm::AttributeList CallAttrs = MsgCB->getAttributes();
+                        std::set<std::string> UniqueSyms;
                         if (IsFinalRecv) {
-                            if (llvm::Function *Single = resolveMethodFn(StaticClass, SelStr, IsInstance)) {
-                                UniqueImps.insert(Single);
+                            std::string SingleSym = resolveMethodSym(StaticClass, SelStr, IsInstance);
+                            if (!SingleSym.empty()) {
+                                UniqueSyms.insert(SingleSym);
                             }
                         } else {
                             for (const std::string &SubName : collectSubtree(StaticClass)) {
-                                if (llvm::Function *Imp = resolveMethodFn(SubName, SelStr, IsInstance)) {
-                                    UniqueImps.insert(Imp);
+                                std::string ImpSym = resolveMethodSym(SubName, SelStr, IsInstance);
+                                if (!ImpSym.empty()) {
+                                    UniqueSyms.insert(ImpSym);
                                 }
                             }
                         }
 
                         llvm::Function *TargetCallee = nullptr;
-                        if (UniqueImps.size() == 1u) {
-                            TargetCallee = *UniqueImps.begin();
-                        } else if (UniqueImps.size() >= 2u) {
+                        if (UniqueSyms.size() == 1u) {
+                            TargetCallee = getOrDeclareMethodFn(
+                                *UniqueSyms.begin(), MsgCB->getFunctionType(), CallCC, CallAttrs
+                            );
+                        } else if (UniqueSyms.size() >= 2u) {
                             TargetCallee = getOrBuildSealedDispatchFn(
-                                StaticClass, SelStr, IsInstance, MsgCB->getFunctionType(), HasSRet
+                                StaticClass, SelStr, IsInstance, MsgCB->getFunctionType(),
+                                HasSRet, CallCC, CallAttrs
                             );
                         } else {
                             std::string ExtSym = (IsInstance ? "_i_" : "_c_") + StaticClass + "__" + MangledSel;
-                            llvm::FunctionCallee FC = M.getOrInsertFunction(ExtSym, MsgCB->getFunctionType());
-                            TargetCallee = llvm::dyn_cast<llvm::Function>(FC.getCallee()->stripPointerCasts());
+                            TargetCallee = getOrDeclareMethodFn(
+                                ExtSym, MsgCB->getFunctionType(), CallCC, CallAttrs
+                            );
                         }
 
                         llvm::SmallVector<llvm::Value *, 8> Args;
@@ -485,10 +558,12 @@ public:
                             Args.push_back(i == CmdArgIdx ? static_cast<llvm::Value *>(NullPtr) : MsgCB->getArgOperand(i));
                         }
                         NewCall = B.CreateCall(MsgCB->getFunctionType(), TargetCallee, Args);
-                        if (TargetCallee) {
-                            NewCall->setCallingConv(TargetCallee->getCallingConv());
-                            NewCall->setAttributes(TargetCallee->getAttributes());
-                        }
+                        NewCall->setCallingConv(TargetCallee ? TargetCallee->getCallingConv() : CallCC);
+                        NewCall->setAttributes(
+                            (TargetCallee && !TargetCallee->isDeclaration())
+                                ? TargetCallee->getAttributes()
+                                : CallAttrs
+                        );
                     }
 
                     NewCall->setDebugLoc(MsgCB->getDebugLoc());
@@ -640,6 +715,9 @@ bool VeriObjCVisitor::hasValidSealedGenericBound(const ObjCTypeParamDecl *TPD) {
 }
 
 bool VeriObjCVisitor::VisitObjCInterfaceDecl(ObjCInterfaceDecl *D) {
+    if (!D || !D->isThisDeclarationADefinition()) {
+        return true;
+    }
     for (const ObjCInterfaceDecl *Super = D->getSuperClass(); Super; Super = Super->getSuperClass()) {
         if (Super->getName() == "NSObject") {
             reportError(D->getLocation(), "VeriObjC Violation: Banned inheritance from 'NSObject'. VeriObjC classes are freestanding and must not inherit from the dynamic Apple runtime.");
@@ -688,6 +766,17 @@ bool VeriObjCVisitor::VisitObjCInterfaceDecl(ObjCInterfaceDecl *D) {
     Rec.IsSealed = Rec.IsSealed || isSealedClass(D);
     Rec.IsFinal = Rec.IsFinal || isFinalClass(D);
     Rec.TypeTag = computeVeriObjCTypeTag(D->getName());
+    for (const ObjCMethodDecl *MD : D->methods()) {
+        if (!MD || MD->isImplicit()) continue;
+        std::string IRMethodSym = (MD->isInstanceMethod() ? "_i_" : "_c_") +
+                                  D->getNameAsString() + "__" +
+                                  mangleSelectorForSymbol(MD->getSelector());
+        if (MD->isInstanceMethod()) {
+            Rec.DeclaredInstanceMethods[MD->getSelector().getAsString()] = IRMethodSym;
+        } else {
+            Rec.DeclaredClassMethods[MD->getSelector().getAsString()] = IRMethodSym;
+        }
+    }
 
     const ObjCInterfaceDecl *Root = D;
     while (Root->getSuperClass()) {
@@ -747,7 +836,9 @@ void VeriObjCVisitor::collectBodyMessageSendsPostOrder(const Stmt *S, llvm::Stri
     MessageSiteHint Hint;
     Hint.ReceiverClass = RecvCls->getNameAsString();
     Hint.IsInstance = OME->isInstanceMessage();
-    Hint.IsFinalReceiver = isFinalClass(RecvCls) || (OME->getReceiverKind() == ObjCMessageExpr::SuperInstance);
+    Hint.IsFinalReceiver = isFinalClass(RecvCls) ||
+                           (OME->getReceiverKind() == ObjCMessageExpr::SuperInstance) ||
+                           (OME->getReceiverKind() == ObjCMessageExpr::SuperClass);
     getGlobalDispatchState().FuncSelectorSites[{IRFuncName.str(), OME->getSelector().getAsString()}].push_back(std::move(Hint));
 }
 
@@ -1041,8 +1132,45 @@ void VeriObjCVisitor::analyzeCallableBodyReadOnly(Stmt *Body, DeclContext *DC) {
 }
 
 void VeriObjCVisitor::lowerTopLevelDecl(Decl *D) {
-    if (!D || D->isInvalidDecl() || isInRuntimeHeader(D->getLocation()) ||
+    if (!D || D->isInvalidDecl() ||
         Context->getSourceManager().isInSystemHeader(D->getLocation())) {
+        return;
+    }
+
+    if (isInRuntimeHeader(D->getLocation())) {
+        if (auto *FD = dyn_cast<FunctionDecl>(D)) {
+            if (FD->doesThisDeclarationHaveABody()) {
+                collectBodyMessageSendsPostOrder(FD->getBody(), FD->getName());
+            }
+            return;
+        }
+        if (auto *RtImplD = dyn_cast<ObjCImplementationDecl>(D)) {
+            if (ObjCInterfaceDecl *RtID = RtImplD->getClassInterface()) {
+                KnownImplementations[RtID->getCanonicalDecl()] = RtImplD;
+                SealedClassRecord &RtRec = getGlobalDispatchState().Classes[RtID->getName()];
+                if (RtRec.Name.empty()) RtRec.Name = RtID->getNameAsString();
+                if (RtRec.TypeTag == 0u) RtRec.TypeTag = computeVeriObjCTypeTag(RtID->getName());
+                if (const ObjCInterfaceDecl *Super = RtID->getSuperClass()) {
+                    RtRec.SuperName = Super->getNameAsString();
+                }
+                RtRec.IsSealed = RtRec.IsSealed || isSealedClass(RtID);
+                RtRec.IsFinal = RtRec.IsFinal || isFinalClass(RtID);
+                RtRec.HasInModuleImpl = true;
+                RtRec.IsHeaderDefinedImpl = true;
+                for (ObjCMethodDecl *MD : RtImplD->methods()) {
+                    if (!MD->hasBody()) continue;
+                    std::string IRMethodSym = (MD->isInstanceMethod() ? "_i_" : "_c_") +
+                                              RtID->getNameAsString() + "__" +
+                                              mangleSelectorForSymbol(MD->getSelector());
+                    if (MD->isInstanceMethod()) {
+                        RtRec.ImplementedInstanceMethods[MD->getSelector().getAsString()] = IRMethodSym;
+                    } else {
+                        RtRec.ImplementedClassMethods[MD->getSelector().getAsString()] = IRMethodSym;
+                    }
+                    collectBodyMessageSendsPostOrder(MD->getBody(), IRMethodSym);
+                }
+            }
+        }
         return;
     }
 
@@ -1078,6 +1206,9 @@ void VeriObjCVisitor::lowerTopLevelDecl(Decl *D) {
     }
     Rec.IsSealed = Rec.IsSealed || isSealedClass(ID);
     Rec.IsFinal = Rec.IsFinal || isFinalClass(ID);
+    Rec.HasInModuleImpl = true;
+    SourceLocation ImplExpLoc = Context->getSourceManager().getExpansionLoc(ImplD->getLocation());
+    Rec.IsHeaderDefinedImpl = !Context->getSourceManager().isWrittenInMainFile(ImplExpLoc);
 
     for (ObjCMethodDecl *MD : ImplD->methods()) {
         if (!MD->hasBody()) continue;
@@ -1124,6 +1255,7 @@ void VeriObjCVisitor::finalizeTranslationUnitAudits() {
         }
     }
 
+    verifyAllSameFileSealedHierarchies();
     verifyAllObjCMethodOverrideContracts();
     verifyAllVConstexprCalls();
     verifyAllFnEffectConversions();

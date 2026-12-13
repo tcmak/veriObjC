@@ -1434,6 +1434,18 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
             collectClosedWorldMethodImpls(OME, Impls);
             StackProv Acc;
             bool IsInst = OME->isInstanceMessage();
+            if (Impls.empty() && canTypeCarryStackReference(OME->getType())) {
+                if (IsInst && OME->getInstanceReceiver() &&
+                    canTypeCarryStackReference(OME->getInstanceReceiver()->getType())) {
+                    Acc = joinStackProv(Acc, self(self, OME->getInstanceReceiver(), HintRoot, CurDepth, St));
+                }
+                for (unsigned i = 0; i < OME->getNumArgs(); ++i) {
+                    if (canTypeCarryStackReference(OME->getArg(i)->getType())) {
+                        Acc = joinStackProv(Acc, self(self, OME->getArg(i), HintRoot, CurDepth, St));
+                    }
+                }
+                return Acc;
+            }
             for (const ObjCMethodDecl *ImplMD : Impls) {
                 HelperParamSummary Sub = getCallableParamSummary(ImplMD);
                 for (unsigned Idx : Sub.ReturnedParams) {

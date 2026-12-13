@@ -6,7 +6,6 @@
 //   (100% VeriObjC-native design; zero external code; zero `#if` inside program logic).
 
 #include "feed_book_pipeline_oo.h"
-#include "classes/hft_oo_unity.m"
 #include "pipeline_platform_shims.h"
 
 struct veriObjC(flat) hft_batch_drain_metrics {

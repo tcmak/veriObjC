@@ -163,6 +163,19 @@ if(BUILD_TESTING)
     endif()
 
     # Unit tests for micro-runtime and vstd / sys0 substrates
+    set(VERIOBJC_HFT_OO_CLASS_SOURCES
+        examples/lowlatency/classes/HftOrderBook.m
+        examples/lowlatency/classes/HftLedger.m
+        examples/lowlatency/classes/HftAuditChannel.m
+        examples/lowlatency/classes/HftPollable.m
+        examples/lowlatency/classes/HftQuoteTimerPollable.m
+        examples/lowlatency/classes/HftMarketDataRxPollable.m
+        examples/lowlatency/classes/HftBatchAckPollable.m
+        examples/lowlatency/classes/HftPollableRunloop.m
+        examples/lowlatency/classes/HftFeedPipeline.m
+        examples/lowlatency/classes/HftReplayer.m
+    )
+
     add_executable(unit_rt_tests
         tests/unit_rt/main.cpp
         tests/unit_rt/TestStackAlloc.cpp
@@ -196,6 +209,7 @@ if(BUILD_TESTING)
         tests/unit_rt/HftShimCkptHostedProbe.m
         tests/unit_rt/HftShimCkptBareMetalProbe.m
         tests/unit_rt/HftOoPipelineProbe.m
+        ${VERIOBJC_HFT_OO_CLASS_SOURCES}
         rt/src/veriobjc_runtime.c
         rt/src/veriobjc_mem.c
     )
@@ -209,6 +223,7 @@ if(BUILD_TESTING)
         tests/unit_rt/HftShimCkptHostedProbe.m
         tests/unit_rt/HftShimCkptBareMetalProbe.m
         tests/unit_rt/HftOoPipelineProbe.m
+        ${VERIOBJC_HFT_OO_CLASS_SOURCES}
         PROPERTIES
             LANGUAGE C
             OBJECT_DEPENDS "${CMAKE_BINARY_DIR}/libVeriObjCPlugin.so"

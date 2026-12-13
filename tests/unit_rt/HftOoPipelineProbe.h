@@ -162,6 +162,7 @@ bool hft_oo_probe_step2_journal_first_all_sources(struct hft_oo_probe_step2_repo
 bool hft_oo_probe_step7_slice_fixes(struct hft_oo_probe_step7_report *out_rep);
 bool hft_oo_probe_fable1_honest_outcomes_and_backpressure(struct hft_oo_probe_fable1_report *out_rep);
 bool hft_oo_probe_fable2_checkpoint_preserves_tick_and_acks(struct hft_oo_probe_fable2_report *out_rep);
+bool hft_oo_probe_sealed_clocks_full_coverage(void);
 
 #ifdef __cplusplus
 }

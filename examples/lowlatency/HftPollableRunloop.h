@@ -1,4 +1,4 @@
 #pragma once
 #include "HftPollable.h"
 
-@class HftPollableRunloop;
+vrunloop_sealed_decl(HftPollableRunloop, HftPollable, HFT_OO_POLLABLE_COUNT)

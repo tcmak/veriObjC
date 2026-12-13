@@ -121,7 +121,7 @@ audit_freestanding_object() {
             return 1
         fi
         local bad_undef
-        bad_undef="$(grep -vE "^[[:space:]]*U[[:space:]]+(memcpy|memset|memmove|memcmp)$" <<< "$undef_lines" || true)"
+        bad_undef="$(grep -vE "^[[:space:]]*U[[:space:]]+(memcpy|memset|memmove|memcmp|_i_Hft[A-Za-z0-9_]+|_c_Hft[A-Za-z0-9_]+)$" <<< "$undef_lines" || true)"
         if [ -n "$bad_undef" ]; then
             echo "[FAIL] Freestanding object '$label' has non-freestanding undefined symbol(s):" >&2
             echo "$bad_undef" >&2
@@ -160,6 +160,30 @@ for rel_c in "${STEADY_C_EXAMPLES[@]}"; do
     "$CLANG_BIN" "${FREESTANDING_CFLAGS[@]}" "${PLUGIN_FLAGS[@]}" "${FREESTANDING_INC[@]}" \
         -c "$REPO_ROOT/$rel_c" -o "$obj"
     audit_freestanding_object "$obj" "$rel_c" 1
+done
+
+HFT_BAREMETAL_CLASS_SRCS=(
+    "examples/lowlatency/classes/HftOrderBook.m"
+    "examples/lowlatency/classes/HftLedger.m"
+    "examples/lowlatency/classes/HftAuditChannel.m"
+    "examples/lowlatency/classes/HftPollable.m"
+    "examples/lowlatency/classes/HftQuoteTimerPollable.m"
+    "examples/lowlatency/classes/HftMarketDataRxPollable.m"
+    "examples/lowlatency/classes/HftBatchAckPollable.m"
+    "examples/lowlatency/classes/HftPollableRunloop.m"
+    "examples/lowlatency/classes/HftFeedPipeline.m"
+    "examples/lowlatency/classes/HftReplayer.m"
+)
+HFT_BAREMETAL_CLASS_OBJS=()
+for rel_cls in "${HFT_BAREMETAL_CLASS_SRCS[@]}"; do
+    cls_base="$(basename "$rel_cls" .m)"
+    cls_obj="$TMP_DIR/${cls_base}.o"
+    "$CLANG_BIN" -std=gnu23 -O2 -ffreestanding -nostdlibinc -mno-sse -nostdlib -fno-stack-protector \
+        -DVERIOBJC_BAREMETAL_BUILD=1 -Werror -fblocks -Wno-objc-root-class \
+        "${PLUGIN_FLAGS[@]}" "${FREESTANDING_INC[@]}" -I"$REPO_ROOT/examples/lowlatency" \
+        -c "$REPO_ROOT/$rel_cls" -o "$cls_obj"
+    audit_freestanding_object "$cls_obj" "$rel_cls" 1
+    HFT_BAREMETAL_CLASS_OBJS+=("$cls_obj")
 done
 
 STEADY_OBJC_EXAMPLES=(
@@ -222,6 +246,7 @@ fi
     "$TMP_DIR/pipeline_batch_drain.o" \
     "$TMP_DIR/pipeline_checkpoint_replay.o" \
     "$TMP_DIR/pipeline_oo.o" \
+    "${HFT_BAREMETAL_CLASS_OBJS[@]}" \
     "$RT_ARCHIVE" \
     -o "$COMPOSED_ELF"
 

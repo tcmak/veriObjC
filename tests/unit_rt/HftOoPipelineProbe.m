@@ -1,23 +1,7 @@
 #include "HftOoPipelineProbe.h"
 #include "../../examples/lowlatency/feed_book_pipeline_oo.h"
-#include "../../examples/lowlatency/classes/hft_oo_unity.m"
 #include "../../examples/lowlatency/feed_book_pipeline_compat_v1.h"
 #include <host/journal_replay.h>
-
-// Probe subclass that deliberately omits `-poll:budget:` to verify fail-closed base behavior.
-veriObjC(sealed, final)
-@interface HftUnoverriddenProbePollable : HftPollable {
-@private
-    uint32_t dummy_tag;
-}
-- (void)initProbe:(uint32_t)tag veriObjC(cold);
-@end
-
-@implementation HftUnoverriddenProbePollable
-- (void)initProbe:(uint32_t)tag veriObjC(cold) {
-    self->dummy_tag = tag;
-}
-@end
 
 // --- Shared Replay Verification Helpers (Eliminating 11-Site Probe Duplication)
 
@@ -131,14 +115,13 @@ bool hft_oo_probe_unoverridden_pollable_fails_closed(
     struct veriobjc_stack arena;
     veriobjc_stack_init(&arena, arena_mem, sizeof(arena_mem));
 
-    HftUnoverriddenProbePollable *sub =
-        veriobjc_alloc_sealed(HftUnoverriddenProbePollable, &arena);
+    HftPollable *sub =
+        veriobjc_alloc_sealed(HftPollable, &arena);
     HftPollableRunloop *rl =
         veriobjc_alloc_sealed(HftPollableRunloop, &arena);
     if (!sub || !rl) {
         return false;
     }
-    [sub initProbe:7u];
     if (![rl initAtTick:(vticks){ .raw = 100ULL }] ||
         ![rl registerPollable:sub budget:4u]) {
         return false;
@@ -946,14 +929,13 @@ bool hft_oo_probe_sweep_b8_error_protocol(struct hft_oo_probe_b8_report *out_rep
         static uint8_t arena_mem[1024] veriObjC(aligned(64));
         struct veriobjc_stack arena;
         veriobjc_stack_init(&arena, arena_mem, sizeof(arena_mem));
-        HftUnoverriddenProbePollable *sub =
-            veriobjc_alloc_sealed(HftUnoverriddenProbePollable, &arena);
+        HftPollable *sub =
+            veriobjc_alloc_sealed(HftPollable, &arena);
         HftPollableRunloop *rl =
             veriobjc_alloc_sealed(HftPollableRunloop, &arena);
         if (!sub || !rl) {
             return false;
         }
-        [sub initProbe:9u];
         if (![rl initAtTick:(vticks){ .raw = 100ULL }] ||
             ![rl registerPollable:sub budget:4u]) {
             return false;
@@ -1694,5 +1676,63 @@ bool hft_oo_probe_fable2_checkpoint_preserves_tick_and_acks(
         out_rep->direct_replayed_acked_batches = working_st.summary.acked_batches;
     }
 
+    return true;
+}
+
+veriObjC(cold)
+bool hft_oo_probe_sealed_clocks_full_coverage(void) {
+    static uint8_t mem_clk[512] veriObjC(aligned(64));
+    struct veriobjc_stack arena;
+    veriobjc_stack_init(&arena, mem_clk, sizeof(mem_clk));
+
+    VClock         *base_clk = veriobjc_alloc_sealed(VClock, &arena);
+    VVirtualClock  *virt_clk = veriobjc_alloc_sealed(VVirtualClock, &arena);
+    VHardwareClock *hw_clk   = veriobjc_alloc_sealed(VHardwareClock, &arena);
+    VStepClock     *step_clk = veriobjc_alloc_sealed(VStepClock, &arena);
+    if (!base_clk || !virt_clk || !hw_clk || !step_clk) {
+        return false;
+    }
+
+    if ([base_clk now].raw != 0ULL) {
+        return false;
+    }
+    [virt_clk initAtTicks:50ULL];
+    [virt_clk advanceBy:15ULL];
+    VClock *poly_virt = virt_clk;
+    if ([poly_virt now].raw != 65ULL) {
+        return false;
+    }
+
+    VClock *poly_hw = hw_clk;
+    vticks hw1 = [poly_hw now];
+    vticks hw2 = [poly_hw now];
+    if (hw2.raw < hw1.raw) {
+        return false;
+    }
+
+    [step_clk initAtTicks:100ULL];
+    if ([step_clk now].raw != 101ULL) {
+        return false;
+    }
+    [step_clk initAtTicks:200ULL stepBy:5ULL];
+    VClock *poly_step = step_clk;
+    if ([poly_step now].raw != 205ULL) {
+        return false;
+    }
+
+    vdeadline dl_near = vdeadline_after((vticks){ .raw = 205ULL }, (vticks){ .raw = 10ULL });
+    vdeadline dl_far  = vdeadline_after((vticks){ .raw = 205ULL }, (vticks){ .raw = 500ULL });
+    if (vtimer_spin_until_clock(dl_near, 4u, (VClock *)NULL) != VTIMER_ERR_INVALID_ARG) {
+        return false;
+    }
+    if (vtimer_spin_until_clock(dl_near, 0u, poly_step) != VTIMER_ERR_INVALID_ARG) {
+        return false;
+    }
+    if (vtimer_spin_until_clock(dl_near, 4u, poly_step) != VTIMER_OK) {
+        return false;
+    }
+    if (vtimer_spin_until_clock(dl_far, 2u, poly_step) != VTIMER_ERR_SPIN_BUDGET_EXHAUSTED) {
+        return false;
+    }
     return true;
 }

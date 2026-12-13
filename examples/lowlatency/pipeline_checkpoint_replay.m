@@ -5,7 +5,6 @@
 //   (100% VeriObjC-native design; zero external code; zero `#if` inside program logic).
 
 #include "feed_book_pipeline_oo.h"
-#include "classes/hft_oo_unity.m"
 #include "pipeline_platform_shims.h"
 
 veriObjC(cold, effect_io, effect_blocking)
