@@ -172,5 +172,40 @@ EOF
     echo "[PASS] Negative self-tests 1–4 verified (rogue export, undefined malloc, objc_msgSend, and ABI_VERSION drift rejected)."
 fi
 
+# 5. CI Toolchain Portability Guard: apt.llvm.org on Ubuntu CI installs versioned binaries
+#    (llvm-objdump-23, llvm-nm-23, etc.) without unversioned /usr/bin/llvm-* symlinks.
+#    Reject bare unversioned llvm-* invocations in tests/**/*.sh even on dev machines with symlinks.
+audit_test_scripts_llvm_portability() {
+    local scan_dir="$1"
+    local sh_file
+    while IFS= read -r -d '' sh_file; do
+        if awk '
+            /^[[:space:]]*#/ { next }
+            /^[[:space:]]*(echo|printf)[[:space:]]/ { next }
+            /^[[:space:]]*for[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]+in[[:space:]]/ { next }
+            /(^|[[:space:]$(\x60;|&!])llvm-(objdump|nm|ar|ranlib|cov|profdata|config|readelf|readobj|strip|symbolizer)([[:space:]")`\x27;|]|$)/ {
+                printf "%s:%d: %s\n", FILENAME, FNR, $0
+                bad = 1
+            }
+            END { exit(bad ? 0 : 1) }
+        ' "$sh_file"; then
+            echo "[FAIL] Bare unversioned llvm-* tool invocation in $sh_file (use versioned *-23 with portable fallback for Ubuntu apt.llvm.org CI)!"
+            return 1
+        fi
+    done < <(find "$scan_dir" -type f -name '*.sh' -print0)
+    return 0
+}
+
+audit_test_scripts_llvm_portability "$REPO_ROOT/tests"
+TMP_LINT_DIR="$(mktemp -d /tmp/veriobjc_llvm_lint_XXXXXX)"
+printf '#!/usr/bin/env bash\nOUT=$(%s-%s -d foo.o)\n' "llvm" "objdump" > "$TMP_LINT_DIR/bad_unversioned.sh"
+if audit_test_scripts_llvm_portability "$TMP_LINT_DIR" >/dev/null 2>&1; then
+    rm -rf "$TMP_LINT_DIR"
+    echo "[FAIL] Negative self-test 5 failed: bare 'llvm-objdump' in shell script escaped portability guard!"
+    exit 1
+fi
+rm -rf "$TMP_LINT_DIR"
+echo "[PASS] Test script LLVM tool portability verified across tests/**/*.sh (self-test 5 caught bare llvm-objdump)."
+
 echo "=== All Task 7d.4 Runtime ABI & Symbol Freeze Checks Passed! ==="
 exit 0

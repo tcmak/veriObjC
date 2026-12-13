@@ -18,6 +18,20 @@ if [ ! -f "$PLUGIN_PATH" ]; then
     exit 1
 fi
 
+OBJDUMP_BIN="${VERIOBJC_OBJDUMP:-llvm-objdump-23}"
+if ! command -v "$OBJDUMP_BIN" >/dev/null 2>&1; then
+    for cand in llvm-objdump objdump; do
+        if command -v "$cand" >/dev/null 2>&1; then
+            OBJDUMP_BIN="$cand"
+            break
+        fi
+    done
+fi
+if ! command -v "$OBJDUMP_BIN" >/dev/null 2>&1; then
+    echo "ERROR: Neither llvm-objdump-23, llvm-objdump, nor objdump found on PATH"
+    exit 1
+fi
+
 SRC_FILE="$REPO_ROOT/tests/integration/test_e2e_sealed_polymorphism.m"
 MIXED_SRC_FILE="$REPO_ROOT/tests/integration/test_e2e_sealed_mixed_scope.m"
 TMP_OBJ=$(mktemp /tmp/veriobjc_sealed_e2e_XXXXXX.o)
@@ -84,7 +98,7 @@ if nm "$TMP_BIN_O2" | grep -E "objc_msgSend|objc_msg_lookup|__objc_exec_class|_O
     exit 1
 fi
 
-DISASM_O2=$(llvm-objdump-23 -d "$TMP_BIN_O2")
+DISASM_O2=$("$OBJDUMP_BIN" -d "$TMP_BIN_O2")
 if grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class" <<< "$DISASM_O2"; then
     echo "[FAIL] Disassembly contains dynamic Objective-C runtime call!"
     exit 1
@@ -149,7 +163,7 @@ if nm "$TMP_MIXED_BIN_O2" | grep -E "objc_msgSend|objc_msg_lookup|__objc_exec_cl
     exit 1
 fi
 
-MIXED_DISASM=$(llvm-objdump-23 -d "$TMP_MIXED_BIN_O2")
+MIXED_DISASM=$("$OBJDUMP_BIN" -d "$TMP_MIXED_BIN_O2")
 if grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class" <<< "$MIXED_DISASM"; then
     echo "[FAIL] Mixed-size disassembly contains dynamic Objective-C runtime call!"
     exit 1
@@ -298,7 +312,7 @@ if ! nm "$TMP_ABS_E2E_DIR/caller_O0.o" | grep -E "[[:space:]]W[[:space:]]+__veri
     rm -rf "$TMP_ABS_E2E_DIR"
     exit 1
 fi
-ABS_DISASM=$(llvm-objdump -d "$TMP_ABS_E2E_DIR/caller_O0.o")
+ABS_DISASM=$("$OBJDUMP_BIN" -d "$TMP_ABS_E2E_DIR/caller_O0.o")
 if echo "$ABS_DISASM" | grep -q "_i_AbstractPacketPolicy__"; then
     echo "[FAIL] Task 7u.8.2: abstract dispatch switch referenced nonexistent _i_AbstractPacketPolicy__* symbol!"
     echo "$ABS_DISASM"
