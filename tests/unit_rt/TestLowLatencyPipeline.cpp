@@ -504,3 +504,74 @@ TEST(LowLatencyPipelineTests, FableReview2CheckpointReplayPreservesNonZeroTickAn
 TEST(LowLatencyPipelineTests, SealedClockHierarchyAndStepClockFullCoverage) {
     CHECK_TRUE(hft_oo_probe_sealed_clocks_full_coverage());
 }
+
+TEST(LowLatencyPipelineTests, Task7f8ByteWireParserRejectsTruncatedOversizedAndUnknownFrames) {
+    struct hft_oo_probe_7f8_wire_report rep = {};
+    CHECK_TRUE(hft_oo_probe_7f8_wire_byte_parser_and_negatives(&rep));
+    CHECK_TRUE(rep.all_valid_kinds_roundtrip_ok);
+    CHECK_TRUE(rep.null_and_header_trunc_rejected);
+    CHECK_TRUE(rep.add_and_mod_trunc_rejected);
+    CHECK_TRUE(rep.oversized_and_trailing_rejected);
+    CHECK_TRUE(rep.unknown_kind_rejected);
+    CHECK_TRUE(rep.pipeline_bad_ingress_rejected);
+    CHECK_TRUE(rep.replayer_corrupt_wire_rejected);
+}
+
+TEST(LowLatencyPipelineTests, Task7f8SeededThousandMessageByteFeedMatchesCommittedGoldensBitExact) {
+    alignas(8) static uint8_t live_jnl[327680];
+    alignas(8) static uint8_t live_ckpt[4096];
+    alignas(8) static uint8_t live_final[4096];
+    size_t live_jnl_len = 0u;
+    size_t live_ckpt_len = 0u;
+    size_t live_final_len = 0u;
+    struct hft_oo_probe_7f8_feed_report rep = {};
+
+    CHECK_TRUE(hft_oo_probe_7f8_run_thousand_msg_feed(
+        &rep,
+        live_jnl, sizeof(live_jnl), &live_jnl_len,
+        live_ckpt, sizeof(live_ckpt), &live_ckpt_len,
+        live_final, sizeof(live_final), &live_final_len));
+
+    CHECK_TRUE(rep.total_wire_messages >= 1000u);
+    CHECK_TRUE(rep.ckpt_active_orders >= 9u);
+    CHECK_TRUE(rep.final_active_orders >= 9u);
+    CHECK_TRUE(rep.duplicate_id_adds >= 10u);
+    CHECK_TRUE(rep.capacity_rejected_adds >= 8u);
+    CHECK_TRUE(rep.unknown_cancels >= 15u);
+    CHECK_TRUE(rep.unknown_modifies >= 10u);
+    CHECK_TRUE(rep.unknown_trades >= 10u);
+    CHECK_TRUE(rep.expired_orders >= 10u);
+    CHECK_TRUE(rep.acked_batches >= 20u);
+    CHECK_TRUE(rep.full_replay_ok);
+    CHECK_TRUE(rep.ckpt_replay_ok);
+    CHECK_TRUE(rep.ckpt_records_replayed > 0u);
+    CHECK_TRUE(rep.ckpt_records_replayed < rep.full_records_replayed);
+
+    alignas(8) static uint8_t gold_jnl[327680];
+    alignas(8) static uint8_t gold_ckpt[4096];
+    alignas(8) static uint8_t gold_final[4096];
+    veriobjc_host_io_result jnl_io = veriobjc_host_load_file_staged(
+        VERIOBJC_SOURCE_DIR "/fixtures/journal_v1/accept/hft_pipeline_oo_v15.bin",
+        gold_jnl, sizeof(gold_jnl));
+    veriobjc_host_io_result ckpt_io = veriobjc_host_load_file_staged(
+        VERIOBJC_SOURCE_DIR "/fixtures/journal_v1/accept/hft_pipeline_oo_v15_ckpt.bin",
+        gold_ckpt, sizeof(gold_ckpt));
+    veriobjc_host_io_result final_io = veriobjc_host_load_file_staged(
+        VERIOBJC_SOURCE_DIR "/fixtures/journal_v1/accept/hft_pipeline_oo_v15_state.bin",
+        gold_final, sizeof(gold_final));
+
+    CHECK_TRUE(vresult_is_ok(jnl_io));
+    CHECK_TRUE(vresult_is_ok(ckpt_io));
+    CHECK_TRUE(vresult_is_ok(final_io));
+
+    struct veriobjc_host_byte_slice jnl_sl   = vresult_unwrap_checked(jnl_io);
+    struct veriobjc_host_byte_slice ckpt_sl  = vresult_unwrap_checked(ckpt_io);
+    struct veriobjc_host_byte_slice final_sl = vresult_unwrap_checked(final_io);
+
+    CHECK_EQUAL(jnl_sl.len, live_jnl_len);
+    CHECK_EQUAL(ckpt_sl.len, live_ckpt_len);
+    CHECK_EQUAL(final_sl.len, live_final_len);
+    MEMCMP_EQUAL(jnl_sl.data, live_jnl, live_jnl_len);
+    MEMCMP_EQUAL(ckpt_sl.data, live_ckpt, live_ckpt_len);
+    MEMCMP_EQUAL(final_sl.data, live_final, live_final_len);
+}

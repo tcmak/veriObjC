@@ -160,9 +160,50 @@ struct hft_oo_probe_fable2_report {
 
 bool hft_oo_probe_step2_journal_first_all_sources(struct hft_oo_probe_step2_report *out_rep);
 bool hft_oo_probe_step7_slice_fixes(struct hft_oo_probe_step7_report *out_rep);
+struct hft_oo_probe_7f8_wire_report {
+    bool     all_valid_kinds_roundtrip_ok;
+    bool     null_and_header_trunc_rejected;
+    bool     add_and_mod_trunc_rejected;
+    bool     oversized_and_trailing_rejected;
+    bool     unknown_kind_rejected;
+    bool     pipeline_bad_ingress_rejected;
+    bool     replayer_corrupt_wire_rejected;
+};
+
+struct hft_oo_probe_7f8_feed_report {
+    uint32_t total_wire_messages;
+    uint32_t ckpt_active_orders;
+    uint32_t final_active_orders;
+    uint32_t duplicate_id_adds;
+    uint32_t capacity_rejected_adds;
+    uint32_t unknown_cancels;
+    uint32_t unknown_modifies;
+    uint32_t unknown_trades;
+    uint16_t expired_orders;
+    uint16_t acked_batches;
+    uint32_t full_records_replayed;
+    uint32_t ckpt_records_replayed;
+    uint64_t checkpoint_seq;
+    bool     full_replay_ok;
+    bool     ckpt_replay_ok;
+};
+
 bool hft_oo_probe_fable1_honest_outcomes_and_backpressure(struct hft_oo_probe_fable1_report *out_rep);
 bool hft_oo_probe_fable2_checkpoint_preserves_tick_and_acks(struct hft_oo_probe_fable2_report *out_rep);
 bool hft_oo_probe_sealed_clocks_full_coverage(void);
+bool hft_oo_probe_7f8_wire_byte_parser_and_negatives(struct hft_oo_probe_7f8_wire_report *out_rep);
+bool hft_oo_probe_7f8_run_thousand_msg_feed(
+    struct hft_oo_probe_7f8_feed_report *out_rep,
+    uint8_t *out_jnl,
+    size_t jnl_cap,
+    size_t *out_jnl_len,
+    uint8_t *out_ckpt,
+    size_t ckpt_cap,
+    size_t *out_ckpt_len,
+    uint8_t *out_final,
+    size_t final_cap,
+    size_t *out_final_len
+);
 
 #ifdef __cplusplus
 }
