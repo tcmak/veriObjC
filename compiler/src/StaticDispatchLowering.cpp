@@ -40,6 +40,7 @@ struct SealedClassRecord {
     llvm::StringMap<std::string> DeclaredClassMethods;
     llvm::StringMap<std::string> ImplementedInstanceMethods;
     llvm::StringMap<std::string> ImplementedClassMethods;
+    std::set<std::string> PrivateExtensionMethodSyms;
 };
 
 struct MessageSiteHint {
@@ -430,6 +431,7 @@ public:
             llvm::StringRef OwnerCls = FName.slice(3, Sep);
             auto CIt = Classes.find(OwnerCls);
             if (CIt == Classes.end() || (!CIt->second.IsSealed && !CIt->second.IsFinal)) continue;
+            if (CIt->second.PrivateExtensionMethodSyms.count(FName.str()) > 0u) continue;
             if (F.hasInternalLinkage() || F.hasPrivateLinkage()) {
                 F.setLinkage(
                     CIt->second.IsHeaderDefinedImpl
@@ -869,6 +871,7 @@ void VeriObjCVisitor::collectBodyMessageSendsPostOrder(const Stmt *S, llvm::Stri
     Hint.ReceiverClass = RecvCls->getNameAsString();
     Hint.IsInstance = OME->isInstanceMessage();
     Hint.IsFinalReceiver = isFinalClass(RecvCls) ||
+                           isPrivateExtensionMessageSend(OME) ||
                            (OME->getReceiverKind() == ObjCMessageExpr::SuperInstance) ||
                            (OME->getReceiverKind() == ObjCMessageExpr::SuperClass);
     getGlobalDispatchState().FuncSelectorSites[{IRFuncName.str(), OME->getSelector().getAsString()}].push_back(std::move(Hint));
@@ -1221,10 +1224,6 @@ void VeriObjCVisitor::lowerTopLevelDecl(Decl *D) {
         return;
     }
 
-    if (Context->getDiagnostics().hasErrorOccurred()) {
-        return;
-    }
-
     auto *ImplD = dyn_cast<ObjCImplementationDecl>(D);
     ObjCInterfaceDecl *ID = ImplD ? ImplD->getClassInterface() : nullptr;
     if (!ID) return;
@@ -1256,6 +1255,11 @@ void VeriObjCVisitor::lowerTopLevelDecl(Decl *D) {
         } else {
             Rec.ImplementedClassMethods[MD->getSelector().getAsString()] = IRMethodSym;
         }
+        if ((!ID->getDefinition() ||
+             !ID->getDefinition()->getMethod(MD->getSelector(), MD->isInstanceMethod())) &&
+            findClassExtensionMethodOnClass(ID, MD->getSelector(), MD->isInstanceMethod())) {
+            Rec.PrivateExtensionMethodSyms.insert(IRMethodSym);
+        }
 
         Stmt *OrigBody = MD->getBody();
         AuditedCallables.push_back(MD);
@@ -1279,7 +1283,9 @@ void VeriObjCVisitor::finalizeTranslationUnitAudits() {
             analyzeCallableBodyReadOnly(FD->getBody(), const_cast<FunctionDecl *>(FD));
         } else if (const auto *MD = dyn_cast<ObjCMethodDecl>(Callable)) {
             const ObjCInterfaceDecl *ID = MD->getClassInterface();
-            const ObjCMethodDecl *IfaceMD = ID ? ID->lookupMethod(MD->getSelector(), MD->isInstanceMethod()) : nullptr;
+            const ObjCMethodDecl *IfaceMD = ID
+                ? findDeclaredMethodOnClassOrExtension(ID, MD->getSelector(), MD->isInstanceMethod())
+                : nullptr;
             if (hasVeriObjCAnnotation(MD, "objc_hw_kernel") ||
                 (IfaceMD && hasVeriObjCAnnotation(IfaceMD, "objc_hw_kernel"))) {
                 std::string KernelName = ID
@@ -1291,6 +1297,7 @@ void VeriObjCVisitor::finalizeTranslationUnitAudits() {
         }
     }
 
+    verifyAllClassExtensions();
     verifyAllSameFileSealedHierarchies();
     verifyAllObjCMethodOverrideContracts();
     verifyAllVConstexprCalls();

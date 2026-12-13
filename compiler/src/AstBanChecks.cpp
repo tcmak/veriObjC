@@ -1491,14 +1491,16 @@ void VeriObjCVisitor::inspectMessageSendEffects(const ObjCMessageExpr *OME, cons
                         OME->getReceiverKind() == ObjCMessageExpr::SuperClass);
 
     auto resolveTargetOnClass = [&](const ObjCInterfaceDecl *StartCls,
+                                    Selector TargetSel,
+                                    bool TargetIsInst,
                                     const ObjCInterfaceDecl *&OutOwner,
                                     const ObjCMethodDecl *&OutIfaceMD,
                                     const ObjCMethodDecl *&OutImplMD) -> bool {
         for (const ObjCInterfaceDecl *Cur = StartCls; Cur; Cur = Cur->getSuperClass()) {
             const ObjCInterfaceDecl *Def = Cur->getDefinition() ? Cur->getDefinition() : Cur;
             const ObjCImplementationDecl *Impl = KnownImplementations.lookup(Def->getCanonicalDecl());
-            const ObjCMethodDecl *ImplMD = Impl ? Impl->getMethod(Sel, IsInst) : nullptr;
-            const ObjCMethodDecl *IfaceMD = Def->getMethod(Sel, IsInst);
+            const ObjCMethodDecl *ImplMD = Impl ? Impl->getMethod(TargetSel, TargetIsInst) : nullptr;
+            const ObjCMethodDecl *IfaceMD = findDeclaredMethodOnClassOrExtension(Def, TargetSel, TargetIsInst);
             if (ImplMD || IfaceMD) {
                 OutOwner = Def;
                 OutIfaceMD = IfaceMD;
@@ -1519,11 +1521,13 @@ void VeriObjCVisitor::inspectMessageSendEffects(const ObjCMessageExpr *OME, cons
                                      llvm::SmallVectorImpl<ResolvedMethodTarget> &OutTargets) {
         const ObjCInterfaceDecl *SendRecv = SendExpr->getReceiverInterface();
         if (!SendRecv) return;
+        Selector SendSel = SendExpr->getSelector();
+        bool SendInst = SendExpr->isInstanceMessage();
         bool SendSuper = (SendExpr->getReceiverKind() == ObjCMessageExpr::SuperInstance ||
                           SendExpr->getReceiverKind() == ObjCMessageExpr::SuperClass);
         llvm::SmallVector<const ObjCInterfaceDecl *, 8> CandClasses;
         CandClasses.push_back(SendRecv);
-        if (!SendSuper && !isFinalClass(SendRecv)) {
+        if (!SendSuper && !isFinalClass(SendRecv) && !isPrivateExtensionMessageSend(SendExpr)) {
             for (const ObjCInterfaceDecl *KnownID : KnownInterfaces) {
                 if (isSubclassOfInterface(KnownID, SendRecv)) {
                     CandClasses.push_back(KnownID);
@@ -1536,7 +1540,7 @@ void VeriObjCVisitor::inspectMessageSendEffects(const ObjCMessageExpr *OME, cons
             const ObjCInterfaceDecl *Owner = nullptr;
             const ObjCMethodDecl *IfaceMD = nullptr;
             const ObjCMethodDecl *ImplMD = nullptr;
-            if (!resolveTargetOnClass(Cand, Owner, IfaceMD, ImplMD)) continue;
+            if (!resolveTargetOnClass(Cand, SendSel, SendInst, Owner, IfaceMD, ImplMD)) continue;
             if (!SeenOwners.insert(Owner->getCanonicalDecl()).second) continue;
             OutTargets.push_back({Owner, IfaceMD, ImplMD});
         }
@@ -1547,7 +1551,7 @@ void VeriObjCVisitor::inspectMessageSendEffects(const ObjCMessageExpr *OME, cons
         const ObjCInterfaceDecl *Owner = nullptr;
         const ObjCMethodDecl *IfaceMD = nullptr;
         const ObjCMethodDecl *ImplMD = nullptr;
-        if (resolveTargetOnClass(RecvCls, Owner, IfaceMD, ImplMD)) {
+        if (resolveTargetOnClass(RecvCls, Sel, IsInst, Owner, IfaceMD, ImplMD)) {
             Targets.push_back({Owner, IfaceMD, ImplMD});
         }
     } else {
@@ -1809,7 +1813,7 @@ void VeriObjCVisitor::walkCallableOpaqueConstructs(const Stmt *S, std::vector<st
                                 OME->getReceiverKind() == ObjCMessageExpr::SuperClass);
             llvm::SmallVector<const ObjCInterfaceDecl *, 8> CandClasses;
             CandClasses.push_back(RecvCls);
-            if (!IsSuperSend && !isFinalClass(RecvCls)) {
+            if (!IsSuperSend && !isFinalClass(RecvCls) && !isPrivateExtensionMessageSend(OME)) {
                 for (const ObjCInterfaceDecl *KnownID : KnownInterfaces) {
                     if (isSubclassOfInterface(KnownID, RecvCls)) {
                         CandClasses.push_back(KnownID);
@@ -1823,7 +1827,7 @@ void VeriObjCVisitor::walkCallableOpaqueConstructs(const Stmt *S, std::vector<st
                     const ObjCInterfaceDecl *Def = Cur->getDefinition() ? Cur->getDefinition() : Cur;
                     const ObjCImplementationDecl *Impl = KnownImplementations.lookup(Def->getCanonicalDecl());
                     const ObjCMethodDecl *ImplMD = Impl ? Impl->getMethod(Sel, IsInst) : nullptr;
-                    const ObjCMethodDecl *IfaceMD = Def->getMethod(Sel, IsInst);
+                    const ObjCMethodDecl *IfaceMD = findDeclaredMethodOnClassOrExtension(Def, Sel, IsInst);
                     if (!ImplMD && !IfaceMD) continue;
                     if (SeenOwners.insert(Def->getCanonicalDecl()).second) {
                         const ObjCMethodDecl *Primary = ImplMD ? ImplMD : IfaceMD;
@@ -2347,7 +2351,7 @@ void VeriObjCVisitor::verifyAllSteadyRegions() {
                           SendExpr->getReceiverKind() == ObjCMessageExpr::SuperClass);
         llvm::SmallVector<const ObjCInterfaceDecl *, 8> CandClasses;
         CandClasses.push_back(SendRecv);
-        if (!SendSuper && !isFinalClass(SendRecv)) {
+        if (!SendSuper && !isFinalClass(SendRecv) && !isPrivateExtensionMessageSend(SendExpr)) {
             for (const ObjCInterfaceDecl *KnownID : KnownInterfaces) {
                 if (isSubclassOfInterface(KnownID, SendRecv)) {
                     CandClasses.push_back(KnownID);
@@ -2360,7 +2364,7 @@ void VeriObjCVisitor::verifyAllSteadyRegions() {
                 const ObjCInterfaceDecl *Def = Cur->getDefinition() ? Cur->getDefinition() : Cur;
                 const ObjCImplementationDecl *Impl = KnownImplementations.lookup(Def->getCanonicalDecl());
                 const ObjCMethodDecl *ImplMD = Impl ? Impl->getMethod(Sel, IsInst) : nullptr;
-                const ObjCMethodDecl *IfaceMD = Def->getMethod(Sel, IsInst);
+                const ObjCMethodDecl *IfaceMD = findDeclaredMethodOnClassOrExtension(Def, Sel, IsInst);
                 if (ImplMD || IfaceMD) {
                     if (SeenOwners.insert(Def->getCanonicalDecl()).second) {
                         Out.push_back({Def, ImplMD ? ImplMD : IfaceMD});
@@ -2533,6 +2537,13 @@ void VeriObjCVisitor::verifyAllSameFileSealedHierarchies() {
         for (const ObjCMethodDecl *M : Def->methods()) {
             if (M && !M->isImplicit()) return true;
         }
+        if (Def->hasDefinition()) {
+            for (const ObjCCategoryDecl *Ext : Def->known_extensions()) {
+                for (const ObjCMethodDecl *M : Ext->methods()) {
+                    if (M && !M->isImplicit()) return true;
+                }
+            }
+        }
         if (const ObjCImplementationDecl *Impl = KnownImplementations.lookup(Def->getCanonicalDecl())) {
             for (const ObjCMethodDecl *M : Impl->methods()) {
                 if (M && !M->isImplicit()) return true;
@@ -2631,6 +2642,11 @@ void VeriObjCVisitor::verifyAllObjCMethodOverrideContracts() {
             }
         };
         for (const ObjCMethodDecl *M : ID->methods()) recordSel(M);
+        if (ID->hasDefinition()) {
+            for (const ObjCCategoryDecl *Ext : ID->known_extensions()) {
+                for (const ObjCMethodDecl *M : Ext->methods()) recordSel(M);
+            }
+        }
         if (ImplD) {
             for (const ObjCMethodDecl *M : ImplD->methods()) recordSel(M);
         }
@@ -2642,7 +2658,7 @@ void VeriObjCVisitor::verifyAllObjCMethodOverrideContracts() {
         }
 
         for (const auto &[Sel, IsInst] : OwnSelectors) {
-            const ObjCMethodDecl *OwnIfaceMD = ID->getMethod(Sel, IsInst);
+            const ObjCMethodDecl *OwnIfaceMD = findDeclaredMethodOnClassOrExtension(ID, Sel, IsInst);
             const ObjCMethodDecl *OwnImplMD  = ImplD ? ImplD->getMethod(Sel, IsInst) : nullptr;
             const ObjCMethodDecl *PrimarySubMD = OwnIfaceMD ? OwnIfaceMD : OwnImplMD;
             if (!PrimarySubMD) continue;
@@ -2986,7 +3002,153 @@ bool VeriObjCVisitor::VisitFunctionDecl(FunctionDecl *D) {
     return true;
 }
 
+void VeriObjCVisitor::verifyAllClassExtensions() {
+    const SourceManager &SM = Context->getSourceManager();
+
+    for (const ObjCCategoryDecl *Ext : KnownClassExtensions) {
+        if (!Ext || !Ext->IsClassExtension()) continue;
+        if (isInRuntimeHeader(Ext->getLocation()) || SM.isInSystemHeader(Ext->getLocation())) {
+            continue;
+        }
+
+        const ObjCInterfaceDecl *RawID = Ext->getClassInterface();
+        const ObjCInterfaceDecl *ID = (RawID && RawID->getDefinition()) ? RawID->getDefinition() : RawID;
+        if (!ID) continue;
+
+        SourceLocation ExtLoc = SM.getExpansionLoc(Ext->getLocation());
+        unsigned ExtLine = SM.getSpellingLineNumber(ExtLoc);
+        unsigned ExtCol  = SM.getSpellingColumnNumber(ExtLoc);
+        llvm::StringRef ExtFile = llvm::sys::path::filename(SM.getFilename(ExtLoc));
+
+        const ObjCImplementationDecl *ImplD = KnownImplementations.lookup(ID->getCanonicalDecl());
+        if (!ImplD) {
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-DYN-020",
+                ExtLoc,
+                "VeriObjC Violation: Invalid anonymous class extension on '%0' in '%1' at %2:%3: '@interface %0 ()' has no matching '@implementation %0' in this translation unit."
+            ) << ID->getName() << ExtFile << ExtLine << ExtCol;
+            continue;
+        }
+
+        SourceLocation ImplLoc = SM.getExpansionLoc(ImplD->getLocation());
+        if (SM.getFileID(ExtLoc) != SM.getFileID(ImplLoc)) {
+            llvm::StringRef ImplFile = llvm::sys::path::filename(SM.getFilename(ImplLoc));
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-DYN-020",
+                ExtLoc,
+                "VeriObjC Violation: Invalid anonymous class extension on '%0' in '%1' at %2:%3: '@interface %0 ()' must reside in the same implementation file as '@implementation %0' ('%4')."
+            ) << ID->getName() << ExtFile << ExtLine << ExtCol << ImplFile;
+        }
+
+        if (!Ext->ivar_empty() || (Ext->protocol_begin() != Ext->protocol_end()) || !Ext->properties().empty()) {
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-DYN-020",
+                ExtLoc,
+                "VeriObjC Violation: Invalid anonymous class extension on '%0' at %1:%2: '@interface %0 ()' may only declare private methods (ivars, properties, and protocol conformances must appear on primary '@interface %0')."
+            ) << ID->getName() << ExtLine << ExtCol;
+        }
+
+        llvm::SmallVector<const ObjCProtocolDecl *, 8> AllProtos;
+        llvm::DenseSet<const ObjCProtocolDecl *> SeenProtos;
+        if (ID->hasDefinition()) {
+            for (const ObjCProtocolDecl *P : ID->all_referenced_protocols()) {
+                collectReferencedProtocolsRecursive(P, AllProtos, SeenProtos);
+            }
+        }
+
+        for (const ObjCMethodDecl *M : Ext->methods()) {
+            if (!M || M->isImplicit()) continue;
+            Selector Sel = M->getSelector();
+            bool IsInst = M->isInstanceMethod();
+            llvm::StringRef Sign = IsInst ? "-" : "+";
+            std::string SelStr = Sel.getAsString();
+            SourceLocation MLoc = M->getLocation();
+            unsigned MLine = SM.getSpellingLineNumber(MLoc);
+            unsigned MCol  = SM.getSpellingColumnNumber(MLoc);
+
+            std::string ExistingOwner;
+            if (ID->hasDefinition() && ID->getMethod(Sel, IsInst)) {
+                ExistingOwner = ("@interface " + ID->getName()).str();
+            } else {
+                for (const ObjCInterfaceDecl *Sup = ID->getSuperClass(); Sup; Sup = Sup->getSuperClass()) {
+                    const ObjCInterfaceDecl *SupDef = Sup->getDefinition() ? Sup->getDefinition() : Sup;
+                    if (SupDef->getMethod(Sel, IsInst)) {
+                        ExistingOwner = ("@interface " + SupDef->getName()).str();
+                        break;
+                    }
+                }
+                if (ExistingOwner.empty()) {
+                    for (const ObjCProtocolDecl *Proto : AllProtos) {
+                        if (Proto->getMethod(Sel, IsInst)) {
+                            ExistingOwner = ("@protocol " + Proto->getName()).str();
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (!ExistingOwner.empty()) {
+                VERIOBJC_REPORT_CHECK(
+                    "VOBJC-DYN-020",
+                    MLoc,
+                    "VeriObjC Violation: Invalid anonymous class extension method '%0[%1 %2]' at %3:%4: selector is already declared on '%5' and must appear on primary '@interface %1', not a private extension."
+                ) << Sign << ID->getName() << SelStr << MLine << MCol << ExistingOwner;
+            }
+
+            const ObjCMethodDecl *ImplMD = ImplD->getMethod(Sel, IsInst);
+            if (!ImplMD || !ImplMD->hasBody()) {
+                VERIOBJC_REPORT_CHECK(
+                    "VOBJC-DYN-020",
+                    MLoc,
+                    "VeriObjC Violation: Invalid anonymous class extension method '%0[%1 %2]' at %3:%4: missing method definition in '@implementation %1'."
+                ) << Sign << ID->getName() << SelStr << MLine << MCol;
+            }
+        }
+    }
+}
+
+bool VeriObjCVisitor::VisitObjCImplementationDecl(ObjCImplementationDecl *D) {
+    if (!D) return true;
+    if (ObjCInterfaceDecl *ID = D->getClassInterface()) {
+        if (!ID->isImplicit() && KnownInterfaceSet.insert(ID->getCanonicalDecl()).second) {
+            KnownInterfaces.push_back(ID);
+        }
+        KnownImplementations[ID->getCanonicalDecl()] = D;
+    }
+    return true;
+}
+
 bool VeriObjCVisitor::VisitObjCCategoryDecl(ObjCCategoryDecl *D) {
+    if (!D) return true;
+    const SourceManager &SM = Context->getSourceManager();
+    if (SM.isInSystemHeader(D->getLocation()) || isInRuntimeHeader(D->getLocation())) {
+        return true;
+    }
+    if (!D->IsClassExtension()) {
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-DYN-008",
+            D->getLocation(),
+            "VeriObjC Violation: Banned categories: Objective-C category '%0' violates closed-world dispatch."
+        ) << D->getName();
+        return true;
+    }
+    if (KnownClassExtensionSet.insert(D).second) {
+        KnownClassExtensions.push_back(D);
+    }
+    if (const ObjCInterfaceDecl *ID = D->getClassInterface()) {
+        if (!ID->isImplicit() && KnownInterfaceSet.insert(ID->getCanonicalDecl()).second) {
+            KnownInterfaces.push_back(ID);
+        }
+    }
+    return true;
+}
+
+bool VeriObjCVisitor::VisitObjCCategoryImplDecl(ObjCCategoryImplDecl *D) {
+    if (!D || D->getCategoryDecl()) return true;
+    const SourceManager &SM = Context->getSourceManager();
+    if (SM.isInSystemHeader(D->getLocation()) || isInRuntimeHeader(D->getLocation())) {
+        return true;
+    }
     VERIOBJC_REPORT_CHECK(
         "VOBJC-DYN-008",
         D->getLocation(),
@@ -3378,6 +3540,30 @@ bool VeriObjCVisitor::VisitObjCMessageExpr(ObjCMessageExpr *E) {
             E->getSelectorStartLoc(),
             "VeriObjC Violation: Unresolved selector '%0' on class '%1'. Closed-world dispatch requires all methods to be statically declared."
         ) << SelStr << ReceiverClass->getName();
+        return true;
+    }
+
+    // Enforce @implementation-private encapsulation on @interface Cls () methods (VOBJC-DYN-020)
+    for (const ObjCInterfaceDecl *Cur = ReceiverClass; Cur; Cur = Cur->getSuperClass()) {
+        const ObjCInterfaceDecl *Def = Cur->getDefinition() ? Cur->getDefinition() : Cur;
+        if (Def->hasDefinition() && Def->getMethod(E->getSelector(), E->isInstanceMessage())) {
+            break; // Public @interface method
+        }
+        if (findClassExtensionMethodOnClass(Def, E->getSelector(), E->isInstanceMessage())) {
+            if (!ActiveImplInterface || ActiveImplInterface->getCanonicalDecl() != Def->getCanonicalDecl()) {
+                const SourceManager &SM = Context->getSourceManager();
+                SourceLocation SiteLoc = SM.getFileLoc(E->getExprLoc());
+                unsigned Line = SM.getSpellingLineNumber(SiteLoc);
+                unsigned Col  = SM.getSpellingColumnNumber(SiteLoc);
+                llvm::StringRef Sign = E->isInstanceMessage() ? "-" : "+";
+                VERIOBJC_REPORT_CHECK(
+                    "VOBJC-DYN-020",
+                    SiteLoc,
+                    "VeriObjC Violation: Invalid anonymous class extension usage: private method '%0[%1 %2]' at %3:%4 declared in '@interface %1 ()' cannot be messaged outside '@implementation %1'."
+                ) << Sign << Def->getName() << SelStr << Line << Col;
+            }
+            break;
+        }
     }
     return true;
 }

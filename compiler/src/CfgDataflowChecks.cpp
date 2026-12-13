@@ -494,7 +494,7 @@ void VeriObjCVisitor::collectClosedWorldMethodImpls(
 
     llvm::SmallVector<const ObjCInterfaceDecl *, 8> CandClasses;
     CandClasses.push_back(RecvCls);
-    if (!IsSuperSend && !isFinalClass(RecvCls)) {
+    if (!IsSuperSend && !isFinalClass(RecvCls) && !isPrivateExtensionMessageSend(OME)) {
         for (const ObjCInterfaceDecl *KnownID : KnownInterfaces) {
             if (isSubclassOfObjCInterface(KnownID, RecvCls)) {
                 CandClasses.push_back(KnownID);
@@ -508,7 +508,7 @@ void VeriObjCVisitor::collectClosedWorldMethodImpls(
             const ObjCInterfaceDecl *Def = Cur->getDefinition() ? Cur->getDefinition() : Cur;
             const ObjCImplementationDecl *Impl = KnownImplementations.lookup(Def->getCanonicalDecl());
             const ObjCMethodDecl *ImplMD = Impl ? Impl->getMethod(Sel, IsInst) : nullptr;
-            const ObjCMethodDecl *IfaceMD = Def->getMethod(Sel, IsInst);
+            const ObjCMethodDecl *IfaceMD = findDeclaredMethodOnClassOrExtension(Def, Sel, IsInst);
             if (!ImplMD && !IfaceMD) continue;
             if (ImplMD && ImplMD->hasBody()) {
                 if (SeenImpls.insert(ImplMD->getCanonicalDecl()).second) {

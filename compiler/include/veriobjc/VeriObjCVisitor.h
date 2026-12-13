@@ -220,6 +220,9 @@ private:
     std::vector<const clang::ObjCInterfaceDecl *> KnownInterfaces;
     llvm::DenseSet<const clang::ObjCInterfaceDecl *> KnownInterfaceSet;
     llvm::DenseMap<const clang::ObjCInterfaceDecl *, const clang::ObjCImplementationDecl *> KnownImplementations;
+    std::vector<const clang::ObjCCategoryDecl *> KnownClassExtensions;
+    llvm::DenseSet<const clang::ObjCCategoryDecl *> KnownClassExtensionSet;
+    const clang::ObjCInterfaceDecl *ActiveImplInterface = nullptr;
     std::vector<const clang::Decl *> AuditedCallables;
     std::vector<SteadyRegionMarker> SteadyRegionMarkers;
     llvm::DenseSet<unsigned> SeenSteadyMarkerLocs;
@@ -360,6 +363,49 @@ private:
         return AnnotatedRedecls > 0u;
     }
 
+    static const clang::ObjCMethodDecl *findClassExtensionMethodOnClass(
+        const clang::ObjCInterfaceDecl *ID,
+        clang::Selector Sel,
+        bool IsInstance
+    ) {
+        if (!ID) return nullptr;
+        const clang::ObjCInterfaceDecl *Def = ID->getDefinition() ? ID->getDefinition() : ID;
+        if (!Def->hasDefinition()) return nullptr;
+        for (const clang::ObjCCategoryDecl *Ext : Def->known_extensions()) {
+            if (!Ext) continue;
+            if (const clang::ObjCMethodDecl *M = Ext->getMethod(Sel, IsInstance)) {
+                return M;
+            }
+        }
+        return nullptr;
+    }
+
+    static const clang::ObjCMethodDecl *findDeclaredMethodOnClassOrExtension(
+        const clang::ObjCInterfaceDecl *ID,
+        clang::Selector Sel,
+        bool IsInstance
+    ) {
+        if (!ID) return nullptr;
+        const clang::ObjCInterfaceDecl *Def = ID->getDefinition() ? ID->getDefinition() : ID;
+        if (const clang::ObjCMethodDecl *M = Def->getMethod(Sel, IsInstance)) {
+            return M;
+        }
+        return findClassExtensionMethodOnClass(Def, Sel, IsInstance);
+    }
+
+    static bool isPrivateExtensionMessageSend(const clang::ObjCMessageExpr *OME) {
+        if (!OME) return false;
+        const clang::ObjCInterfaceDecl *RecvCls = OME->getReceiverInterface();
+        if (!RecvCls) return false;
+        if (RecvCls->getDefinition() &&
+            RecvCls->getDefinition()->getMethod(OME->getSelector(), OME->isInstanceMessage())) {
+            return false;
+        }
+        return findClassExtensionMethodOnClass(
+                   RecvCls, OME->getSelector(), OME->isInstanceMessage()
+               ) != nullptr;
+    }
+
     static bool hasAnyCallableEffectOrGuaranteeAnnotation(const clang::Decl *Callable) {
         if (!Callable) return false;
         for (const clang::Decl *Redecl : Callable->redecls()) {
@@ -372,7 +418,8 @@ private:
         }
         if (const auto *MD = llvm::dyn_cast<clang::ObjCMethodDecl>(Callable)) {
             if (const clang::ObjCInterfaceDecl *ID = MD->getClassInterface()) {
-                if (const clang::ObjCMethodDecl *IfaceMD = ID->getMethod(MD->getSelector(), MD->isInstanceMethod())) {
+                if (const clang::ObjCMethodDecl *IfaceMD =
+                        findDeclaredMethodOnClassOrExtension(ID, MD->getSelector(), MD->isInstanceMethod())) {
                     if (IfaceMD != MD) {
                         for (const auto *A : IfaceMD->specific_attrs<clang::AnnotateAttr>()) {
                             if (!A->isInherited() && isCallableEffectOrGuaranteeTag(A->getAnnotation())) {
@@ -392,7 +439,7 @@ private:
         if (const auto *MD = llvm::dyn_cast<clang::ObjCMethodDecl>(Callable)) {
             if (const clang::ObjCInterfaceDecl *ID = MD->getClassInterface()) {
                 if (const clang::ObjCMethodDecl *IfaceMD =
-                        ID->getMethod(MD->getSelector(), MD->isInstanceMethod())) {
+                        findDeclaredMethodOnClassOrExtension(ID, MD->getSelector(), MD->isInstanceMethod())) {
                     return hasVeriObjCAnnotation(IfaceMD, Tag);
                 }
             }
@@ -633,14 +680,36 @@ public:
     std::vector<clang::Decl *> &getSynthesizedVarDefs() { return SynthesizedVarDefs; }
 
     void finalizeTranslationUnitAudits();
+    void verifyAllClassExtensions();
     void lowerTopLevelDecl(clang::Decl *D);
 
+    bool TraverseDecl(clang::Decl *D) {
+        const clang::ObjCInterfaceDecl *Prev = ActiveImplInterface;
+        if (D) {
+            if (const auto *ImplD = llvm::dyn_cast<clang::ObjCImplementationDecl>(D)) {
+                ActiveImplInterface = ImplD->getClassInterface();
+            } else {
+                for (const clang::DeclContext *DC = D->getLexicalDeclContext(); DC; DC = DC->getLexicalParent()) {
+                    if (const auto *ImplDC = llvm::dyn_cast<clang::ObjCImplementationDecl>(DC)) {
+                        ActiveImplInterface = ImplDC->getClassInterface();
+                        break;
+                    }
+                }
+            }
+        }
+        bool Res = clang::RecursiveASTVisitor<VeriObjCVisitor>::TraverseDecl(D);
+        ActiveImplInterface = Prev;
+        return Res;
+    }
+
+    bool VisitObjCImplementationDecl(clang::ObjCImplementationDecl *D);
     bool VisitDecl(clang::Decl *D);
     bool VisitVarDecl(clang::VarDecl *D);
     bool VisitSwitchStmt(clang::SwitchStmt *SS);
     bool VisitParmVarDecl(clang::ParmVarDecl *D);
     bool VisitFunctionDecl(clang::FunctionDecl *D);
     bool VisitObjCCategoryDecl(clang::ObjCCategoryDecl *D);
+    bool VisitObjCCategoryImplDecl(clang::ObjCCategoryImplDecl *D);
     bool VisitObjCPropertyImplDecl(clang::ObjCPropertyImplDecl *D);
     bool VisitObjCAtTryStmt(clang::ObjCAtTryStmt *S);
     bool VisitStmtExpr(clang::StmtExpr *E);
