@@ -120,27 +120,24 @@ Standard blocking POSIX socket operations (`read()`, `write()`) are prohibited a
 
 - **Inspired by:** C++26 Static Reflection Type Mutation (P2996).
 - **The Concept:** For graphics processing or data compute loops, an Array-of-Structs (AoS) is cache-inefficient. Transforming it manually to a Struct-of-Arrays (SoA) requires writing thousands of lines of boilerplate code.
-- **Behavior:** Decorating an Objective-C class interface with `__attribute__((objc_soa(Type, N)))` triggers a Clang pass that dynamically mirrors the target type's layout. It splits traditional Array-of-Structs formats into distinct, sequential, cache-aligned vector blocks under the hood, ensuring flawless hardware cache streaming.
+- **Behavior:** Using `vsoa_def3(Name, Cap, T0, f0, T1, f1, T2, f2)` (`veriobjc_soa`) generates three independent, contiguous, cache-aligned arrays under the hood with zero object header tax, ensuring predictable hardware cache streaming.
 - **Syntax Example:**
   ```objc
-  typedef struct { float x; float y; uint32_t id; } Particle;
-  
-  // The Clang plugin auto-generates three independent contiguous arrays under the hood.
-  // Completely headerless. Maps directly onto flat cache lines.
-  __attribute__((objc_soa(Particle, 1024)))
-  @interface ParticleSystem 
-  @end
+  // Generates three independent contiguous arrays (`x[1024]`, `y[1024]`, `id[1024]`).
+  // Completely headerless; maps directly onto flat cache lines.
+  vsoa_def3(ParticleSystem, 1024, int32_t, x, int32_t, y, uint32_t, id);
   ```
 
 ### 🏎️ Hardware-Aware SIMD Vectorization (`<vstd/simd.h>`)
 
 - **Inspired by:** C++26 `<simd>` (P1928) and Zig's native vector primitives.
-- **Behavior:** Integrates structural attributes that force the Clang backend to emit immediate hardware vector instructions without calling assembly routines manually. Because classes default to `@owned` headerless layouts, the data buffer sits at byte zero of the instance footprint.
+- **Behavior:** Integrates portable SIMD vector types (`<vstd/simd.h>`) while banning raw vendor intrinsics on `@nolatency` paths. Because `@owned` classes carry zero implicit header bytes (and `@sealed` classes prepend a single 8-byte tag header), data buffers align predictably.
   ```objc
-  __attribute__((objc_sealed))
-  @interface AudioMixer 
-  // Processes arrays of float samples utilizing 512-bit hardware registers directly
-  - (void)applyGain:(__attribute__((vector_size(64))) float *)alignedBuffer length:(size_t)len;
+  __attribute__((objc_root_class))
+  veriObjC(sealed)
+  @interface AudioMixer
+  // Processes batches of int32 samples utilizing portable <vstd/simd.h> vectors
+  - (int32_t)accumulateLanes:(const vsimd_i32x4 *)alignedBuffer length:(size_t)len veriObjC(nolatency);
   @end
   ```
 
@@ -176,16 +173,15 @@ Standard blocking POSIX socket operations (`read()`, `write()`) are prohibited a
 
 - **Inspired by:** C++26 Contracts Attributes (P2900).
 - **The Concept:** Low-level kernels cannot tolerate assertions that check logic conditions at runtime, because a crash in production causes a full system fault.
-- **VeriObjC Realization:** We introduce `@pre()` and `@post()` method decorations. These are **not** evaluated at execution time. Instead, the Clang plugin parses these expressions into verification asserts for our mathematical solver, validating them across bounded execution paths prior to compilation.
+- **VeriObjC Realization:** Functions and methods carry `veriObjC(pre("..."), post("..."))` contract annotations. These are **not** evaluated at execution time. Instead, the Clang plugin (`SmtContractVerifier.cpp`) lowers these expressions over exact C bit-widths (`QF_BV`) to Z3 (`--smt-verify`), validating them across bounded execution paths prior to code generation.
 
 ```objc
-@interface MemoryBuffer 
-// The solver must prove mathematically that 'offset' is smaller than 4096 
-// across ALL bounded execution paths before allowing this binary to compile.
-- (uint8_t)readByteAtOffset:(size_t)offset 
-    @pre(offset < 4096)
-    @post(return != 0xFF);
-@end
+// Z3 must prove mathematically that `result != 255` whenever `offset < 4096`
+// across ALL bounded execution paths before allowing this unit to compile.
+veriObjC(pure, pre("offset < 4096"), post("result != 255"))
+static uint32_t readBoundedTagAtOffset(uint32_t offset) {
+    return offset & 0x7Fu;
+}
 ```
 
 ### 📉 Effect Survivor Reporting (`--effects-report`)
@@ -207,7 +203,7 @@ Standard blocking POSIX socket operations (`read()`, `write()`) are prohibited a
 **Hardware-native streams for MatMul-free AI.**
 
 > **Status: Experimental (Compile-Time Hardware Contracts Only — No Verilog/RTL Emission).**
-> In standalone `veriObjC`, `objc_hw_kernel` and `veriStream` stream types enforce **compile-time structural and datapath invariants** inside the Clang plugin:
+> In standalone `veriObjC`, `veriObjC(hw_kernel)` and `veriStream` stream types enforce **compile-time structural and datapath invariants** inside the Clang plugin:
 > - Direct and transitive closed-world `0-DSP` call-graph verification (rejecting runtime `*`, `/`, `%`, indirect calls, and bodyless `extern` callees).
 > - Stream width-matching (`zip`) and `ContextCap` window bounds checking.
 >

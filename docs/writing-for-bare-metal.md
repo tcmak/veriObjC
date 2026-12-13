@@ -86,9 +86,9 @@ Bare-metal systems have two distinct phases: **boot initialization** (where hard
 #include <sys0/mem.h>
 #include <sys0/mmu.h>
 
-static uint8_t g_dma_backing[4096] __attribute__((aligned(4096)));
+static uint8_t g_dma_backing[4096] veriObjC(aligned(4096));
 
-veriobjc_cold veriobjc_effect_io
+veriObjC(cold, effect_io)
 static void firmware_boot(
     struct sys0_clock_cal *out_cal,
     vcore_set             *out_cores,
@@ -108,30 +108,36 @@ static void firmware_boot(
 
 ### Step 2: Bind Capabilities to `veriobjc_stack` & Run `@sealed` Steady Code
 
-On the steady path (`veriobjc_nolatency`), bind `varena_cap` or `vmap_cap` onto a `struct veriobjc_stack` and use `VERIOBJC_SCOPED_STACK(&arena)` so every per-frame allocation unwinds in **one pointer store** on scope exit:
+On the steady path (`veriObjC(nolatency)` or inside `veriObjC(steady_begin);` .. `veriObjC(steady_end);`), bind `varena_cap` or `vmap_cap` onto a `struct veriobjc_stack` and use `VERIOBJC_SCOPED_STACK(&arena)` so every per-frame allocation unwinds in **one pointer store** on scope exit:
 
 ```objc
-__attribute__((objc_root_class, objc_sealed))
+__attribute__((objc_root_class))
+veriObjC(sealed)
 @interface FrameProcessor
-- (uint32_t)processByte:(uint8_t)b;
+- (uint32_t)processByte:(uint8_t)b veriObjC(nolatency);
 @end
 
-__attribute__((objc_final))
+veriObjC(sealed, final)
 @interface XorChecksumProcessor : FrameProcessor {
-@public
+@private
     uint32_t seed;
 }
+- (void)initWithSeed:(uint32_t)s veriObjC(nolatency);
+- (uint32_t)processByte:(uint8_t)b veriObjC(nolatency);
 @end
 
 @implementation FrameProcessor
-- (uint32_t)processByte:(uint8_t)b { return (uint32_t)b; }
+- (uint32_t)processByte:(uint8_t)b veriObjC(nolatency) { return (uint32_t)b; }
 @end
 
 @implementation XorChecksumProcessor
-- (uint32_t)processByte:(uint8_t)b { return self->seed ^ (uint32_t)b; }
+- (void)initWithSeed:(uint32_t)s veriObjC(nolatency) { self->seed = s; }
+- (uint32_t)processByte:(uint8_t)b veriObjC(nolatency) { return self->seed ^ (uint32_t)b; }
 @end
 
-veriobjc_nolatency
+veriObjC(steady_begin);
+
+veriObjC(nolatency)
 static uint32_t steady_frame_tick(varena_cap arena_cap, uint8_t wire_byte) {
     struct veriobjc_stack arena;
     if (!sys0_arena_cap_bind_stack(arena_cap, &arena)) {
@@ -143,38 +149,21 @@ static uint32_t steady_frame_tick(varena_cap arena_cap, uint8_t wire_byte) {
     if (!proc) {
         return 0u;
     }
-    proc->seed = 0xA500u;
-    FrameProcessor *base = proc;      // Zero-offset upcast
+    [proc initWithSeed:0xA500u];
+    FrameProcessor *base = proc;         // Zero-offset upcast
     return [base processByte:wire_byte]; // Lowered to static tag-switch — zero objc_msgSend
 }
+
+veriObjC(steady_end);
 ```
 
 ---
 
 ## 5. Linking Without `libc` or `libobjc`
 
-Even under `-ffreestanding -mno-sse`, C compilers reserve the right to emit calls to the four freestanding memory routines (`memcpy`, `memset`, `memmove`, `memcmp`) for large struct copies or zero-initializers. Route those four symbols directly to `sys0/` in your board/kernel startup file and link against `libveriobjc_rt.a`:
+Even under `-ffreestanding -mno-sse`, C compilers reserve the right to emit calls to the four freestanding memory routines (`memcpy`, `memset`, `memmove`, `memcmp`) for large struct copies or zero-initializers. Since `ABI_VERSION = 2` (`Task 7f.2`), `libveriobjc_rt.a` provides freestanding `-fno-builtin` implementations of `memcpy`, `memset`, `memmove`, and `memcmp` directly out of the box (while `<sys0/mem.h>` provides explicit inline `sys0_memcpy`, `sys0_memcpy_nt`, `sys0_memset`, and `sys0_memcmp` helpers for direct target code).
 
-```c
-#include <sys0/mem.h>
-
-void *memcpy(void *dst, const void *src, size_t n)  { return sys0_memcpy(dst, src, n); }
-void *memset(void *dst, int c, size_t n)            { return sys0_memset(dst, c, n); }
-int   memcmp(const void *a, const void *b, size_t n){ return sys0_memcmp(a, b, n); }
-void *memmove(void *dst, const void *src, size_t n) {
-    uint8_t *d = (uint8_t *)dst;
-    const uint8_t *s = (const uint8_t *)src;
-    if (!d || !s || d == s || n == 0u) { return dst; }
-    if (d < s) {
-        for (size_t i = 0u; i < n; ++i) { d[i] = s[i]; }
-    } else {
-        for (size_t i = n; i > 0u; --i) { d[i - 1u] = s[i - 1u]; }
-    }
-    return dst;
-}
-```
-
-Link your `_start` entrypoint with `libveriobjc_rt.a` and audit the resulting ELF image:
+Link your `_start` entrypoint directly against `libveriobjc_rt.a` and audit the resulting ELF image:
 
 ```bash
 clang-23 -nostdlib -static -Wl,--build-id=none -Wl,-e,_start \

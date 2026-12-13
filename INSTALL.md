@@ -167,6 +167,15 @@ The CTest gate names (from the plan) that must appear and pass **when CppUTest i
 | `vstd_cohesion_tests` | Header layer table, `-ffreestanding -mno-sse` `rt/` audit, and `--gc-sections` minimal-binary gate |
 | `e2e_sealed_polymorphism_tests` | Standalone `@sealed` base-pointer dispatch & mixed-size `vspan` scope-reset audit (zero `-lobjc`) |
 | `veriobjc_cc_sdk_tests` | Relocatable `cmake --install` SDK layout & `veriobjc-cc` end-to-end compilation/Z3/GNUstep-guard gate |
+| `rt_symbols_tests` | Freestanding `libveriobjc_rt.a` frozen ABI `v2` symbol & zero-libc hygiene gate |
+| `diag_registry_tests` | Bidirectional `checks.json`, `generated-checks-table.md`, `tests/plugin/negative/`, and `examples/banned/` compliance gate |
+| `stability_tiers_tests` | Per-symbol & `dialect_surface` stability matrix + `clang -H` upward tier-inversion guard |
+| `bare_metal_freestanding_tests` | `-ffreestanding -nostdlibinc -mno-sse -nostdlib` header sweep & static bare-metal ELF execution gate |
+| `valid_mutants_tests` | Behavior-preserving AST/statement valid-mutant anti-overfit gate (`Task 9.1.1`) |
+| `metamorphic_differential_tests` | Declaration-reordering verdict invariance & `veriobjc-cc` vs stock `clang-23` runtime equivalence (`Task 9.1.2`) |
+| `hotloop_insn_budget_tests` | Deterministic `-O2` `llvm-objdump -d` hot-loop instruction, memory-operand & zero-indirect-call ceiling (`Task 7f.7`) |
+| `plugin_totality_fuzz_tests` | 240+ malformed/corrupted/truncated/cyclic `.m` plugin totality fuzzer (`Task 9.1.3`) |
+| `tsan_concurrency_tests` | `-fsanitize=thread` multi-threaded verification of `<vstd/batch.h>`, `<vstd/partition.h>`, & contended spin-barriers (`Task 9.3.3`) |
 
 ---
 
@@ -191,7 +200,7 @@ The only hard rule: **the plugin must be built by and against the same Clang maj
 | `unit_rt_tests` absent from CTest | Installed with `--no-cpputest`, or tests disabled at configure time | Re-run `scripts/install.sh` without the flag; rebuild with tests enabled |
 | `llvm-23-dev` missing | Script ran on a machine where `llvm.sh` partially failed | `sudo apt-get install llvm-23-dev libclang-23-dev libclang-cpp23-dev` |
 | Plugin tests skipped silently | Plugin not registered under `-plugin veriobjc-check` | Check the CMake option enabling plugin tests; see BUILDING.md |
-| `error: unknown attribute` on `objc_sealed` etc. | Compiling without the plugin | Run `clang-23` with `-Xclang -load -Xclang libVeriObjCPlugin.so -add-plugin veriobjc-check` (BUILDING.md documents the wrapper) |
+| `error: unknown type name` / `unknown attribute` on `veriObjC(...)` / `vconstexpr` | Compiling without runtime headers or plugin | Compile via `veriobjc-cc` or pass `-Irt/include -Xclang -load -Xclang libVeriObjCPlugin.so -Xclang -add-plugin -Xclang veriobjc-check` (see `BUILDING.md`) |
 | CMake fails with `Z3 SMT solver not found` or `requires Z3 >= 4.8.12` | `z3` missing on `PATH` or older than `4.8.12` | Install via `sudo apt-get install z3`, point `-DZ3_EXECUTABLE=/path/to/z3` at a ≥ 4.8.12 binary, or pass `-DVERIOBJC_REQUIRE_Z3=OFF` when configuring without SMT contract checks |
 
 ---

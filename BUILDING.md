@@ -33,7 +33,7 @@ cmake -B build -G "Unix Makefiles" -DCMAKE_C_COMPILER=clang-23 -DCMAKE_CXX_COMPI
 # 2. Build all targets (micro-runtime archive, unit tests, Clang plugin & build/bin/veriobjc-cc)
 cmake --build build
 
-# 3. Run all 7 test suites
+# 3. Run all 16 test suites
 ctest --test-dir build --output-on-failure
 
 # 4. (Optional) Install a self-contained, relocatable VeriObjC SDK prefix
@@ -71,7 +71,7 @@ Executes the positive test cases (verifying `0` calls to `objc_msgSend`, `objc_m
 ```
 
 ### 3. Examples Smoke & Acceptance Test Suite (`examples_smoke_tests`)
-Compiles all `.m` (`audio_pipeline.m`, `sealed_synth_hierarchy.m`, `linear_channel_router.m`, `simd_range_filter.m`, `multiframe_packet_parser.m`, `non_escaping_block_pipeline.m`, `constrained_generic_vault.m`, `vconstexpr_tick_table.m`, `fix_protocol_dfa_router.m`, `ternary_glu_block.m`) and `.c` (`kernel_dma_batch.c`, `order_book_snapshot.c`) files in `examples/` with `-O2 -Werror -fblocks` and the Clang plugin (including compile-time `objc_hw_kernel` zero-multiplication verification), auditing emitted `.o` binaries via `nm` for zero dynamic dispatch calls, zero block runtime dependencies, and zero external `libc` dependencies:
+Compiles all `.m` (including multi-TU `examples/lowlatency/pipeline_oo.m` + 10 `classes/Hft*.m` `.o` TUs, `multi_tu_sealed_dispatch.m`, `canonical_veriobjc_annotations.m`, `audio_pipeline.m`, `sealed_synth_hierarchy.m`, `ternary_glu_block.m`, etc.) and `.c` (`kernel_dma_batch.c`, `order_book_snapshot.c`, `sys0_freestanding_floor.c`) files in `examples/` with `-O2 -Werror -fblocks` and the Clang plugin (including compile-time `veriObjC(hw_kernel)` zero-multiplication verification), auditing emitted `.o` and standalone linked binaries via `nm` for zero dynamic dispatch calls, zero block runtime dependencies, and zero heap allocations:
 
 ```bash
 ./tests/integration/run_examples_smoke_test.sh build/libVeriObjCPlugin.so .
@@ -127,8 +127,8 @@ clang-23 -O2 -ffreestanding -nostdlib \
          -c examples/kernel_dma_batch.c -o build/kernel_dma_batch.o
 ```
 
-### 3. Formal SMT Contract Verification with Z3 (`--smt-verify` & `--smt-report`)
-Functions annotated with `vcontract_pre(...)` / `vcontract_post(...)` (`<vstd/contracts.h>`) or `veriobjc_pre(...)` / `veriobjc_post(...)` can be formally discharged at compile time over exact C two's-complement bit-vector semantics (`QF_BV`) via Z3:
+### 3. Formal SMT Contract Verification (`--smt-verify` & `--smt-report`) & Audit Reports
+Functions annotated with `veriObjC(pre("..."), post("..."))` (`<vstd/contracts.h>`) can be formally discharged at compile time over exact C two's-complement bit-vector semantics (`QF_BV`) via Z3:
 
 | Plugin CLI Flag | Purpose |
 | :--- | :--- |
@@ -136,6 +136,10 @@ Functions annotated with `vcontract_pre(...)` / `vcontract_post(...)` (`<vstd/co
 | `--smt-report` | Print per-function Z3 discharge status (`Solver: Z3 version ... | Status: UNSAT_PROVEN \| SAT_COUNTEREXAMPLE \| UNKNOWN_TIMEOUT`). |
 | `--smt-timeout-ms=<ms>` | Per-function Z3 timeout budget in milliseconds (default: `2000`; fails closed with `Z3_UNKNOWN_TIMEOUT` if exceeded). |
 | `--z3-path=<path>` | Override the `z3` executable path (must report `Z3 version >= 4.8.12`; fails closed with `Z3_SOLVER_UNAVAILABLE` otherwise). |
+| `--effects-report` | Emit per-callable effect survivor summary (`@alloc`, `@io`, `@blocking`, `@fence`, `@shared-retain`). |
+| `--branch-report` | Emit per-callable `@nolatency` branch classification (`Proven / Hinted / Unproven`). |
+| `--opaque-report` | Emit per-callable unanalyzed-construct count (`Opaque: 0 (fully-analyzed)` steady-path debt gate). |
+| `--mono-report` | Emit `vgeneric` monomorphization instantiation counts and budget status. |
 
 **Proven contract (`UNSAT_PROVEN`):**
 ```bash

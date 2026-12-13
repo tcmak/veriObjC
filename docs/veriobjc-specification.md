@@ -45,7 +45,7 @@ VeriObjC is realized not by writing a new language from scratch, but by deliveri
 VeriObjC restricts standard Objective-C by compiling with zero tolerance for features that break mathematical determinism.
 * 🚫 **Banned:** The generic `id` type, `nil` messaging, dynamic method swizzling, runtime class reflection, and `NSClassFromString`. Everything is strictly and nominally typed.
 * 📦 **Retained:** Full object-oriented syntax (`@interface`, `@implementation`, `[receiver message]`), dynamic polymorphism, encapsulation, and inheritance.
-* 🏷️ **Added:** Custom compiler attributes (e.g., `__attribute__((objc_sealed))` and `__attribute__((consumed))`) to define closed class hierarchies and track data ownership.
+* 🏷️ **Added:** Unified canonical `veriObjC(...)` annotations (e.g., `veriObjC(sealed)`, `veriObjC(sealed, final)`, `veriObjC(consumed)`, `veriObjC(nolatency)`, `veriObjC(cold, effect_io)`, `veriObjC(pre("..."), post("..."))`, and `veriObjC(steady_begin);` / `veriObjC(steady_end);`) to define closed class hierarchies, quarantine effects, and track linear data ownership.
 
 ### 2. The Toolchain: Clang AST Frontend Plugin
 A customized Clang compiler plugin intercepts the code's Abstract Syntax Tree (AST) to perform two distinct static mathematical proof validations before lowering to LLVM Intermediate Representation (IR):
@@ -69,8 +69,8 @@ To bridge the gap between elegant OO and bare-metal safety, VeriObjC introduces 
 * **Syntax:** `MouseEvent * __non_null event`
 * **Mechanism:** Eradicates the non-deterministic pathing introduced by standard Objective-C silent `nil` messaging. All pointers are non-nullable by default. If flagged as `__nullable`, the plugin mandates explicit compile-time conditional safety checks before letting any message dispatch execute.
 
-### 3. Move Semantics (`move()` Keyword)
-* **Syntax:** `[router routeEvent:move(clickEvent)];`
+### 3. Move Semantics (`veriobjc_move(...)` Intrinsic)
+* **Syntax:** `[router routeEvent:veriobjc_move(clickEvent)];`
 * **Mechanism:** Acts as a custom compiler intrinsic that updates the linear tracking graph inside the toolchain. Once a variable passes through `move()`, its status transitions to "consumed", causing any subsequent local use-after-free reading or writing steps to immediately trip a compiler error.
 
 ### 4. Bounded Error Tracking (`Result` Object) and Multi-Frame Error Return

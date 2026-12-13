@@ -40,8 +40,8 @@ vgeneric <T : FlatValue>
 vgeneric <T : Numeric>
 - (T)clamp:(T)value min:(T)lo max:(T)hi;
 
-// Constraints are protocols, sealed-class lists, or value predicates:
-vgeneric <T : @sealed InstrumentProtocol>
+// Constraints are veriObjC(sealed) protocols/classes or value predicates:
+vgeneric <T : InstrumentProtocol>           // where InstrumentProtocol is veriObjC(sealed)
 vgeneric <N : vconstexpr uint32_t>          // compile-time value parameter
 vgeneric <K : FlatValue & Hashable>
 ```

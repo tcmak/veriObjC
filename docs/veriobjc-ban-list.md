@@ -7,6 +7,8 @@ Two artifacts, both CI gates:
 
 **The principle: a ban that isn't tested isn't a ban.** And a negative test that doesn't compile under stock Clang proves nothing about Objective-C compatibility — so every corpus file is dual-direction gated: clean under plain Clang 23, rejected under the plugin.
 
+> **Machine-Readable Normative Registry (`74` Check Descriptors):** The authoritative, CI-enforced (`diag_registry_tests`) descriptor database is [`docs/spec/dialect-v0/checks.json`](./spec/dialect-v0/checks.json), rendered automatically in [`docs/spec/dialect-v0/generated-checks-table.md`](./spec/dialect-v0/generated-checks-table.md). All user-facing annotations use canonical `veriObjC(...)` syntax (`VOBJC-META-013`).
+
 ---
 
 ## 📛 1. Ban Registry
@@ -28,8 +30,9 @@ Two artifacts, both CI gates:
 | Lightweight generics (`NSArray<NSString *>`) | Yes | "Banned erased generic hints" | Real constrained `vgeneric` | `test_banned_nsarray_generics.m` ✓ |
 | Runtime thread spawn (`NSThread`, `dispatch_async`, GCD) | Yes | "Banned runtime scheduling on constrained paths" | Static topology; `vasync` fixed DAGs (`@cold`-only escape) | `test_banned_runtime_spawn.m` ✓ |
 | `@try` / `@catch` / `@finally` (unwinding) | Yes | "Banned exception unwinding" | `return err from f` (hidden flag, no unwinder) | `test_banned_try_catch.m` ✓ |
-| Open-world class inheritance without `@sealed` | Yes | "Polymorphic class" | `__attribute__((objc_sealed))` + `__attribute__((objc_final))` | `test_banned_unsealed_inheritance.m`, `valid_objc_unsealed_inheritance.m` ✓ |
+| Open-world class inheritance without `@sealed` | Yes | "Polymorphic class" | `veriObjC(sealed)` + `veriObjC(sealed, final)` | `test_banned_unsealed_inheritance.m`, `valid_objc_unsealed_inheritance.m` ✓ |
 | Raw or unchecked pointer cast to `@sealed` / `@final` class (forging untagged header) | Yes | "Banned raw or unchecked pointer cast to @sealed/@final class" | `veriobjc_alloc_sealed(Cls, stack)` + derived-to-base upcasts | `test_banned_raw_cast_to_sealed.m`, `valid_objc_raw_cast_to_sealed.m` ✓ |
+| Override or `@implementation` omitting or widening `@sealed` method effect contract (`VOBJC-DYN-019`) | Yes | "Method override effect contract violation" | Explicitly restate base `veriObjC(nolatency)` / `veriObjC(pure)` / `veriObjC(cold)` on overrides | `test_banned_override_missing_restatement.m`, `valid_objc_override_missing_restatement.m` ✓ |
 
 ### B. Memory & Ownership
 
@@ -40,7 +43,7 @@ Two artifacts, both CI gates:
 | Non-flat channel payload | Yes | "Banned non-flat channel payload" | Flat values; crossing = `memcpy` | `test_banned_nonflat_channel.m` ✓ |
 | General heap on constrained paths | Yes (`malloc`) | "`@alloc` not permitted in `@nolatency` context" | Data stacks / `vpool` | `test_banned_heap_nolatency.m`, `test_banned_runloop_alloc_in_step.m` ✓ |
 | Double free / use-after-move (including pointer/struct-field aliases, member moves & loop back-edges) | — | "Use of consumed linear variable" | `move`/`consumed` CFG lattice tracking | `test_banned_double_free.m`, `test_banned_use_after_move*.m`, `valid_objc_use_after_move_field_alias.m` ✓ |
-| Unannotated `extern fn` / `@cold` helper called outside `@cold` | Yes | "defaults to `@cold`" / "`@cold` function ... cannot be called from non-`@cold`" | Declared effects on `extern fn`; mark callers `veriobjc_cold` | `test_cold_ffi_call.m`, `test_banned_host_io_in_default_fn.m`, `test_banned_isystem_c99_in_nolatency.m`, `test_banned_capability_forged_init.m`, `test_banned_journal_host_load_in_nolatency.m`, `valid_objc_host_io_outside_cold.m`, `valid_objc_isystem_extern_in_nolatency.m`, `valid_objc_clock_cal_in_nolatency.m`, `valid_objc_capability_forged_init.m`, `valid_objc_journal_host_load_in_nolatency.m` ✓ |
+| Unannotated `extern fn` / `@cold` helper called outside `@cold` | Yes | "defaults to `@cold`" / "`@cold` function ... cannot be called from non-`@cold`" | Declared effects on `extern fn`; mark callers `veriObjC(cold)` | `test_cold_ffi_call.m`, `test_banned_host_io_in_default_fn.m`, `test_banned_isystem_c99_in_nolatency.m`, `test_banned_capability_forged_init.m`, `test_banned_journal_host_load_in_nolatency.m`, `valid_objc_host_io_outside_cold.m`, `valid_objc_isystem_extern_in_nolatency.m`, `valid_objc_clock_cal_in_nolatency.m`, `valid_objc_capability_forged_init.m`, `valid_objc_journal_host_load_in_nolatency.m` ✓ |
 | Data-stack reference / pool slot across FFI | Yes | "Banned cross-boundary ownership" | Opaque `vpool` handles | `test_ffi_stack_ref_export.m` / `test_banned_ffi_nonflat_export.m` ✓ |
 | Allocator mixing (foreign `free`, VeriObjC recycling of foreign memory) | Yes | "Banned allocator mixing" | Each allocator's products stay on its side | `test_banned_alloc_mixing.m` ✓ |
 | Blocking POSIX I/O (`read`/`write`/`usleep`) on constrained paths | Yes | "Banned blocking I/O in `@nolatency` context" | Non-blocking DMA lines; ring buffers; bounded `vtimer_spin_until` | `test_banned_blocking_io.m`, `test_banned_timer_blocking_in_nolatency.m`, `test_banned_runloop_blocking_in_step.m`, `valid_objc_blocking_io.m`, `valid_objc_timer_blocking_in_nolatency.m`, `valid_objc_runloop_blocking_in_step.m` ✓ |
@@ -61,7 +64,11 @@ Two artifacts, both CI gates:
 | Pushing beyond `vblocklist` static capacity (`BlockCap * MaxBlocks`) | Yes | "vblocklist push exceeds static capacity" | Size `vblocklist_def` for the static worst-case bound or rewind scratch marks | `test_banned_blocklist_capacity_overflow.m`, `valid_objc_blocklist_capacity_overflow.m` ✓ |
 | Using element pointers or `vspan` views derived from `vblocklist` after `vblocklist_rewind` | Yes | "Dangling vblocklist pointer used after vblocklist_rewind" | Consume blocklist pointers/views before `vblocklist_rewind` or re-acquire after rewind | `test_banned_blocklist_ptr_across_rewind.m`, `valid_objc_blocklist_ptr_across_rewind.m` ✓ |
 | Rewinding `vblocklist` marks out of LIFO order (skipping newer active marks) | Yes | "vblocklist rewind violates LIFO mark order" | Strict nested LIFO `vblocklist_mark` / `vblocklist_rewind` discipline | `test_banned_blocklist_rewind_past_newer_mark.m`, `valid_objc_blocklist_rewind_past_newer_mark.m` ✓ |
-| Unpadded cross-thread `veriobjc_partitioned` struct fields or array elements sharing a 64B cache line | Yes | "Cross-thread @partitioned struct" | `vcacheline_slot_def` or `valign_cacheline` (`<vstd/pad.h>`) | `test_banned_unpadded_partitioned_struct.m`, `valid_objc_unpadded_partitioned_struct.m` ✓ |
+| Unpadded cross-thread `veriObjC(partitioned)` / `veriobjc_partitioned` struct fields or array elements sharing a 64B cache line | Yes | "Cross-thread @partitioned struct" | `vcacheline_slot_def` or `valign_cacheline` (`<vstd/pad.h>`) | `test_banned_unpadded_partitioned_struct.m`, `valid_objc_unpadded_partitioned_struct.m` ✓ |
+| Closed-world `@sealed` message send reaching a forbidden `@cold` / `@blocking` / `@alloc` override (`VOBJC-MEM-031`) | Yes | "Closed-world @sealed message send" | Quarantine effectful overrides or keep steady `@sealed` families `@nolatency` | `test_banned_sealed_msg_effect_violation.m`, `valid_objc_sealed_msg_cold_in_nolatency.m` ✓ |
+| Forging an opaque capability (`vcore_set`, `varena_cap`, `vmap_cap`) via `{0}` / `{}` aggregate initialization (`VOBJC-MEM-032`) | Yes | "Banned aggregate initialization of sealed boot capability" | Obtain capabilities via `@cold @io` `sys0_boot_reserve_*` / `sys0_boot_map_*` | `test_banned_capability_aggregate_zero_init.m`, `valid_objc_capability_aggregate_zero_init.m` ✓ |
+| Effectful call or mutable `static` global inside `veriObjC(steady_begin)`..`veriObjC(steady_end)` (`VOBJC-MEM-033`) | Yes | "Steady-region phase barrier violated" | Keep `@cold`/`@io` outside steady regions; pass state via ivars/params or `const` `.rodata` | `test_banned_steady_region_violations.m`, `valid_objc_steady_region_unannotated_cold_call.m`, `valid_objc_steady_region_static_global_leak.m` ✓ |
+| Passing a `VERIOBJC_SCOPED_STACK` data-stack reference across an indirect function-pointer call (`VOBJC-MEM-034`) | Yes | "cannot be passed to indirect function-pointer call" | Fold scratch into `veriObjC(flat)` values, pool handles, or `Depth = 0` storage | `test_banned_escape_via_indirect_call.m`, `valid_objc_escape_via_indirect_call.m` ✓ |
 
 ### C. Metaprogramming (vmeta)
 
@@ -78,7 +85,12 @@ Two artifacts, both CI gates:
 | Non-exhaustive `vmatch` on `vvariant` (including added enum cases) | "Non-exhaustive vmatch on vvariant" | Exhaustive `vmatch` covering all enum tags | `test_banned_nonexhaustive_match.m` / `test_banned_vvariant_added_case.m` ✓ |
 | Monomorphization budget exceeded | "Monomorphization budget exceeded" | Deduplicated `@mono` within package budget or `@erased` | `test_banned_mono_budget.m` ✓ |
 | Violated `@pre` / `@post` contract under Z3 `QF_BV` (`--smt-verify`) | "Z3_SAT_COUNTEREXAMPLE" | Satisfy postcondition across all C bit-width inputs (including overflow boundaries) | `test_banned_smt_z3_counterexample.m`, `valid_objc_contract_counterexample.m` ✓ |
-| Unknown raw `annotate("veriobjc_*")` / `annotate("objc_*")` spelling | "Unknown VeriObjC annotation" | Canonical macros (`veriobjc_cold`, `veriobjc_pure`, `veriobjc_nolatency`, `veriobjc_export`) | `test_banned_unknown_veriobjc_annotate.m`, `valid_objc_unknown_veriobjc_annotate.m` ✓ |
+| Unknown raw `annotate("veriobjc_*")` / `annotate("objc_*")` spelling (`VOBJC-META-012`) | "Unknown VeriObjC annotation" | Canonical `veriObjC(...)` surface (`veriObjC(cold)`, `veriObjC(pure)`, `veriObjC(nolatency)`, `veriObjC(export)`) | `test_banned_unknown_veriobjc_annotate.m`, `valid_objc_unknown_veriobjc_annotate.m` ✓ |
+| Non-canonical raw `objc_*`, private `_VERIOBJC_*`, prefix ObjC method attribute, or spoofed kit `*_def` macro (`VOBJC-META-013`) | "Non-canonical VeriObjC annotation spelling" | Direct `veriObjC(...)` (trailing on ObjC methods) and unmodified kit headers | `test_banned_noncanonical_annotations.m`, `test_banned_spoofed_kit_def_macro.m`, `valid_objc_noncanonical_annotation_spelling.m`, `valid_objc_spoofed_kit_def_macro.m` ✓ |
+| Unqualified indirect function-pointer call in `@nolatency` / `@pure` / steady region (`VOBJC-META-014`) | "Unqualified indirect function-pointer call" | Qualify function-pointer typedef/parameter with `veriObjC(fn_effect(...))` | `test_banned_unqualified_indirect_call.m`, `valid_objc_unqualified_fnptr_in_nolatency.m` ✓ |
+| Incompatible `veriObjC(fn_effect(...))` function-pointer conversion (`VOBJC-META-015`) | "Incompatible fn_effect conversion" | Respect guarantee contravariance (`@pure`, `@nolatency`) & permission covariance (`@cold`, `@effect_*`) | `test_banned_fn_effect_bad_subtyping.m`, `valid_objc_fn_effect_bad_conversion.m` ✓ |
+| Bodyless `vconstexpr` declaration invoked without visible definition in TU (`VOBJC-META-016`) | "Bodyless vconstexpr callee" | Define `vconstexpr` functions `static inline` in the header/TU | `test_banned_vconstexpr_bodyless_decl.m`, `valid_objc_vconstexpr_bodyless_decl.m` ✓ |
+| `@sealed` subclass `@interface` declared outside its `@sealed` root's `FileID` (`VOBJC-META-017`) | "Out-of-file @sealed subclass" | Declare all `@interface`s of a `@sealed` hierarchy in the root header `FileID` | `test_banned_out_of_header_sealed_subclass.m`, `valid_objc_out_of_header_sealed_subclass.m` ✓ |
 
 ### D. veriStream
 
@@ -86,8 +98,8 @@ Two artifacts, both CI gates:
 | :--- | :--- | :--- | :--- |
 | Width-mismatched `zip` | "Stream width mismatch" | Compile-time equal-N check | `test_banned_stream_width_mismatch.m` ✓ |
 | Context exceeding `ContextCap` | "Context cap exceeded — compile error" | Pre-banked BRAM arenas (`vstream_kv_arena_def`) | `test_banned_context_overflow.m` / `test_banned_kv_arena_overflow.m` ✓ |
-| Direct or transitive runtime multiplication/division in `objc_hw_kernel` | "ternary datapaths must use 0 DSPs" | Shift/CMUX/popcount arithmetic (`<vstd/ternary.h>`) | `test_banned_zero_dsp_helper_mul.m` ✓ |
-| Indirect (fn-ptr/block) or bodyless `extern` call reachable from `objc_hw_kernel` | "closed-world 0-DSP verification requires statically visible callee bodies" | Direct statically defined helpers or `vconstexpr` | `test_banned_hw_kernel_fnptr_call.m`, `test_banned_hw_kernel_extern_call.m`, `valid_objc_hw_kernel_fnptr_call.m`, `valid_objc_hw_kernel_extern_call.m` ✓ |
+| Direct or transitive runtime multiplication/division in `veriObjC(hw_kernel)` | "ternary datapaths must use 0 DSPs" | Shift/CMUX/popcount arithmetic (`<vstd/ternary.h>`) | `test_banned_zero_dsp_helper_mul.m` ✓ |
+| Indirect (fn-ptr/block) or bodyless `extern` call reachable from `veriObjC(hw_kernel)` | "closed-world 0-DSP verification requires statically visible callee bodies" | Direct statically defined helpers or `vconstexpr` | `test_banned_hw_kernel_fnptr_call.m`, `test_banned_hw_kernel_extern_call.m`, `valid_objc_hw_kernel_fnptr_call.m`, `valid_objc_hw_kernel_extern_call.m` ✓ |
 
 ---
 

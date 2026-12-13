@@ -4,42 +4,45 @@
 
 To show its power, this example implements a Network Packet Processor designed to run inside an OS Kernel or a real-time network card (NIC). It showcases low-level pointer management, C99 Flexible Array Members, ownership tracking, and sealed object-oriented hierarchies.
 
+> **Note:** The sketches below illustrate the conceptual design using canonical `veriObjC(...)` annotations and trailing Objective-C method placement. For complete, CI-compiled runnable implementations, see [`examples/`](../examples/) (including [`sealed_synth_hierarchy.m`](../examples/sealed_synth_hierarchy.m), [`ternary_glu_block.m`](../examples/ternary_glu_block.m), and [`lowlatency/pipeline_oo.m`](../examples/lowlatency/pipeline_oo.m)).
+
 ```objc
-#import <stdint.h>
-#import <stdbool.h>
+#include "veriobjc_runtime.h"
+#include <rt/dispatch.h>
 
-// Compile-time constraints leveraging modern C23
-constexpr float PI = 3.14159265f;
-constexpr uint32_t SAMPLE_RATE = 44100;
-
-typedef struct {
-    float frequency;
-    float phase;
+typedef struct veriObjC(flat) {
+    int32_t phase_q16;
+    int32_t step_q16;
 } SynthState;
 
-void VeriObjC_ScopeRelease(void *objRef);
-#define @scoped __attribute__((cleanup(VeriObjC_ScopeRelease))) auto
-
-__attribute__((objc_sealed))
+__attribute__((objc_root_class))
+veriObjC(sealed)
 @interface AudioNode {
-@public
+@private
     bool isActive;
 }
-- (float)processNextSample:(SynthState *)state;
+- (int32_t)processNextSample:(SynthState *)state veriObjC(nolatency);
 @end
 
-__attribute__((objc_sealed))
+veriObjC(sealed, final)
 @interface SineOscillator : AudioNode {
-@public
-    float amplitude;
+@private
+    int32_t amplitude_q16;
 }
-- (float)processNextSample:(SynthState *)state;
+- (int32_t)processNextSample:(SynthState *)state veriObjC(nolatency);
+@end
+
+@implementation AudioNode
+- (int32_t)processNextSample:(SynthState *)state veriObjC(nolatency) {
+    (void)state;
+    return 0;
+}
 @end
 
 @implementation SineOscillator
-- (float)processNextSample:(SynthState *)state {
-    auto sample = __builtin_sinf(state->phase) * amplitude;
-    state->phase += (2.0f * PI * state->frequency) / (float)SAMPLE_RATE;
+- (int32_t)processNextSample:(SynthState *)state veriObjC(nolatency) {
+    int32_t sample = (state->phase_q16 * self->amplitude_q16) >> 16;
+    state->phase_q16 += state->step_q16;
     return sample;
 }
 @end
@@ -59,22 +62,22 @@ A market-data parser in the VeriObjC dialect. Scratch lives on a compiler-assign
 #import <vstd/string.h>  // vstring_view: non-owning, bounded
 
 // Parsed instrument reference — a value type: flat, contiguous, channel-crossable.
-typedef struct {
+typedef struct veriObjC(flat) {
     uint32_t instrumentId;
     uint64_t symbol[4];     // inline fixed string: no pointers anywhere
     uint32_t priceTicks;    // fixed-point price in venue tick units
     uint32_t qty;
 } InstrumentRef;
 
-__attribute__((objc_sealed))
+veriObjC(sealed)
 @interface MarketDataParser : VeriObject
 - (uint32_t)parseInto:(vpool<InstrumentRef> *)out       // recycled slots
-                 from:(vstring_view)wire;               // zero-copy view of the DMA buffer
+                 from:(vstring_view)wire veriObjC(nolatency); // zero-copy view of the DMA buffer
 @end
 
 @implementation MarketDataParser
-- (uint32_t)parseInto:(vpool<InstrumentRef> *)out from:(vstring_view)wire {
-    @arena(Scratch) {                              // compiler-assigned data stack
+- (uint32_t)parseInto:(vpool<InstrumentRef> *)out from:(vstring_view)wire veriObjC(nolatency) {
+    VERIOBJC_SCOPED_STACK(&scratch_stack);         // compiler-assigned data stack
         vstack_array<char> tokens = {};            // ONE resizable value per stack
 
         // Split the wire format. Growth is a pointer bump; nothing moves.
@@ -105,7 +108,6 @@ __attribute__((objc_sealed))
 
         // No frees here: the data stack resets with one store at scope exit.
         return count;
-    }
 }
 @end
 
@@ -141,17 +143,17 @@ consteval auto LATENCY = clog2(WIDTH);   // 9 reduce stages — computed, not gu
 typedef Stream<Bits(8), WIDTH> Activation;   // 512 wires, every cycle
 typedef Stream<Bits(2), WIDTH> TernaryW;     // 2 bits per weight, 4 per byte
 
-__attribute__((objc_sealed))
+veriObjC(sealed, final)
 @interface TernaryGLU : VeriObject
 - (Activation)apply:(Activation)x
-             prev:(RegisterDelay<WIDTH>)prev     // token shift = register depth
-             gate:(vspan<const TernaryW>)W_gate   // BRAM-pinned, verified on load
-             up:(vspan<const TernaryW>)W_up;
+              prev:(RegisterDelay<WIDTH>)prev     // token shift = register depth
+              gate:(vspan<const TernaryW>)W_gate   // BRAM-pinned, verified on load
+                up:(vspan<const TernaryW>)W_up veriObjC(hw_kernel);
 @end
 
 @implementation TernaryGLU
 - (Activation)apply:(Activation)x prev:(RegisterDelay<WIDTH>)prev
-             gate:(vspan<const TernaryW>)W_gate up:(vspan<const TernaryW>)W_up {
+              gate:(vspan<const TernaryW>)W_gate up:(vspan<const TernaryW>)W_up veriObjC(hw_kernel) {
     // Token shift: yesterday's stream, one register deep. No memory, no copy.
     Activation shifted = mux(USE_PREV, prev, x);
 

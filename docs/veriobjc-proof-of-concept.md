@@ -152,7 +152,7 @@ public:
             return true;
         }
 
-        // Verify if the receiver class possesses our custom __attribute__((objc_sealed))
+        // Verify if the receiver class possesses veriObjC(sealed) (lowered to AnnotateAttr "objc_sealed")
         if (!ReceiverClass->hasAttr<AnnotateAttr>()) {
             // Note: In a production PoC, you would parse a custom attribute handler. 
             // For the boilerplate, we verify class sealing completeness here.
