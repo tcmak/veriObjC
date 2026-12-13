@@ -229,11 +229,11 @@ Done when: every gate above can fail, demonstrated by its injected-regression te
 
 The flagship is the dogfooding evidence for the Stable tier, and it is thinner than "HFT feed handler" suggests: its feed is six struct literals, and nothing parses bytes. This step makes the 7b v1 evidence effectively v1.5.
 
-- [ ] **Parse bytes.** Replace the fixed-struct decoder input with a byte buffer: length and type fields, endianness, bounds checks. Add negative tests for truncated, oversized and unknown-type frames.
-- [ ] **A real feed.** Generate a deterministic, seeded feed of thousands of messages, including cancels of unknown orders, duplicate ids and bursts that fill the book.
-- [ ] **Capacity behaviour.** Covered by step 2 of the object-style plan; confirm the nine-order test runs against the larger feed too.
-- [ ] **Re-run the evidence.** Regenerate the golden journal fixtures and the Phase 7b gate evidence on the thicker app. Keep the old goldens in the tree until the new ones pass bit-exact.
-- [ ] **Revisit the promotions.** Check each header promoted on the 7b evidence against the new results.
+- [x] **Parse bytes.** Replace the fixed-struct decoder input with a byte buffer: length and type fields, endianness, bounds checks. Add negative tests for truncated, oversized and unknown-type frames.
+- [x] **A real feed.** Generate a deterministic, seeded feed of thousands of messages, including cancels of unknown orders, duplicate ids and bursts that fill the book.
+- [x] **Capacity behaviour.** Covered by step 2 of the object-style plan; confirm the nine-order test runs against the larger feed too.
+- [x] **Re-run the evidence.** Regenerate the golden journal fixtures and the Phase 7b gate evidence on the thicker app. Keep the old goldens in the tree until the new ones pass bit-exact.
+- [x] **Revisit the promotions.** Check each header promoted on the 7b evidence against the new results.
 
 Done when: the reference run decodes bytes, processes at least 1,000 messages, and replays bit-exact. *(13 Dec decision: upgrade `pipeline_oo.m`/`Hft*`, retire `feed_book_pipeline_compat_v1.h` in its own commit with a CI grep guard once new goldens pass bit-exact, freeze `pipeline.m` as the C-callback-surface canary, and freeze `docs/phase-7f4-object-vs-callback-comparison.md` as `v1-vs-v1`.)*
 

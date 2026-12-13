@@ -16,7 +16,6 @@
 //      back-pressure preserving `rx_ring` byte frames until cold drain completes.
 
 #include "feed_book_pipeline_oo.h"
-#include "feed_book_pipeline_compat_v1.h"
 #include "pipeline_platform_shims.h"
 
 #if defined(VERIOBJC_EXAMPLE_MAIN) && !defined(VERIOBJC_BAREMETAL_BUILD)
@@ -279,9 +278,9 @@ static int check_nine_concurrent_orders_(void) {
         return HFT_OO_RC_NINE_SNAPSHOT_MISMATCH;
     }
 
-    uint8_t compat_buf[256] veriObjC(aligned(8));
-    size_t compat_written = 0u;
-    if (hft_oo_compat_v1_serialize_state(pipeline, compat_buf, sizeof(compat_buf), &compat_written)) {
+    uint8_t small_buf[256] veriObjC(aligned(8));
+    size_t small_written = 0u;
+    if ([pipeline serializeStateVobj:small_buf cap:sizeof(small_buf) written:&small_written]) {
         return HFT_OO_RC_NINE_COMPAT_OVERFLOW_NOT_CAUGHT;
     }
 

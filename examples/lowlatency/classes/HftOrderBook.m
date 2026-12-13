@@ -375,10 +375,6 @@ veriObjC(steady_begin);
     return self->unknown_trade_count;
 }
 
-- (uint32_t)slotCountUsed veriObjC(nolatency) {
-    return vblocklist_len(&self->orders);
-}
-
 - (bool)pollExpiredAt:(vticks)now
           outOrderIds:(uint64_t *)out_ids
            maxExpired:(uint32_t)cap
@@ -414,20 +410,6 @@ veriObjC(steady_begin);
         due_count++;
     }
     *out_expired = due_count;
-    return true;
-}
-
-- (bool)readOrderSlotAt:(uint32_t)idx
-               outOrder:(struct hft_book_order *)out_order veriObjC(nolatency) {
-    if (!out_order || idx >= vblocklist_len(&self->orders)) {
-        return false;
-    }
-    const struct hft_book_order *ord =
-        (const struct hft_book_order *)vblocklist_at(&self->orders, idx);
-    if (!ord) {
-        return false;
-    }
-    *out_order = *ord;
     return true;
 }
 
@@ -516,20 +498,6 @@ veriObjC(steady_end);
             ._pad        = 0ULL
         };
     }
-    return true;
-}
-
-- (bool)restoreRawOrderSlot:(struct hft_book_order)ord
-             tradedNotional:(uint64_t)notional
-               expiredCount:(uint16_t)expired veriObjC(cold) {
-    struct hft_book_order *slot = vblocklist_push_slot(&self->orders);
-    if (!slot) {
-        return false;
-    }
-    *slot                 = ord;
-    slot->timer_slot      = HFT_TIMER_NONE;
-    self->traded_notional = notional;
-    self->expired_count   = expired;
     return true;
 }
 

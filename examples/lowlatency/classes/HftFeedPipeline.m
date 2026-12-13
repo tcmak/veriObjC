@@ -136,18 +136,6 @@ veriObjC(steady_begin);
     return self->audit ? [self->audit coldPersistedLots] : 0ULL;
 }
 
-- (HftOrderBook *)orderBook veriObjC(pure, nolatency) {
-    return self->book;
-}
-
-- (HftLedger *)eventLedger veriObjC(pure, nolatency) {
-    return self->ledger;
-}
-
-- (vticks)currentClockTicks veriObjC(nolatency) {
-    return self->clock_obj ? [self->clock_obj now] : (vticks){ .raw = 0ULL };
-}
-
 veriObjC(nolatency)
 static inline void hft_pipeline_stamp_ledger_summary_(
     HftLedger *ledger,

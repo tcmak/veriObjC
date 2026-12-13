@@ -75,11 +75,6 @@ veriObjC(sealed, final)
 - (bool)drainColdAuditWithWait:(struct hft_oo_cold_wait_config *)wait_cfg
                     outDrained:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking);
 - (bool)drainColdAuditOnce:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking);
-
-// Compat-V1 hooks only — delete with `feed_book_pipeline_compat_v1.h` in Tasks 7f.8 / 7f.9:
-- (HftOrderBook *)orderBook veriObjC(pure, nolatency);
-- (HftLedger *)eventLedger veriObjC(pure, nolatency);
-- (vticks)currentClockTicks veriObjC(nolatency);
 @end
 
 veriObjC(cold, effect_io)

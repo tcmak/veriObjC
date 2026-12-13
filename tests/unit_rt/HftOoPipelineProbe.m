@@ -1,6 +1,5 @@
 #include "HftOoPipelineProbe.h"
 #include "../../examples/lowlatency/feed_book_pipeline_oo.h"
-#include "../../examples/lowlatency/feed_book_pipeline_compat_v1.h"
 #include <host/journal_replay.h>
 
 // --- Shared Replay Verification Helpers (Eliminating 11-Site Probe Duplication)
@@ -343,10 +342,10 @@ bool hft_oo_probe_run_nine_orders_and_replay(
     out_rep->live_active_orders  = live_snap.active_order_count;
     out_rep->live_best_bid_ticks = live_snap.best_bid_ticks;
 
-    uint8_t compat_buf[256] veriObjC(aligned(8));
-    size_t compat_len = 0u;
-    out_rep->compat_v1_rejected_truncation =
-        !hft_oo_compat_v1_serialize_state(pipeline, compat_buf, sizeof(compat_buf), &compat_len);
+    uint8_t small_buf[256] veriObjC(aligned(8));
+    size_t small_len = 0u;
+    out_rep->serialize_rejected_undersized_buf =
+        ![pipeline serializeStateVobj:small_buf cap:sizeof(small_buf) written:&small_len];
 
     static uint8_t final_vobj[2048] veriObjC(aligned(8));
     size_t final_len = 0u;
@@ -466,14 +465,37 @@ bool hft_oo_probe_run_full_book_and_journal_error_checks(
         out_rep->replayed_active_orders = replay_st.summary.active_order_count;
     }
 
-    HftBookAddResult direct_res = [[pipeline orderBook] addOrder:(struct hft_ev_add_payload){
-                                                                     .order_id    = 9997ULL,
-                                                                     .ttl_ticks   = 0ULL,
-                                                                     .price_ticks = 9102u,
-                                                                     .qty_lots    = 15u }
-                                                            side:HFT_SIDE_BID
-                                                              at:(vticks){ .raw = 8050ULL }];
-    out_rep->direct_add_when_full_returned_err = !vresult_is_ok(direct_res);
+    {
+        static uint8_t direct_mem[8192] veriObjC(aligned(64));
+        struct veriobjc_stack direct_arena;
+        veriobjc_stack_init(&direct_arena, direct_mem, sizeof(direct_mem));
+        HftOrderBook *direct_book = veriobjc_alloc_sealed(HftOrderBook, &direct_arena);
+        if (!direct_book || ![direct_book initWithArena:&direct_arena startTick:(vticks){ .raw = 8000ULL }]) {
+            return false;
+        }
+        for (uint32_t idx = 0u; idx < HFT_OO_MAX_ORDERS; ++idx) {
+            HftBookAddResult ar = [direct_book addOrder:(struct hft_ev_add_payload){
+                                                            .order_id    = 1000ULL + (uint64_t)idx,
+                                                            .ttl_ticks   = 0ULL,
+                                                            .price_ticks = 9000u + idx,
+                                                            .qty_lots    = 10u }
+                                                   side:HFT_SIDE_BID
+                                                     at:(vticks){ .raw = 8010ULL }];
+            if (!vresult_is_ok(ar)) {
+                return false;
+            }
+            (void)vresult_unwrap_checked(ar);
+        }
+        HftBookAddResult direct_res = [direct_book addOrder:(struct hft_ev_add_payload){
+                                                                .order_id    = 9997ULL,
+                                                                .ttl_ticks   = 0ULL,
+                                                                .price_ticks = 9102u,
+                                                                .qty_lots    = 15u }
+                                                       side:HFT_SIDE_BID
+                                                         at:(vticks){ .raw = 8050ULL }];
+        out_rep->direct_add_when_full_returned_err =
+            (!vresult_is_ok(direct_res) && direct_res.err == HFT_BOOK_ERR_CAPACITY_FULL);
+    }
 
     for (uint32_t step = 0u; step < HFT_OO_JOURNAL_RECORD_CAP + 8u; ++step) {
         [vclk advanceBy:1ULL];
@@ -921,6 +943,43 @@ bool hft_oo_probe_sweep_b8_error_protocol(struct hft_oo_probe_b8_report *out_rep
     }
 
     {
+        static uint8_t book_mem[8192] veriObjC(aligned(64));
+        struct veriobjc_stack book_arena;
+        veriobjc_stack_init(&book_arena, book_mem, sizeof(book_mem));
+        HftOrderBook *book = veriobjc_alloc_sealed(HftOrderBook, &book_arena);
+        if (!book || ![book initWithArena:&book_arena startTick:(vticks){ .raw = 1000ULL }]) {
+            return false;
+        }
+        HftBookOpResult unk_tr = [book tradeOrder:(struct hft_ev_trade_payload){
+            .order_id = 404ULL, .price_ticks = 10000u, .qty_lots = 10u }];
+        out_rep->unknown_trade_err = !vresult_is_ok(unk_tr) ? unk_tr.err : 0u;
+
+        out_rep->null_snapshot_returned_false =
+            ![book computeSnapshot:(struct hft_book_snapshot_v1 *)NULL];
+        struct hft_book_snapshot_v1 valid_snap;
+        out_rep->valid_snapshot_returned_true =
+            [book computeSnapshot:&valid_snap];
+
+        HftBookAddResult seed_add = [book addOrder:(struct hft_ev_add_payload){
+                                                       .order_id    = 1ULL,
+                                                       .ttl_ticks   = 0ULL,
+                                                       .price_ticks = 10000u,
+                                                       .qty_lots    = 25u }
+                                              side:HFT_SIDE_BID
+                                                at:(vticks){ .raw = 1005ULL }];
+        if (!vresult_is_ok(seed_add)) {
+            return false;
+        }
+        (void)vresult_unwrap_checked(seed_add);
+
+        HftBookOpResult ok_tr = [book tradeOrder:(struct hft_ev_trade_payload){
+            .order_id = 1ULL, .price_ticks = 10000u, .qty_lots = 7u }];
+        if (vresult_is_ok(ok_tr)) {
+            out_rep->matched_trade_lots = vresult_unwrap_checked(ok_tr);
+        }
+    }
+
+    {
         static uint8_t arena_backing[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
         varena_cap boot_cap;
         struct veriobjc_stack boot_arena;
@@ -938,17 +997,6 @@ bool hft_oo_probe_sweep_b8_error_protocol(struct hft_oo_probe_b8_report *out_rep
             return false;
         }
 
-        HftOrderBook *book = [pipeline orderBook];
-        HftBookOpResult unk_tr = [book tradeOrder:(struct hft_ev_trade_payload){
-            .order_id = 404ULL, .price_ticks = 10000u, .qty_lots = 10u }];
-        out_rep->unknown_trade_err = !vresult_is_ok(unk_tr) ? unk_tr.err : 0u;
-
-        out_rep->null_snapshot_returned_false =
-            ![book computeSnapshot:(struct hft_book_snapshot_v1 *)NULL];
-        struct hft_book_snapshot_v1 valid_snap;
-        out_rep->valid_snapshot_returned_true =
-            [book computeSnapshot:&valid_snap];
-
         for (uint32_t k = 0u; k < HFT_OO_JOURNAL_RECORD_CAP + 8u; ++k) {
             [vclk advanceBy:1ULL];
             HftStepResult st = [pipeline hotStep:(struct hft_wire_frame){
@@ -960,12 +1008,6 @@ bool hft_oo_probe_sweep_b8_error_protocol(struct hft_oo_probe_b8_report *out_rep
                 out_rep->journal_full_step_err = st.err;
                 break;
             }
-        }
-
-        HftBookOpResult ok_tr = [book tradeOrder:(struct hft_ev_trade_payload){
-            .order_id = 1ULL, .price_ticks = 10000u, .qty_lots = 7u }];
-        if (vresult_is_ok(ok_tr)) {
-            out_rep->matched_trade_lots = vresult_unwrap_checked(ok_tr);
         }
     }
 

@@ -68,6 +68,19 @@ if [ -e "$REPO_ROOT/examples/lowlatency/classes/hft_oo_unity.m" ]; then
     echo "[FAIL] Task 7f.6b requires examples/lowlatency/classes/hft_oo_unity.m to remain retired!"
     exit 1
 fi
+if [ -e "$REPO_ROOT/examples/lowlatency/feed_book_pipeline_compat_v1.h" ]; then
+    echo "[FAIL] Task 7f.8 requires examples/lowlatency/feed_book_pipeline_compat_v1.h to remain retired!"
+    exit 1
+fi
+if grep -rn --exclude="run_examples_smoke_test.sh" "feed_book_pipeline_compat_v1\.h" \
+        "$REPO_ROOT/examples" "$REPO_ROOT/tests" "$REPO_ROOT/rt" "$REPO_ROOT/vstd" \
+        "$REPO_ROOT/sys0" "$REPO_ROOT/hw" "$REPO_ROOT/host" >/dev/null 2>&1; then
+    echo "[FAIL] Task 7f.8 CI guard: found remaining reference(s) to retired feed_book_pipeline_compat_v1.h!"
+    grep -rn --exclude="run_examples_smoke_test.sh" "feed_book_pipeline_compat_v1\.h" \
+        "$REPO_ROOT/examples" "$REPO_ROOT/tests" "$REPO_ROOT/rt" "$REPO_ROOT/vstd" \
+        "$REPO_ROOT/sys0" "$REPO_ROOT/hw" "$REPO_ROOT/host"
+    exit 1
+fi
 HFT_OO_CLASS_NAMES=(
     "HftOrderBook"
     "HftLedger"

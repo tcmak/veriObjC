@@ -333,7 +333,7 @@ TEST(LowLatencyPipelineTests, ObjectStyleOrderBookNineOrdersFullBookRejectionAnd
     CHECK_EQUAL(10099u, nine_rep.live_best_bid_ticks);
     CHECK_EQUAL(9u, nine_rep.replayed_active_orders);
     CHECK_EQUAL(10099u, nine_rep.replayed_best_bid_ticks);
-    CHECK_TRUE(nine_rep.compat_v1_rejected_truncation);
+    CHECK_TRUE(nine_rep.serialize_rejected_undersized_buf);
     CHECK_TRUE(nine_rep.full_replay_ok);
     CHECK_TRUE(nine_rep.ckpt_replay_ok);
     CHECK_EQUAL(1u, nine_rep.full_state_builds);

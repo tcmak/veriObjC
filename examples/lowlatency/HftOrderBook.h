@@ -50,12 +50,4 @@ veriObjC(sealed, final)
 // rather than re-arming live TTL deadlines (live failover restart requires a v2 expiry schema).
 - (bool)restoreFromPersistedState:(const struct hft_oo_persisted_state *)state
                            atTick:(vticks)tick veriObjC(cold);
-
-// Compat-V1 hooks only — delete with `feed_book_pipeline_compat_v1.h` in Tasks 7f.8 / 7f.9:
-- (uint32_t)slotCountUsed veriObjC(nolatency);
-- (bool)readOrderSlotAt:(uint32_t)idx
-               outOrder:(struct hft_book_order *)out_order veriObjC(nolatency);
-- (bool)restoreRawOrderSlot:(struct hft_book_order)ord
-             tradedNotional:(uint64_t)notional
-               expiredCount:(uint16_t)expired veriObjC(cold);
 @end
