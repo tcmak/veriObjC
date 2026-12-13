@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Task 7d.3: Automated Diagnostic & Ban-Registry Compliance Verifier.
+"""Tasks 7d.3 & 7u.5: Automated Diagnostic & Ban-Registry Compliance Verifier.
 
 Enforces bidirectional consistency across:
-  1. docs/spec/dialect-v0/checks.json
-  2. docs/spec/dialect-v0/generated-checks-table.md
+  1. docs/spec/dialect-v0/checks.json (including passing positive_examples)
+  2. docs/spec/dialect-v0/generated-checks-table.md & compiler/include/veriobjc/GeneratedCheckRegistry.inc
   3. tests/plugin/negative/*.m
   4. examples/banned/valid_objc_*.m
-  5. Live clang-23 + libVeriObjCPlugin.so diagnostic output
+  5. Live clang-23 + libVeriObjCPlugin.so '[<ID>] <message>' + 'VeriObjC approved replacement' notes
+  6. docs/first-week-errors.md before/after code and exact terminal diagnostics
 
 Uses Python 3 standard library modules ONLY.
 """
@@ -17,13 +18,26 @@ import argparse
 import concurrent.futures
 import copy
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-from gen_dialect_spec import load_and_validate_descriptors, render_markdown
+from gen_dialect_spec import (
+    load_and_validate_descriptors,
+    render_cpp_header,
+    render_markdown,
+)
+
+ERROR_LINE_RE = re.compile(r"(?:^|: )error: (.*)$")
+BRACKET_ID_RE = re.compile(r"^\[(VOBJC-[A-Z]+-\d{3})\] (.*)$")
+ANY_VOBJC_BRACKET_RE = re.compile(r"\[(VOBJC-[A-Z0-9-]+)\]")
+FIRST_WEEK_CASE_RE = re.compile(
+    r"<!--\s*veriobjc-error-case:\s*(VOBJC-[A-Z]+-\d{3})\s*-->([\s\S]*?)(?=<!--\s*veriobjc-error-case:|\Z)"
+)
+FENCED_BLOCK_RE = re.compile(r"```([a-zA-Z0-9_-]+)\n([\s\S]*?)```")
 
 
 def discover_clang() -> str:
@@ -88,6 +102,98 @@ def build_include_flags(repo_root: Path) -> list[str]:
     ]
 
 
+def validate_plugin_diagnostic_output(
+    output: str,
+    check_id: str,
+    rel_path: str,
+    expected_diag: str,
+    source_file: str,
+    replacement: str,
+    valid_check_ids: set[str],
+) -> tuple[bool, str]:
+    if expected_diag not in output:
+        return (
+            False,
+            f"{check_id} ({rel_path}): diagnostic drift!\n"
+            f"  Expected substring: {expected_diag!r}\n"
+            f"  Actual output:\n{output}",
+        )
+
+    for found_id in ANY_VOBJC_BRACKET_RE.findall(output):
+        if found_id not in valid_check_ids:
+            return (
+                False,
+                f"{check_id} ({rel_path}): emitted unregistered check ID [{found_id}] not in checks.json!\n"
+                f"  Actual output:\n{output}",
+            )
+
+    if not source_file.startswith("compiler/"):
+        return True, f"{check_id}:{rel_path}"
+
+    error_payloads: list[str] = []
+    for line in output.splitlines():
+        m = ERROR_LINE_RE.search(line)
+        if m:
+            error_payloads.append(m.group(1))
+
+    if not error_payloads:
+        return (
+            False,
+            f"{check_id} ({rel_path}): no 'error:' line found in plugin output!\n"
+            f"  Actual output:\n{output}",
+        )
+
+    matched_target_error = False
+    for payload in error_payloads:
+        bm = BRACKET_ID_RE.match(payload)
+        if not bm:
+            return (
+                False,
+                f"{check_id} ({rel_path}): plugin error line missing '[<ID>] ' prefix!\n"
+                f"  Offending error payload: {payload!r}\n"
+                f"  Actual output:\n{output}",
+            )
+        emitted_id, msg_body = bm.group(1), bm.group(2)
+        if emitted_id not in valid_check_ids:
+            return (
+                False,
+                f"{check_id} ({rel_path}): plugin error carries unknown ID [{emitted_id}]!\n"
+                f"  Actual output:\n{output}",
+            )
+        if emitted_id == check_id and expected_diag in msg_body:
+            matched_target_error = True
+
+    if not matched_target_error:
+        return (
+            False,
+            f"{check_id} ({rel_path}): no '[{check_id}] <message>' error line matched {expected_diag!r}!\n"
+            f"  Actual output:\n{output}",
+        )
+
+    clean_repl = replacement.strip()
+    if clean_repl:
+        expected_note = (
+            f"note: VeriObjC approved replacement: {clean_repl} "
+            f"(see 'veriobjc-cc --explain {check_id}')"
+        )
+        if expected_note not in output:
+            return (
+                False,
+                f"{check_id} ({rel_path}): missing approved replacement note!\n"
+                f"  Expected note: {expected_note!r}\n"
+                f"  Actual output:\n{output}",
+            )
+    else:
+        if "note: VeriObjC approved replacement:" in output:
+            return (
+                False,
+                f"{check_id} ({rel_path}): emitted non-empty approved replacement note for empty replacement!\n"
+                f"  Actual output:\n{output}",
+            )
+
+    return True, f"{check_id}:{rel_path}"
+
+
 def verify_single_file(
     clang_bin: str,
     plugin_path: Path,
@@ -95,8 +201,11 @@ def verify_single_file(
     check_id: str,
     rel_path: str,
     expected_diag: str,
+    source_file: str,
+    replacement: str,
     extra_plugin_args: list[str],
     is_corpus: bool,
+    valid_check_ids: set[str],
 ) -> tuple[bool, str]:
     src_path = repo_root / rel_path
     inc_flags = build_include_flags(repo_root)
@@ -159,14 +268,124 @@ def verify_single_file(
             False,
             f"{check_id} ({rel_path}): unexpectedly SUCCEEDED under veriobjc-check!",
         )
-    if expected_diag not in proc.stdout:
+    return validate_plugin_diagnostic_output(
+        proc.stdout,
+        check_id,
+        rel_path,
+        expected_diag,
+        source_file,
+        replacement,
+        valid_check_ids,
+    )
+
+
+def verify_first_week_errors_doc(
+    clang_bin: str,
+    plugin_path: Path,
+    repo_root: Path,
+    checks_by_id: dict[str, dict],
+) -> tuple[bool, str]:
+    doc_path = repo_root / "docs" / "first-week-errors.md"
+    if not doc_path.is_file():
+        return False, f"Missing first-week diagnostics guide: {doc_path.relative_to(repo_root)}"
+
+    content = doc_path.read_text(encoding="utf-8")
+    cases = FIRST_WEEK_CASE_RE.findall(content)
+    if len(cases) < 10:
         return (
             False,
-            f"{check_id} ({rel_path}): diagnostic drift!\n"
-            f"  Expected substring: {expected_diag!r}\n"
-            f"  Actual output:\n{proc.stdout}",
+            f"docs/first-week-errors.md has {len(cases)} veriobjc-error-case sections; expected >= 10",
         )
-    return True, f"{check_id}:{rel_path}"
+
+    inc_flags = build_include_flags(repo_root)
+    seen_case_ids: set[str] = set()
+
+    with tempfile.TemporaryDirectory(prefix="veriobjc_first_week_") as tmp_dir:
+        tmp_root = Path(tmp_dir)
+        for cid, section_body in cases:
+            if cid not in checks_by_id:
+                return False, f"docs/first-week-errors.md references unknown check ID {cid}"
+            if cid in seen_case_ids:
+                return False, f"docs/first-week-errors.md has duplicate case for {cid}"
+            seen_case_ids.add(cid)
+
+            blocks = FENCED_BLOCK_RE.findall(section_body)
+            if len(blocks) != 3 or [b[0] for b in blocks] != ["objc", "text", "objc"]:
+                return (
+                    False,
+                    f"docs/first-week-errors.md case {cid}: expected exact fenced block sequence "
+                    "['objc' (before), 'text' (diagnostic), 'objc' (after)]",
+                )
+
+            before_src, expected_term, after_src = blocks[0][1], blocks[1][1].strip(), blocks[2][1]
+            entry = checks_by_id[cid]
+            extra_tokens: list[str] = []
+            for arg in entry.get("extra_plugin_args", []):
+                extra_tokens.extend(["-Xclang", "-plugin-arg-veriobjc-check", "-Xclang", arg])
+
+            snippet_file = tmp_root / "snippet.m"
+            snippet_file.write_text(before_src, encoding="utf-8")
+            base_cmd = [
+                clang_bin,
+                "-std=gnu23",
+                "-fblocks",
+                "-fobjc-exceptions",
+                "-Wno-objc-root-class",
+                "-Xclang",
+                "-load",
+                "-Xclang",
+                str(plugin_path),
+                "-Xclang",
+                "-add-plugin",
+                "-Xclang",
+                "veriobjc-check",
+                *extra_tokens,
+                *inc_flags,
+            ]
+            before_proc = subprocess.run(
+                [*base_cmd, "-fsyntax-only", "snippet.m"],
+                cwd=str(tmp_root),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                check=False,
+            )
+            if before_proc.returncode == 0:
+                return (
+                    False,
+                    f"docs/first-week-errors.md case {cid}: 'before' snippet unexpectedly compiled cleanly!",
+                )
+            if f"error: [{cid}] " not in expected_term or "note: VeriObjC approved replacement: " not in expected_term:
+                return (
+                    False,
+                    f"docs/first-week-errors.md case {cid}: documented terminal block must include "
+                    f"'error: [{cid}] ' and 'note: VeriObjC approved replacement: '",
+                )
+            for req_line in expected_term.splitlines():
+                if req_line.strip() and req_line not in before_proc.stdout:
+                    return (
+                        False,
+                        f"docs/first-week-errors.md case {cid}: documented terminal line missing from live compiler output!\n"
+                        f"  Expected line: {req_line!r}\n"
+                        f"  Live output:\n{before_proc.stdout}",
+                    )
+
+            snippet_file.write_text(after_src, encoding="utf-8")
+            after_proc = subprocess.run(
+                [*base_cmd, "-Werror", "-fsyntax-only", "snippet.m"],
+                cwd=str(tmp_root),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                check=False,
+            )
+            if after_proc.returncode != 0:
+                return (
+                    False,
+                    f"docs/first-week-errors.md case {cid}: 'after' snippet failed -Werror:\n{after_proc.stdout}",
+                )
+
+    return True, f"{len(seen_case_ids)} first-week error cases verified"
 
 
 def run_self_tests(
@@ -219,6 +438,7 @@ def run_self_tests(
             sys.exit(1)
 
     # Self-test 3: Drifted diagnostic substring must fail closed against live plugin output
+    valid_check_ids = {c["id"] for c in checks}
     ok_drift, _ = verify_single_file(
         clang_bin,
         plugin_path,
@@ -226,21 +446,106 @@ def run_self_tests(
         checks[0]["id"],
         checks[0]["plugin_negative_tests"][0],
         "VeriObjC Violation: SYNTHETIC_DRIFTED_DIAGNOSTIC_STRING_7D3",
+        checks[0]["source_file"],
+        checks[0]["replacement"],
         checks[0].get("extra_plugin_args", []),
         is_corpus=False,
+        valid_check_ids=valid_check_ids,
     )
     if ok_drift:
         print("[FAIL] Self-test 3 failed: drifted diagnostic substring was not rejected!", file=sys.stderr)
         sys.exit(1)
 
-    # Self-test 4: Generated markdown drift check
+    # Self-test 4: Generated markdown & C++ header drift check
     expected_md = render_markdown(data)
-    if (expected_md + "\nDRIFT") == expected_md:
+    expected_inc = render_cpp_header(data)
+    if (expected_md + "\nDRIFT") == expected_md or (expected_inc + "\nDRIFT") == expected_inc:
         print("[FAIL] Self-test 4 sanity error", file=sys.stderr)
         sys.exit(1)
 
+    # Self-test 5: Missing positive_examples in checks.json must fail closed
+    with tempfile.TemporaryDirectory(prefix="veriobjc_7u5_") as tmp_dir:
+        bad_pos_json = Path(tmp_dir) / "bad_pos_checks.json"
+        mutated_pos = copy.deepcopy(data)
+        mutated_pos["checks"][0]["positive_examples"] = []
+        bad_pos_json.write_text(__import__("json").dumps(mutated_pos), encoding="utf-8")
+        proc_pos = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import sys; from pathlib import Path; "
+                    f"sys.path.insert(0, {str(repo_root / 'scripts')!r}); "
+                    "from gen_dialect_spec import load_and_validate_descriptors; "
+                    f"load_and_validate_descriptors(Path({str(repo_root)!r}), Path({str(bad_pos_json)!r}))"
+                ),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            check=False,
+        )
+        if proc_pos.returncode == 0 or "positive_examples" not in proc_pos.stdout:
+            print("[FAIL] Self-test 5 failed: empty positive_examples in checks.json escaped validation!", file=sys.stderr)
+            sys.exit(1)
+
+    # Self-test 6: Missing [<ID>] prefix on plugin error line must fail closed
+    c0 = checks[0]
+    ok_no_id, _ = validate_plugin_diagnostic_output(
+        f"test.m:10:5: error: {c0['diagnostic_substring']}\n"
+        f"test.m:10:5: note: VeriObjC approved replacement: {c0['replacement']} (see 'veriobjc-cc --explain {c0['id']}')\n",
+        c0["id"],
+        "test.m",
+        c0["diagnostic_substring"],
+        "compiler/src/AstBanChecks.cpp",
+        c0["replacement"],
+        valid_check_ids,
+    )
+    if ok_no_id:
+        print("[FAIL] Self-test 6 failed: plugin error without [<ID>] prefix was not rejected!", file=sys.stderr)
+        sys.exit(1)
+
+    # Self-test 7: Unregistered [VOBJC-BOGUS-999] check ID must fail closed
+    ok_bogus_id, _ = validate_plugin_diagnostic_output(
+        f"test.m:10:5: error: [VOBJC-BOGUS-999] {c0['diagnostic_substring']}\n",
+        c0["id"],
+        "test.m",
+        c0["diagnostic_substring"],
+        "compiler/src/AstBanChecks.cpp",
+        c0["replacement"],
+        valid_check_ids,
+    )
+    if ok_bogus_id:
+        print("[FAIL] Self-test 7 failed: unregistered [VOBJC-BOGUS-999] ID was not rejected!", file=sys.stderr)
+        sys.exit(1)
+
+    # Self-test 8: Missing replacement note (non-empty) and spurious note (empty replacement) must both fail closed
+    ok_missing_note, _ = validate_plugin_diagnostic_output(
+        f"test.m:10:5: error: [{c0['id']}] {c0['diagnostic_substring']}\n",
+        c0["id"],
+        "test.m",
+        c0["diagnostic_substring"],
+        "compiler/src/AstBanChecks.cpp",
+        "Use veriObjC(sealed).",
+        valid_check_ids,
+    )
+    ok_spurious_note, _ = validate_plugin_diagnostic_output(
+        f"test.m:10:5: error: [{c0['id']}] {c0['diagnostic_substring']}\n"
+        f"test.m:10:5: note: VeriObjC approved replacement: stale (see 'veriobjc-cc --explain {c0['id']}')\n",
+        c0["id"],
+        "test.m",
+        c0["diagnostic_substring"],
+        "compiler/src/AstBanChecks.cpp",
+        "",
+        valid_check_ids,
+    )
+    if ok_missing_note or ok_spurious_note:
+        print("[FAIL] Self-test 8 failed: replacement-note presence/absence rule was not enforced!", file=sys.stderr)
+        sys.exit(1)
+
     print(
-        "[PASS] Negative self-tests 1–4 verified (orphan test, missing test path, diagnostic drift, and table drift rejected)."
+        "[PASS] Negative self-tests 1–8 verified (orphan test, missing test path, diagnostic drift, "
+        "table drift, missing positive_examples, missing/bogus [ID], and replacement-note contract rejected)."
     )
 
 
@@ -256,8 +561,9 @@ def main() -> int:
     spec_dir = repo_root / "docs" / "spec" / "dialect-v0"
     checks_path = spec_dir / "checks.json"
     table_path = spec_dir / "generated-checks-table.md"
+    inc_path = repo_root / "compiler" / "include" / "veriobjc" / "GeneratedCheckRegistry.inc"
 
-    # 1. Validate schema & generated prose table sync
+    # 1. Validate schema & generated prose table + C++ check registry header sync
     data = load_and_validate_descriptors(repo_root, checks_path)
     expected_md = render_markdown(data)
     if not table_path.is_file() or table_path.read_text(encoding="utf-8") != expected_md:
@@ -267,7 +573,18 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    print(f"[PASS] Generated spec table {table_path.relative_to(repo_root)} is in sync.")
+    expected_inc = render_cpp_header(data)
+    if not inc_path.is_file() or inc_path.read_text(encoding="utf-8") != expected_inc:
+        print(
+            f"[FAIL] {inc_path.relative_to(repo_root)} is out of sync with checks.json! "
+            "Run 'python3 scripts/gen_dialect_spec.py'.",
+            file=sys.stderr,
+        )
+        return 1
+    print(
+        f"[PASS] Generated spec table {table_path.relative_to(repo_root)} and "
+        f"{inc_path.relative_to(repo_root)} are in sync."
+    )
 
     # 2. Check bidirectional test coverage (zero orphans, zero duplicate claims)
     actual_neg_files = {
@@ -293,15 +610,19 @@ def main() -> int:
 
     # 3. Run live clang-23 + plugin diagnostic verification across all registered files
     clang_bin = discover_clang()
-    tasks: list[tuple[str, str, str, list[str], bool]] = []
+    valid_check_ids = {c["id"] for c in data["checks"]}
+    checks_by_id = {c["id"]: c for c in data["checks"]}
+    tasks: list[tuple[str, str, str, str, str, list[str], bool]] = []
     for entry in data["checks"]:
         cid = entry["id"]
         diag = entry["diagnostic_substring"]
+        src_file = entry["source_file"]
+        repl = entry["replacement"]
         extra = entry.get("extra_plugin_args", [])
         for rel in entry["plugin_negative_tests"]:
-            tasks.append((cid, rel, diag, extra, False))
+            tasks.append((cid, rel, diag, src_file, repl, extra, False))
         for rel in entry.get("ban_corpus_tests", []):
-            tasks.append((cid, rel, diag, extra, True))
+            tasks.append((cid, rel, diag, src_file, repl, extra, True))
 
     workers = min(8, os.cpu_count() or 4)
     failures: list[str] = []
@@ -315,10 +636,13 @@ def main() -> int:
                 cid,
                 rel,
                 diag,
+                src_file,
+                repl,
                 extra,
                 is_corpus,
+                valid_check_ids,
             )
-            for (cid, rel, diag, extra, is_corpus) in tasks
+            for (cid, rel, diag, src_file, repl, extra, is_corpus) in tasks
         ]
         for fut in concurrent.futures.as_completed(futs):
             passed, detail = fut.result()
@@ -331,8 +655,15 @@ def main() -> int:
         return 1
 
     print(
-        f"[PASS] All {len(tasks)} registered negative & corpus compilations emitted exact registered diagnostics."
+        f"[PASS] All {len(tasks)} registered negative & corpus compilations emitted exact '[<ID>]' + approved replacement diagnostics."
     )
+
+    # 4. Verify docs/first-week-errors.md live before/after snippets and exact terminal output
+    fw_ok, fw_detail = verify_first_week_errors_doc(clang_bin, plugin_path, repo_root, checks_by_id)
+    if not fw_ok:
+        print(f"[FAIL] {fw_detail}", file=sys.stderr)
+        return 1
+    print(f"[PASS] docs/first-week-errors.md verified ({fw_detail}).")
 
     if args.self_test:
         run_self_tests(

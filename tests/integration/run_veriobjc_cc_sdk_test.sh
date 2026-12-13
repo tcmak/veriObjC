@@ -47,7 +47,8 @@ for req_path in \
     "$TMP_SDK/include/veriobjc/sys0/mem.h" \
     "$TMP_SDK/include/veriobjc/hw/loopback.h" \
     "$TMP_SDK/include/veriobjc/host/veriobjc_host_io.h" \
-    "$TMP_SDK/include/veriobjc/host/host/smt_bridge.h"
+    "$TMP_SDK/include/veriobjc/host/host/smt_bridge.h" \
+    "$TMP_SDK/share/veriobjc/checks.json"
 do
     if [ ! -e "$req_path" ]; then
         echo "[FAIL] Missing installed SDK artifact: $req_path"
@@ -296,5 +297,79 @@ if ! grep -q "veriobjc-cc: error:.*-fobjc-runtime=gnustep" <<< "$GNUSTEP_OUT"; t
     exit 1
 fi
 echo "[PASS] -fobjc-runtime=gnustep-2.0 rejected cleanly with actionable diagnostic (rc=$GNUSTEP_RC)"
+
+# 7. Verify veriobjc-cc --explain <ID> for every checks.json entry (installed SDK & build-tree)
+python3 - "$TMP_SDK/bin/veriobjc-cc" "$BUILD_DIR/bin/veriobjc-cc" "$REPO_ROOT/docs/spec/dialect-v0/checks.json" "$TMP_WORK" <<'PY'
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+sdk_cc, build_cc, checks_json_path, work_dir = sys.argv[1:5]
+data = json.loads(Path(checks_json_path).read_text(encoding="utf-8"))
+checks = data["checks"]
+if not checks:
+    print("[FAIL] checks.json has zero checks!", file=sys.stderr)
+    sys.exit(1)
+
+for entry in checks:
+    cid = entry["id"]
+    proc = subprocess.run(
+        [sdk_cc, "--explain", cid],
+        cwd=work_dir,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        print(f"[FAIL] {sdk_cc} --explain {cid} exited {proc.returncode}:\n{proc.stdout}", file=sys.stderr)
+        sys.exit(1)
+    out = proc.stdout
+    if cid not in out or entry["summary"] not in out:
+        print(f"[FAIL] --explain {cid} missing ID or rule summary:\n{out}", file=sys.stderr)
+        sys.exit(1)
+    repl = entry["replacement"].strip()
+    if repl and repl not in out:
+        print(f"[FAIL] --explain {cid} missing approved replacement:\n{out}", file=sys.stderr)
+        sys.exit(1)
+    pos_examples = entry.get("positive_examples", [])
+    if not pos_examples:
+        print(f"[FAIL] {cid} has no positive_examples in checks.json!", file=sys.stderr)
+        sys.exit(1)
+    for pos_rel in pos_examples:
+        if pos_rel not in out:
+            print(f"[FAIL] --explain {cid} missing passing example path {pos_rel!r}:\n{out}", file=sys.stderr)
+            sys.exit(1)
+
+# Verify --explain=<ID> syntax on build-tree driver
+eq_proc = subprocess.run(
+    [build_cc, f"--explain={checks[0]['id']}"],
+    cwd=work_dir,
+    stdout=subprocess.PIPE,
+    stderr=subprocess.STDOUT,
+    text=True,
+    check=False,
+)
+if eq_proc.returncode != 0 or checks[0]["id"] not in eq_proc.stdout:
+    print(f"[FAIL] {build_cc} --explain={checks[0]['id']} failed:\n{eq_proc.stdout}", file=sys.stderr)
+    sys.exit(1)
+
+# Verify unknown ID and missing ID both exit non-zero cleanly
+for bad_args in (["--explain", "VOBJC-NOPE-999"], ["--explain"]):
+    bad_proc = subprocess.run(
+        [sdk_cc, *bad_args],
+        cwd=work_dir,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=False,
+    )
+    if bad_proc.returncode == 0 or "veriobjc-cc: error:" not in bad_proc.stdout:
+        print(f"[FAIL] Expected non-zero 'veriobjc-cc: error:' for {bad_args}, got rc={bad_proc.returncode}:\n{bad_proc.stdout}", file=sys.stderr)
+        sys.exit(1)
+
+print(f"[PASS] veriobjc-cc --explain verified across all {len(checks)} checks (installed SDK & build-tree).")
+PY
 
 echo "=== VeriObjC SDK & veriobjc-cc Gate Passed! ==="

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Generate or verify docs/spec/dialect-v0/generated-checks-table.md from checks.json.
+"""Generate or verify docs/spec/dialect-v0/generated-checks-table.md and
+compiler/include/veriobjc/GeneratedCheckRegistry.inc from checks.json.
 
-Single-source-of-truth generator for Task 7d.1 (VeriObjC Dialect Specification v0).
+Single-source-of-truth generator for Tasks 7d.1 & 7u.5 (VeriObjC Dialect Specification v0).
 Uses Python 3 standard library modules ONLY (zero external package dependencies).
 """
 
@@ -75,10 +76,12 @@ def load_and_validate_descriptors(repo_root: Path, checks_path: Path) -> dict:
         if not isinstance(src, str) or not src or not (repo_root / src).is_file():
             fail(f"{cid}: missing or nonexistent source_file {src!r}")
 
-        for str_key in ("summary", "diagnostic_substring", "replacement"):
+        for str_key in ("summary", "diagnostic_substring"):
             val = entry.get(str_key, "")
             if not isinstance(val, str) or not val.strip():
                 fail(f"{cid}: field {str_key!r} must be a non-empty string")
+        if not isinstance(entry.get("replacement"), str):
+            fail(f"{cid}: field 'replacement' must be a string")
 
         neg_tests = entry.get("plugin_negative_tests")
         if not isinstance(neg_tests, list) or not neg_tests:
@@ -102,6 +105,17 @@ def load_and_validate_descriptors(repo_root: Path, checks_path: Path) -> dict:
         if not isinstance(extra_args, list) or not all(isinstance(a, str) for a in extra_args):
             fail(f"{cid}: 'extra_plugin_args' must be a list of strings")
 
+        pos_examples = entry.get("positive_examples")
+        if not isinstance(pos_examples, list) or not pos_examples:
+            fail(f"{cid}: 'positive_examples' must be a non-empty list of passing examples/* paths")
+        if pos_examples != sorted(set(pos_examples)):
+            fail(f"{cid}: 'positive_examples' must be unique and sorted")
+        for rel in pos_examples:
+            if not isinstance(rel, str) or not rel.startswith("examples/"):
+                fail(f"{cid}: 'positive_examples' path {rel!r} must live under 'examples/'")
+            if not (repo_root / rel).is_file():
+                fail(f"{cid}: nonexistent positive_examples path {rel!r}")
+
     return data
 
 
@@ -120,6 +134,7 @@ def render_markdown(data: dict) -> str:
     total_checks = len(checks)
     all_neg = {p for c in checks for p in c["plugin_negative_tests"]}
     all_corpus = {p for c in checks for p in c.get("ban_corpus_tests", [])}
+    all_pos = {p for c in checks for p in c["positive_examples"]}
 
     stage_counts = {s: sum(1 for c in checks if c["stage"] == s) for s in VALID_STAGES}
 
@@ -129,14 +144,15 @@ def render_markdown(data: dict) -> str:
         "",
         "# 📋 VeriObjC Dialect v0 — Normative Check & Diagnostic Catalog",
         "",
-        "Generated deterministically from [`checks.json`](./checks.json) (single source of truth, Task `7d.1`).",
-        "Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).",
+        "Generated deterministically from [`checks.json`](./checks.json) (single source of truth, Tasks `7d.1` & `7u.5`).",
+        "Enforced in CI by `tests/integration/check_diag_registry.sh` (Tasks `7d.3` & `7u.5`).",
         "",
         "## Summary Metrics",
         "",
         f"- **Registered Check Descriptors:** `{total_checks}`",
         f"- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `{len(all_neg)}`",
         f"- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `{len(all_corpus)}`",
+        f"- **Bound Passing Examples (`examples/*`):** `{len(all_pos)}`",
         "- **Checks by Enforcement Stage:** "
         + ", ".join(f"`{s}`: {stage_counts[s]}" for s in VALID_STAGES if stage_counts[s] > 0),
         "",
@@ -149,9 +165,9 @@ def render_markdown(data: dict) -> str:
         lines.append(f"## {CATEGORY_TITLES[cat]} ({len(cat_checks)} checks)")
         lines.append("")
         lines.append(
-            "| Check ID | Stage | Source | Normative Rule Summary | Diagnostic Substring | Negative Tests | Corpus Tests | Approved Replacement |"
+            "| Check ID | Stage | Source | Normative Rule Summary | Diagnostic Substring | Negative Tests | Corpus Tests | Passing Examples | Approved Replacement |"
         )
-        lines.append("| :--- | :---: | :--- | :--- | :--- | :--- | :--- | :--- |")
+        lines.append("| :--- | :---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
         for c in cat_checks:
             extra = (
                 f" *(flags: `{' '.join(c['extra_plugin_args'])}`)*"
@@ -164,10 +180,68 @@ def render_markdown(data: dict) -> str:
                 f"`\"{escape_md_cell(c['diagnostic_substring'])}\"` | "
                 f"{format_test_basenames(c['plugin_negative_tests'])} | "
                 f"{format_test_basenames(c.get('ban_corpus_tests', []))} | "
+                f"{format_test_basenames(c['positive_examples'])} | "
                 f"{escape_md_cell(c['replacement'])} |"
             )
         lines.append("")
 
+    return "\n".join(lines)
+
+
+def escape_cpp_string(text: str) -> str:
+    return (
+        text.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t")
+    )
+
+
+def render_cpp_header(data: dict) -> str:
+    checks: list[dict] = sorted(data["checks"], key=lambda c: c["id"])
+    lines: list[str] = [
+        "// GENERATED FILE: DO NOT EDIT MANUALLY.",
+        "// Regenerate via: python3 scripts/gen_dialect_spec.py",
+        "#pragma once",
+        "",
+        "#include <cstddef>",
+        "#include <string_view>",
+        "",
+        "namespace veriobjc {",
+        "",
+        "struct RegisteredCheckEntry {",
+        "    std::string_view Id;",
+        "    std::string_view Replacement;",
+        "};",
+        "",
+        f"inline constexpr RegisteredCheckEntry kRegisteredChecks[{len(checks)}] = {{",
+    ]
+    for c in checks:
+        cid = escape_cpp_string(c["id"])
+        repl = escape_cpp_string(c["replacement"].strip())
+        lines.append(f'    {{"{cid}", "{repl}"}},')
+    lines.extend(
+        [
+            "};",
+            "",
+            "constexpr const RegisteredCheckEntry *lookupRegisteredCheck(std::string_view Id) {",
+            "    for (const auto &Entry : kRegisteredChecks) {",
+            "        if (Entry.Id == Id) {",
+            "            return &Entry;",
+            "        }",
+            "    }",
+            "    return nullptr;",
+            "}",
+            "",
+            "constexpr bool isRegisteredCheckId(std::string_view Id) {",
+            "    return lookupRegisteredCheck(Id) != nullptr;",
+            "}",
+            "",
+            "} // namespace veriobjc",
+            "",
+        ]
+    )
     return "\n".join(lines)
 
 
@@ -189,9 +263,11 @@ def main() -> int:
     spec_dir = repo_root / "docs" / "spec" / "dialect-v0"
     checks_path = spec_dir / "checks.json"
     out_md_path = spec_dir / "generated-checks-table.md"
+    out_inc_path = repo_root / "compiler" / "include" / "veriobjc" / "GeneratedCheckRegistry.inc"
 
     data = load_and_validate_descriptors(repo_root, checks_path)
     expected_md = render_markdown(data)
+    expected_inc = render_cpp_header(data)
 
     if args.check:
         if not out_md_path.is_file():
@@ -202,16 +278,28 @@ def main() -> int:
                 f"{out_md_path} is out of date with {checks_path}; "
                 "re-run 'python3 scripts/gen_dialect_spec.py'"
             )
+        if not out_inc_path.is_file():
+            fail(f"Missing generated C++ check registry header: {out_inc_path}")
+        actual_inc = out_inc_path.read_text(encoding="utf-8")
+        if actual_inc != expected_inc:
+            fail(
+                f"{out_inc_path} is out of date with {checks_path}; "
+                "re-run 'python3 scripts/gen_dialect_spec.py'"
+            )
         print(
-            f"[PASS] {out_md_path.relative_to(repo_root)} matches "
+            f"[PASS] {out_md_path.relative_to(repo_root)} and "
+            f"{out_inc_path.relative_to(repo_root)} match "
             f"{checks_path.relative_to(repo_root)} ({len(data['checks'])} descriptors)."
         )
         return 0
 
     spec_dir.mkdir(parents=True, exist_ok=True)
+    out_inc_path.parent.mkdir(parents=True, exist_ok=True)
     out_md_path.write_text(expected_md, encoding="utf-8")
+    out_inc_path.write_text(expected_inc, encoding="utf-8")
     print(
-        f"[WROTE] {out_md_path.relative_to(repo_root)} ({len(data['checks'])} descriptors)."
+        f"[WROTE] {out_md_path.relative_to(repo_root)} and "
+        f"{out_inc_path.relative_to(repo_root)} ({len(data['checks'])} descriptors)."
     )
     return 0
 
