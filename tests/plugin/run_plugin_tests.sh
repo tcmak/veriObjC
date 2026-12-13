@@ -241,6 +241,8 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="VeriObjC Violation: Protocol"
     elif [[ "$base_name" == test_banned_use_after_move* ]] || [[ "$base_name" == test_banned_double_free* ]]; then
         EXPECTED_MSG="VeriObjC Violation: Use of consumed linear variable"
+    elif [[ "$base_name" == test_banned_escape_via_indirect_call* ]]; then
+        EXPECTED_MSG="cannot be passed to indirect function-pointer call"
     elif [[ "$base_name" == test_banned_escaping_stack_ref* ]] || [[ "$base_name" == test_banned_escape_* ]]; then
         EXPECTED_MSG="VeriObjC Violation: Escaping data-stack reference"
     elif [[ "$base_name" == test_banned_zero_dsp_helper_mul* ]]; then
@@ -642,6 +644,15 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
             for req_tok in "steady_region_unclosed_helper.h" "unmatched 'veriObjC(steady_end)'" "nested 'veriObjC(steady_begin)'" "unclosed 'veriObjC(steady_begin)'"; do
                 if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
                     echo "[FAIL] Missing expected malformed steady-region boundary token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_escape_via_indirect_call* ]]; then
+            for req_tok in "scoped_slot" "sink" "escape_stack_alloc_via_unqualified_fn_ptr" "local_wire" "ptr_cb" "view" "span_cb" "pkt" "obj_cb" "ptr_cb" "<fn-ptr>" "escape_via_conditional_fn_ptr_expr"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing expected indirect-call escape token '$req_tok' in $base_name!"
                     echo "$OUTPUT"
                     exit 1
                 fi

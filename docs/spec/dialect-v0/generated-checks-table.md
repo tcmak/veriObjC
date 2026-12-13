@@ -8,10 +8,10 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 
 ## Summary Metrics
 
-- **Registered Check Descriptors:** `72`
-- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `121`
-- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `66`
-- **Checks by Enforcement Stage:** `SEMA`: 5, `AST`: 57, `CFG`: 9, `SMT`: 1
+- **Registered Check Descriptors:** `73`
+- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `122`
+- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `67`
+- **Checks by Enforcement Stage:** `SEMA`: 5, `AST`: 57, `CFG`: 10, `SMT`: 1
 
 ---
 
@@ -41,7 +41,7 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 
 ---
 
-## B. Memory, Linear Ownership, Effects & Containers (`VOBJC-MEM-*`) (33 checks)
+## B. Memory, Linear Ownership, Effects & Containers (`VOBJC-MEM-*`) (34 checks)
 
 | Check ID | Stage | Source | Normative Rule Summary | Diagnostic Substring | Negative Tests | Corpus Tests | Approved Replacement |
 | :--- | :---: | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -78,6 +78,7 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 | `VOBJC-MEM-031` | `AST` | `AstBanChecks.cpp` | Reject Objective-C message sends whose closed-world @sealed/@final receiver hierarchy can dispatch to any implementation performing an effect or @cold call forbidden in the caller's context. | `"VeriObjC Violation: Sealed message send"` | `test_banned_sealed_clock_blocking_now.m`, `test_banned_sealed_dispatch_effects.m`, `test_banned_sealed_runloop_blocking_poll.m` | `valid_objc_sealed_dispatch_blocking_in_nolatency.m` | Keep all @sealed overrides effect-compatible with steady callers and quarantine @cold/@blocking methods to veriObjC(cold) |
 | `VOBJC-MEM-032` | `SEMA` | `AstBanChecks.cpp` | Reject aggregate InitListExpr or nested ImplicitValueInitExpr construction of opaque boot capability types (vcore_set, varena_cap, vmap_cap) outside official sys0/ runtime headers (Task 7c.2 / LG-001 static half). | `"VeriObjC Violation: Forged opaque capability aggregate initializer"` | `test_banned_cap_initlist_forgery.m` | `valid_objc_cap_initlist_forgery.m` | Construct capabilities exclusively in @cold @io boot code via sys0_boot_reserve_cores, sys0_boot_reserve_arena, sys0_boot_map_dma, or sys0_boot_map_from_arena |
 | `VOBJC-MEM-033` | `SEMA` | `AstBanChecks.cpp` | Enforce per-FileID veriObjC(steady_begin) / veriObjC(steady_end) phase-gated regions: reject malformed/unclosed/nested region bounds, any steady-region callable declaring or transitively/indirectly performing @cold/@io/@blocking/@alloc/@shared-retain/unannotated-extern/unqualified-fnptr work, and any non-capability non-deeply-const static or reference to an out-of-region mutable global (Task 7c.2 / LG-004). | `"VeriObjC Violation: Steady-region phase barrier violated"` | `test_banned_steady_region_cold_def.m`, `test_banned_steady_region_indirect_blocking.m`, `test_banned_steady_region_malformed_bounds.m`, `test_banned_steady_region_static_leak.m` | `valid_objc_steady_region_static_global_leak.m`, `valid_objc_steady_region_unannotated_cold_call.m` | Close veriObjC(steady_begin) with veriObjC(steady_end) in the same file, move @cold/@io/@blocking work to boot/cold regions, and pass mutable state via parameters/ivars or sealed capabilities |
+| `VOBJC-MEM-034` | `CFG` | `CfgDataflowChecks.cpp` | Reject passing scope-rooted data-stack references (VERIOBJC_SCOPED_STACK allocations, local arrays/addresses, vspan views, @sealed stack objects, or branch-joined stack pointers) into indirect function-pointer calls (Task 7f.5 / 7f.6 #4). | `"cannot be passed to indirect function-pointer call"` | `test_banned_escape_via_indirect_call.m` | `valid_objc_escape_via_indirect_call.m` | Copy reduced results into veriObjC(flat) value structs, use veriobjc_gen_pool handles, or pass outer/static (Depth 0) storage across callbacks |
 
 ---
 

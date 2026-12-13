@@ -816,6 +816,21 @@
       "replacement": "Close veriObjC(steady_begin) with veriObjC(steady_end) in the same file, move @cold/@io/@blocking work to boot/cold regions, and pass mutable state via parameters/ivars or sealed capabilities"
     },
     {
+      "id": "VOBJC-MEM-034",
+      "category": "memory_ownership",
+      "stage": "CFG",
+      "source_file": "compiler/src/CfgDataflowChecks.cpp",
+      "summary": "Reject passing scope-rooted data-stack references (VERIOBJC_SCOPED_STACK allocations, local arrays/addresses, vspan views, @sealed stack objects, or branch-joined stack pointers) into indirect function-pointer calls (Task 7f.5 / 7f.6 #4).",
+      "diagnostic_substring": "cannot be passed to indirect function-pointer call",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_escape_via_indirect_call.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_escape_via_indirect_call.m"
+      ],
+      "replacement": "Copy reduced results into veriObjC(flat) value structs, use veriobjc_gen_pool handles, or pass outer/static (Depth 0) storage across callbacks"
+    },
+    {
       "id": "VOBJC-META-001",
       "category": "metaprogramming_contracts",
       "stage": "AST",

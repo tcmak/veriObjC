@@ -556,6 +556,7 @@ STOCK_CLANG_DIFF_FAMILY: list[StockDiffCase] = [
     StockDiffCase("examples/cfg_branch_move_router.m"),
     StockDiffCase("examples/fn_effect_kit_callbacks.m"),
     StockDiffCase("examples/hello_uart.m"),
+    StockDiffCase("examples/indirect_call_escape_quarantine.m"),
     StockDiffCase("examples/hello_world.m"),
     StockDiffCase("examples/journal_checkpoint_replay.m"),
     StockDiffCase("examples/journal_ring_replay.m"),

@@ -228,6 +228,9 @@ for corpus_file in "$REPO_ROOT"/examples/banned/valid_objc_*.m; do
         valid_objc_steady_region_static_global_leak.m)
             EXPECTED_DIAG="VeriObjC Violation: Steady-region phase barrier violated"
             ;;
+        valid_objc_escape_via_indirect_call.m)
+            EXPECTED_DIAG="cannot be passed to indirect function-pointer call"
+            ;;
         *)
             echo "[FAIL] Unmapped corpus file $base_name in Ban Registry!"
             exit 1
