@@ -383,6 +383,7 @@ static inline int32_t __veriobjc_return_err_from(int32_t err_code, const char *t
 #define _VERIOBJC_ATTR_effect_shared_retain __attribute__((annotate("objc_effect_shared_retain")))
 #define _VERIOBJC_ATTR_sealed               __attribute__((annotate("objc_sealed")))
 #define _VERIOBJC_ATTR_final                __attribute__((annotate("objc_final")))
+#define _VERIOBJC_ATTR_abstract             __attribute__((annotate("objc_abstract")))
 #define _VERIOBJC_ATTR_consumed             __attribute__((annotate("objc_consumed")))
 #define _VERIOBJC_ATTR_flat                 __attribute__((annotate("objc_flat")))
 #define _VERIOBJC_ATTR_partitioned          __attribute__((annotate("objc_partitioned"), aligned(64)))

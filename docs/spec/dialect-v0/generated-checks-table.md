@@ -8,15 +8,15 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Tasks `7d.3` & `7u
 
 ## Summary Metrics
 
-- **Registered Check Descriptors:** `76`
-- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `132`
-- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `75`
-- **Bound Passing Examples (`examples/*`):** `43`
-- **Checks by Enforcement Stage:** `SEMA`: 6, `AST`: 59, `CFG`: 10, `SMT`: 1
+- **Registered Check Descriptors:** `77`
+- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `134`
+- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `76`
+- **Bound Passing Examples (`examples/*`):** `44`
+- **Checks by Enforcement Stage:** `SEMA`: 6, `AST`: 60, `CFG`: 10, `SMT`: 1
 
 ---
 
-## A. Dynamic Runtime & Closed-World Dispatch (`VOBJC-DYN-*`) (20 checks)
+## A. Dynamic Runtime & Closed-World Dispatch (`VOBJC-DYN-*`) (21 checks)
 
 | Check ID | Stage | Source | Normative Rule Summary | Diagnostic Substring | Negative Tests | Corpus Tests | Passing Examples | Approved Replacement |
 | :--- | :---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -40,6 +40,7 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Tasks `7d.3` & `7u
 | `VOBJC-DYN-018` | `AST` | `AstBanChecks.cpp` | Reject raw pointer casts or unchecked downcasts forging @sealed/@final object pointers without veriobjc_sealed_header. | `"VeriObjC Violation: Banned raw or unchecked pointer cast to @sealed/@final class"` | `test_banned_raw_cast_to_sealed.m`, `test_banned_sealed_alloc_bad_size_or_tag.m` | `valid_objc_raw_cast_to_sealed.m`, `valid_objc_sealed_alloc_bad_size_or_tag.m` | `sealed_mixed_scope.m` | veriobjc_alloc_sealed(Cls, stack) and safe derived-to-base upcasts |
 | `VOBJC-DYN-019` | `AST` | `AstBanChecks.cpp` | Require overriding subclass/protocol methods to explicitly restate base effect/phase constraints (veriObjC(nolatency), veriObjC(pure), veriObjC(cold), veriObjC(hw_kernel)) and forbid overrides or @implementation definitions from widening effects or @cold quarantine. | `"VeriObjC Violation: Method override contract mismatch"` | `test_banned_override_missing_effect_annotation.m` | `valid_objc_override_missing_effect_annotation.m` | `sealed_pollable_effect_dispatch.m` | Explicitly restate base/protocol veriObjC(...) constraints on every subclass override without widening effects |
 | `VOBJC-DYN-020` | `AST` | `AstBanChecks.cpp` | Enforce closed-world anonymous class extension (@interface Cls ()) invariants: must appear in the same FileID as @implementation Cls, declare only private methods (no ivars, properties, protocol conformances, or redeclarations of primary/superclass/protocol selectors), define every declared method in @implementation Cls, and be messaged exclusively within @implementation Cls. | `"VeriObjC Violation: Invalid anonymous class extension"` | `test_banned_invalid_class_extension.m`, `test_banned_private_extension_external_call.m` | `valid_objc_invalid_class_extension.m` | `private_class_extension_methods.m` | Declare private helper methods in '@interface Cls () ... @end' inside the same .m file as '@implementation Cls', implement them in '@implementation Cls', and message them only from '@implementation Cls' |
+| `VOBJC-DYN-021` | `AST` | `AstBanChecks.cpp` | Enforce compile-time veriObjC(abstract) @sealed base-class contracts: permit veriObjC(abstract) only on bodyless primary @interface methods of non-final veriObjC(sealed) classes, reject concrete @final subclasses or @implementations that omit an inherited abstract override, and reject veriobjc_alloc_sealed instantiation of abstract classes. | `"VeriObjC Violation: Abstract @sealed contract violated"` | `test_banned_abstract_interaction_meta017_mem031.m`, `test_banned_abstract_sealed_violations.m` | `valid_objc_abstract_sealed_violation.m` | `abstract_sealed_dispatch.m` | Declare abstract methods with 'veriObjC(abstract, ...)' on a non-final 'veriObjC(sealed)' base without a base body, implement every abstract selector on concrete 'veriObjC(sealed, final)' subclasses, and allocate only concrete subclasses via veriobjc_alloc_sealed |
 
 ---
 

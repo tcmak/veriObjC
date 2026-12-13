@@ -378,7 +378,8 @@
     "VOBJC-MEM-033": "Experimental",
     "VOBJC-MEM-034": "Experimental",
     "VOBJC-MEM-035": "Experimental",
-    "VOBJC-DYN-020": "Experimental"
+    "VOBJC-DYN-020": "Experimental",
+    "VOBJC-DYN-021": "Experimental"
   },
   "cli_flags": {
     "--smt-verify": "Stable",
@@ -740,6 +741,18 @@
         "plugin_tag": "objc_steady_begin",
         "checks_json_refs": [
           "VOBJC-MEM-033",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
+      },
+      {
+        "id": "abstract",
+        "tier": "Experimental",
+        "canonical_spelling": "veriObjC(abstract)",
+        "conceptual_doc_spelling": "@abstract",
+        "plugin_tag": "objc_abstract",
+        "checks_json_refs": [
+          "VOBJC-DYN-021",
           "VOBJC-META-012",
           "VOBJC-META-013"
         ]

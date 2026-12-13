@@ -366,6 +366,25 @@
       ]
     },
     {
+      "id": "VOBJC-DYN-021",
+      "category": "dynamic_dispatch",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Enforce compile-time veriObjC(abstract) @sealed base-class contracts: permit veriObjC(abstract) only on bodyless primary @interface methods of non-final veriObjC(sealed) classes, reject concrete @final subclasses or @implementations that omit an inherited abstract override, and reject veriobjc_alloc_sealed instantiation of abstract classes.",
+      "diagnostic_substring": "VeriObjC Violation: Abstract @sealed contract violated",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_abstract_interaction_meta017_mem031.m",
+        "tests/plugin/negative/test_banned_abstract_sealed_violations.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_abstract_sealed_violation.m"
+      ],
+      "replacement": "Declare abstract methods with 'veriObjC(abstract, ...)' on a non-final 'veriObjC(sealed)' base without a base body, implement every abstract selector on concrete 'veriObjC(sealed, final)' subclasses, and allocate only concrete subclasses via veriobjc_alloc_sealed",
+      "positive_examples": [
+        "examples/abstract_sealed_dispatch.m"
+      ]
+    },
+    {
       "id": "VOBJC-MEM-001",
       "category": "memory_ownership",
       "stage": "CFG",

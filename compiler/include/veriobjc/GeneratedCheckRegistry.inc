@@ -12,7 +12,7 @@ struct RegisteredCheckEntry {
     std::string_view Replacement;
 };
 
-inline constexpr RegisteredCheckEntry kRegisteredChecks[76] = {
+inline constexpr RegisteredCheckEntry kRegisteredChecks[77] = {
     {"VOBJC-DYN-001", "Concrete nominal class pointers or veriObjC(sealed) protocols"},
     {"VOBJC-DYN-002", "Freestanding veriObjC(sealed) or veriObjC(sealed, final) root classes"},
     {"VOBJC-DYN-003", "Closed-world nominal receiver types"},
@@ -33,6 +33,7 @@ inline constexpr RegisteredCheckEntry kRegisteredChecks[76] = {
     {"VOBJC-DYN-018", "veriobjc_alloc_sealed(Cls, stack) and safe derived-to-base upcasts"},
     {"VOBJC-DYN-019", "Explicitly restate base/protocol veriObjC(...) constraints on every subclass override without widening effects"},
     {"VOBJC-DYN-020", "Declare private helper methods in '@interface Cls () ... @end' inside the same .m file as '@implementation Cls', implement them in '@implementation Cls', and message them only from '@implementation Cls'"},
+    {"VOBJC-DYN-021", "Declare abstract methods with 'veriObjC(abstract, ...)' on a non-final 'veriObjC(sealed)' base without a base body, implement every abstract selector on concrete 'veriObjC(sealed, final)' subclasses, and allocate only concrete subclasses via veriobjc_alloc_sealed"},
     {"VOBJC-HW-001", "Zip vstream_def types with identical static lane counts"},
     {"VOBJC-HW-002", "Bound token positions strictly below vstream_kv_arena_def ContextCap"},
     {"VOBJC-HW-003", "Branchless shift, CMUX, and popcount reductions (<vstd/ternary.h>)"},

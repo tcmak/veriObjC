@@ -280,6 +280,51 @@ fi
 rm -rf "$TMP_MTU_DIR"
 echo "[PASS] multi_tu_sealed_dispatch.m + multi_tu/multi_tu_sealed_impl.m compiled (-O2), linked without -lobjc, and exited 0."
 
+# 3c. Task 7u.8.2 (LG-014 + VOBJC-META-017): Multi-TU veriObjC(abstract) @sealed 2-TU compile, nm/objdump audit, link & run
+echo "[RUN] Multi-TU veriObjC(abstract) @sealed Executable Example: abstract_sealed_dispatch.m + multi_tu/abstract_sealed_leaves.m"
+TMP_ABS_DIR=$(mktemp -d /tmp/veriobjc_abs_ex_XXXXXX)
+clang-23 -std=gnu23 -O2 -Werror -fblocks \
+         -Xclang -load -Xclang "$PLUGIN_PATH" \
+         -Xclang -add-plugin -Xclang veriobjc-check \
+         -fpass-plugin="$PLUGIN_PATH" \
+         -I"$REPO_ROOT/rt/include" \
+         -I"$REPO_ROOT/vstd/include" \
+         -c "$REPO_ROOT/examples/multi_tu/abstract_sealed_leaves.m" \
+         -o "$TMP_ABS_DIR/abstract_sealed_leaves.o"
+clang-23 -std=gnu23 -O2 -Werror -fblocks \
+         -Xclang -load -Xclang "$PLUGIN_PATH" \
+         -Xclang -add-plugin -Xclang veriobjc-check \
+         -fpass-plugin="$PLUGIN_PATH" \
+         -I"$REPO_ROOT/rt/include" \
+         -I"$REPO_ROOT/vstd/include" \
+         -c "$REPO_ROOT/examples/abstract_sealed_dispatch.m" \
+         -o "$TMP_ABS_DIR/abstract_sealed_dispatch.o"
+for abs_obj in "$TMP_ABS_DIR/abstract_sealed_leaves.o" "$TMP_ABS_DIR/abstract_sealed_dispatch.o"; do
+    if nm "$abs_obj" | grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|_i_AbstractPacketPolicy__|[[:space:]]U[[:space:]]+malloc|[[:space:]]U[[:space:]]+free"; then
+        echo "[FAIL] $(basename "$abs_obj") emitted forbidden ObjC runtime, heap, or abstract base _i_AbstractPacketPolicy__* symbol!"
+        nm "$abs_obj"
+        rm -rf "$TMP_ABS_DIR"
+        exit 1
+    fi
+done
+if nm "$TMP_ABS_DIR/abstract_sealed_leaves.o" | grep -qE "[[:space:]]T[[:space:]]+_i_SumThresholdPolicy__clampByte_"; then
+    echo "[FAIL] abstract_sealed_leaves.o globally exported private extension method _i_SumThresholdPolicy__clampByte_!"
+    nm "$TMP_ABS_DIR/abstract_sealed_leaves.o"
+    rm -rf "$TMP_ABS_DIR"
+    exit 1
+fi
+clang-23 "$TMP_ABS_DIR/abstract_sealed_leaves.o" "$TMP_ABS_DIR/abstract_sealed_dispatch.o" "$RT_ARCHIVE" \
+         -o "$TMP_ABS_DIR/abstract_sealed_bin"
+if nm "$TMP_ABS_DIR/abstract_sealed_bin" | grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|_i_AbstractPacketPolicy__|[[:space:]]U[[:space:]]+malloc|[[:space:]]U[[:space:]]+free"; then
+    echo "[FAIL] abstract_sealed_bin contains forbidden ObjC runtime, heap, or abstract base symbol!"
+    nm "$TMP_ABS_DIR/abstract_sealed_bin"
+    rm -rf "$TMP_ABS_DIR"
+    exit 1
+fi
+"$TMP_ABS_DIR/abstract_sealed_bin"
+rm -rf "$TMP_ABS_DIR"
+echo "[PASS] abstract_sealed_dispatch.m + multi_tu/abstract_sealed_leaves.m compiled (-O2), emitted 0 _i_AbstractPacketPolicy__* symbols, linked without -lobjc, and exited 0."
+
 # 4. Verify real Z3 SMT contract proof on examples/vcontracts_bounds_proof.m
 echo "[RUN] Z3 SMT Contract Proof Example: vcontracts_bounds_proof.m"
 Z3_EX_OUT=$(clang-23 -std=gnu23 -O2 -Werror -fblocks \

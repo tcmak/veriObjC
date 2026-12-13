@@ -689,6 +689,7 @@ STOCK_CLANG_DIFF_FAMILY: list[StockDiffCase] = [
 # `veriobjc-cc -O2`, and metamorphically transformed source under `veriobjc-cc -O2`.
 SEALED_AND_LOWERED_DIFF_FAMILY: list[str] = [
     "examples/batch_cold_drain.m",
+    "examples/abstract_sealed_dispatch.m",
     "examples/capability_boot_to_steady.m",
     "examples/clock_domain_calibration.m",
     "examples/lowlatency/model_product_static_dispatch.m",
@@ -725,6 +726,7 @@ MULTI_TU_COMPANIONS: dict[str, list[str]] = {
     "examples/lowlatency/pipeline_oo.m": HFT_OO_CLASS_REL_PATHS,
     "examples/lowlatency/hft_pipeline_bench.m": HFT_OO_CLASS_REL_PATHS,
     "examples/multi_tu_sealed_dispatch.m": ["examples/multi_tu/multi_tu_sealed_impl.m"],
+    "examples/abstract_sealed_dispatch.m": ["examples/multi_tu/abstract_sealed_leaves.m"],
 }
 
 

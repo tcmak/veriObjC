@@ -452,6 +452,8 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="VeriObjC Violation: Effectful call"
     elif [[ "$base_name" == test_banned_invalid_class_extension* ]] || [[ "$base_name" == test_banned_private_extension_external_call* ]]; then
         EXPECTED_MSG="VeriObjC Violation: Invalid anonymous class extension"
+    elif [[ "$base_name" == test_banned_abstract_sealed_violations* ]] || [[ "$base_name" == test_banned_abstract_interaction_meta017_mem031* ]]; then
+        EXPECTED_MSG="VeriObjC Violation: Abstract @sealed contract violated"
     else
         echo "[FAIL] Unmapped negative test $base_name in run_plugin_tests.sh!"
         exit 1
@@ -768,6 +770,24 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
             for req_tok in "secretAdjust:" "PrivEncapBox" "VOBJC-DYN-020" "secretColdReset:" "VOBJC-MEM-031" "inner_slot" "VOBJC-MEM-001"; do
                 if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
                     echo "[FAIL] Missing expected private-extension enforcement token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_abstract_sealed_violations* ]]; then
+            for req_tok in "MissingOverrideLeaf" "MissingImplBodyLeaf" "AbsBaseWithIllegalBody" "FinalWithAbstractCls" "UnsealedWithAbstractCls" "privAbstractHelper" "illegal_abstract_c_function" "AbsStageRoot" "AbsIntermediateStage"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing expected VOBJC-DYN-021 token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_abstract_interaction_meta017_mem031* ]]; then
+            for req_tok in "VOBJC-META-017" "RogueOutOfHeaderAbstractSub" "VOBJC-DYN-021" "InteractionAbstractRoot" "VOBJC-MEM-031" "InteractionBlockingLeaf"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing expected composed abstract interaction token '$req_tok' in $base_name!"
                     echo "$OUTPUT"
                     exit 1
                 fi
