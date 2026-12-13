@@ -1331,6 +1331,42 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
                 }
                 return;
             }
+
+            const Expr *CalleeExpr = CE->getCallee();
+            if (CalleeExpr && CalleeExpr->getType()->isFunctionPointerType()) {
+                self(self, CalleeExpr, CurDepth, St, Evaluated);
+                const Expr *CurCallee = CalleeExpr->IgnoreParenCasts();
+                if (const auto *UO = dyn_cast<UnaryOperator>(CurCallee);
+                    UO && UO->getOpcode() == UO_Deref) {
+                    CurCallee = UO->getSubExpr()->IgnoreParenCasts();
+                }
+                std::string IndLabel = "<fn-ptr>";
+                if (const auto *DRE = dyn_cast<DeclRefExpr>(CurCallee)) {
+                    IndLabel = DRE->getDecl()->getNameAsString();
+                } else if (const auto *ME = dyn_cast<MemberExpr>(CurCallee)) {
+                    IndLabel = ME->getMemberDecl()->getNameAsString();
+                }
+
+                const SourceManager &SM = Context->getSourceManager();
+                for (unsigned i = 0; i < CE->getNumArgs(); ++i) {
+                    const Expr *Arg = CE->getArg(i);
+                    self(self, Arg, CurDepth, St, Evaluated);
+                    StackProv ArgP = evalProvenance(evalProvenance, Arg, "", CurDepth, St);
+                    if (ArgP.Depth > 0u) {
+                        SourceLocation FileLoc = SM.getFileLoc(Arg->getExprLoc());
+                        unsigned RawLoc = FileLoc.getRawEncoding();
+                        if (EmittedEscapeDiags.insert(RawLoc).second) {
+                            unsigned Line = SM.getSpellingLineNumber(FileLoc);
+                            unsigned Col  = SM.getSpellingColumnNumber(FileLoc);
+                            reportError(
+                                FileLoc,
+                                "VeriObjC Violation: Escaping data-stack reference '%0' (rooted at scope depth %1) cannot be passed to indirect function-pointer call '%2' in '%3' at %4:%5; copy flat values out or pass outer/static storage."
+                            ) << ArgP.RootName << ArgP.Depth << IndLabel << FnName << Line << Col;
+                        }
+                    }
+                }
+                return;
+            }
         }
 
         if (const auto *RS = dyn_cast<ReturnStmt>(S)) {

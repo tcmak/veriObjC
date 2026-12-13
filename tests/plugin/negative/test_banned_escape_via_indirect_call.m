@@ -50,9 +50,11 @@ void escape_stack_alloc_via_unqualified_fn_ptr(void) {
     {
         VERIOBJC_SCOPED_STACK(&arena);
         int32_t *scoped_slot = (int32_t *)veriobjc_stack_alloc(&arena, sizeof(int32_t));
-        if (scoped_slot) {
-            *scoped_slot = 42;
-            sink(scoped_slot);
+        for (uint32_t iter = 0u; iter < 2u; ++iter) {
+            if (scoped_slot) {
+                *scoped_slot = 42;
+                sink(scoped_slot);
+            }
         }
     }
 }

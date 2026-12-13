@@ -121,12 +121,12 @@ Full runnable examples in [`examples/`](examples/) include `@sealed` mixed-size 
 
 ## 🚫 What Gets Banned (and How You Know)
 
-VeriObjC's design lives in its *impossible list*: 72 registered checks (`docs/spec/dialect-v0/checks.json`) rejected at compile time, each with a named diagnostic and dedicated negative + stock-ObjC rejection tests — **a ban that isn't tested isn't a ban**.
+VeriObjC's design lives in its *impossible list*: 73 registered checks (`docs/spec/dialect-v0/checks.json`) rejected at compile time, each with a named diagnostic and dedicated negative + stock-ObjC rejection tests — **a ban that isn't tested isn't a ban**.
 
 | Category | Count | Highlights |
 | :--- | :--- | :--- |
 | Dynamic & nominal dispatch | 19 | `id`, `NSObject`, categories, KVC/KVO, swizzling, nil messaging, GCD/`pthread_create` spawns, `@try`/`@catch`, unsealed inheritance, raw casts to `@sealed`/`@final`, un-restated/widened override effect contracts (`VOBJC-DYN-019`) |
-| Memory & ownership | 33 | Escaping data-stack refs (incl. helper sinks), use-after-move (incl. struct/field aliases), `vblocklist` capacity/rewind-invalidation/LIFO marks, unpadded `@partitioned` cache-line sharing, FFI stack-ref export, non-flat channel payloads, heap/blocking in `@nolatency`, closed-world `@sealed` message-send effect violations (`VOBJC-MEM-031`), forged opaque-capability aggregate initializers (`VOBJC-MEM-032`), `veriObjC(steady_begin)`/`veriObjC(steady_end)` phase-barrier & mutable-global leaks (`VOBJC-MEM-033`) |
+| Memory & ownership | 34 | Escaping data-stack refs (incl. helper sinks & indirect function-pointer calls `VOBJC-MEM-034`), use-after-move (incl. struct/field aliases), `vblocklist` capacity/rewind-invalidation/LIFO marks, unpadded `@partitioned` cache-line sharing, FFI stack-ref export, non-flat channel payloads, heap/blocking in `@nolatency`, closed-world `@sealed` message-send effect violations (`VOBJC-MEM-031`), forged opaque-capability aggregate initializers (`VOBJC-MEM-032`), `veriObjC(steady_begin)`/`veriObjC(steady_end)` phase-barrier & mutable-global leaks (`VOBJC-MEM-033`) |
 | Metaprogramming & attributes | 16 | Unconstrained generics, SFINAE-style probing, un-fueled or bodyless `vconstexpr` (`VOBJC-META-016`), non-exhaustive `vmatch`, Z3 `QF_BV` contract counterexamples, unknown `annotate("veriobjc_*")` spellings, non-canonical raw `objc_*` / private `_VERIOBJC_*` spellings (`VOBJC-META-013`), unqualified indirect calls in `@nolatency`/`@pure` (`VOBJC-META-014`), split-polarity `fn_effect` conversion subtyping (`VOBJC-META-015`) |
 | Hardware streams & 0-DSP | 4 | Width-mismatched `zip`, `ContextCap` overflow, direct/transitive runtime multiply/divide or opaque indirect/`extern` calls in `veriObjC(hw_kernel)` |
 

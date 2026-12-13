@@ -167,20 +167,20 @@ Any call with no direct callee gets no effect check and no escape check. The run
 
 Independent of 7f.4. Start it in parallel if capacity allows.
 
-- [ ] Effect check: reject a call through an unannotated function-pointer type inside `veriobjc_nolatency` or `veriobjc_pure` code. The zero-DSP check already treats opaque callees this way.
-- [ ] Escape check: reject a scope-rooted reference passed to an indirect call, as is already done for bodyless externs.
-- [ ] Add a negative test and a valid twin for each. The valid twin must work without touching Stable `<vstd/runloop.h>`: annotate at the callback definition sites.
-- [ ] Annotate the flagship's own callbacks; `hft_vclock_read_cb_` carries no effect annotation today.
+- [x] Effect check: reject a call through an unannotated function-pointer type inside `veriobjc_nolatency` or `veriobjc_pure` code (`VOBJC-META-014`, landed in `7c.1`). The zero-DSP check already treats opaque callees this way.
+- [x] Escape check: reject a scope-rooted reference passed to an indirect call (`VOBJC-MEM-034` in `compiler/src/CfgDataflowChecks.cpp`), as is already done for bodyless externs.
+- [x] Add a negative test and a valid twin for each (`test_banned_fn_effect_unqualified_indirect_call.m` / `test_valid_fn_effect_subtyping.m`, `test_banned_escape_via_indirect_call.m` / `test_valid_indirect_call_non_stack_args.m`, plus `valid_objc_unqualified_indirect_call_in_nolatency.m` & `valid_objc_escape_via_indirect_call.m`).
+- [x] Annotate the flagship's own callbacks; `hft_vclock_read_cb_` annotated `veriObjC(pure, nolatency)` and `hft_cold_audit_handler_` / `hft_oo_cold_audit_handler_` / replay step adapters annotated cleanly (`7c.1`).
 
 ### Choose the lasting fix
 
-- [ ] Using the 7f.4 result, decide per callback family: sealed classes, or 7c.1 effect-carrying function types.
-- [ ] Close LG-002 and LG-003 in `docs/veriobjc-lowlatency-frictions.md` with the tests that prove it.
+- [x] Using the 7f.4 result, decide per callback family: complementary `@sealed` classes (`VClock`, `HftPollable` / `<vstd/clock_sealed.h>`, `<vstd/runloop_sealed.h>`) for object-style modules + `7c.1` `veriObjC(fn_effect(...))` function-pointer types for C/dual-mode callback headers (`docs/phase-7f4-object-vs-callback-comparison.md` §4).
+- [x] Close LG-002 and LG-003 in `docs/veriobjc-lowlatency-frictions.md` with the tests that prove it.
 
 ### Reconcile the Stable tier
 
-- [ ] `runloop.h`, `batch.h` and the other callback-bearing headers are Stable, and the entry rule in `docs/stability.md` reads "with zero open soundness defects". Demote them to Experimental until LG-002 and LG-003 close, or close the entries first.
-- [ ] State in `docs/stability.md` whether an open friction-log entry blocks graduation.
+- [x] `runloop.h`, `batch.h` and the other callback-bearing headers are Stable, and the entry rule in `docs/stability.md` reads "with zero open soundness defects". Closed `LG-001`..`LG-004` first via `7c.1` + `7c.2` + `7f.5` (`VOBJC-MEM-034`) so zero `Stable` headers required demotion (`docs/stability.md` §6).
+- [x] State in `docs/stability.md` whether an open friction-log entry blocks graduation (`docs/stability.md` §4 Friction-Log Graduation & Demotion Rule: soundness-class `LG-*` entries strictly block graduation; fail-closed ergonomic/optimization entries do not).
 
 Done when: an effectful callee reached through a function pointer is rejected in steady code, and no Stable header has an open soundness entry against it.
 
@@ -188,8 +188,8 @@ Done when: an effectful callee reached through a function pointer is rejected in
 
 Run these in front of 7f.6. They are the mechanical verifier for the order-dependence that 7f.6 found by reading.
 
-- [ ] **9.1.1, valid-mutant gate.** Behaviour-preserving rewrites must not change a verdict.
-- [ ] **9.1.2, metamorphic gate.** Reorderings must not change a verdict. This catches order-dependent results such as the recursive-helper shape in 7f.6.
+- [x] **9.1.1, valid-mutant gate.** Behaviour-preserving rewrites must not change a verdict (`scripts/check_valid_mutants.py`, CTest `valid_mutants_tests`).
+- [x] **9.1.2, metamorphic gate.** Reorderings must not change a verdict (`scripts/check_metamorphic_differential.py`, CTest `metamorphic_differential_tests`; surfaced and closed `9.1.2a`–`9.1.2c` ahead of `7c.1`/`7f.6`).
 
 Done when: both gates run in CI.
 
