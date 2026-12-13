@@ -479,3 +479,8 @@ add_test(NAME plugin_totality_fuzz_tests
 add_test(NAME tsan_concurrency_tests
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_tsan_concurrency.sh ${CMAKE_BINARY_DIR}/libVeriObjCPlugin.so ${CMAKE_CURRENT_SOURCE_DIR}
 )
+
+# Test target for vstd/ Reference Generator & Header Docblock Compilation Gate (Task 7u.7)
+add_test(NAME vstd_reference_tests
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_vstd_reference.sh ${CMAKE_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR}
+)
