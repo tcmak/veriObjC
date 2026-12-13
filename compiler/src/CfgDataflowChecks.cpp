@@ -35,13 +35,27 @@ llvm::StringRef linearStateName(LinearValState S) {
 }
 
 struct StackProv {
-    unsigned Depth = 0; // 0 = non-stack / parameter / global; >= 1 = StackScoped(Depth)
+    unsigned Depth = 0;           // 0 = caller/param/global lifetime; >= 1 = StackScoped(Depth)
+    bool FromParamArena = false;  // allocated on un-marked caller parameter arena (cannot escape to global)
+    bool IsStackArenaRef = false; // derived from veriobjc_stack / local stack (cannot cross FFI or indirect fn-ptr)
     std::string RootName;
+
+    bool hasAnyStackOrigin() const {
+        return Depth > 0u || FromParamArena || IsStackArenaRef;
+    }
 };
 
 StackProv joinStackProv(const StackProv &A, const StackProv &B) {
-    if (B.Depth > A.Depth) return B;
-    return A;
+    StackProv Out;
+    Out.Depth = std::max(A.Depth, B.Depth);
+    Out.FromParamArena = A.FromParamArena || B.FromParamArena;
+    Out.IsStackArenaRef = A.IsStackArenaRef || B.IsStackArenaRef;
+    if (B.Depth > A.Depth || (A.RootName.empty() && !B.RootName.empty())) {
+        Out.RootName = B.RootName;
+    } else {
+        Out.RootName = A.RootName;
+    }
+    return Out;
 }
 
 struct LinearTarget {
@@ -69,6 +83,9 @@ LinearTarget extractLinearTarget(const Expr *E) {
     if (const auto *UO = dyn_cast<UnaryOperator>(Cur); UO && UO->getOpcode() == UO_AddrOf) {
         Cur = UO->getSubExpr()->IgnoreParenCasts();
     }
+    while (const auto *ASE = dyn_cast<ArraySubscriptExpr>(Cur)) {
+        Cur = ASE->getBase()->IgnoreParenCasts();
+    }
     if (const auto *DRE = dyn_cast<DeclRefExpr>(Cur)) {
         if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl())) {
             return { VD, nullptr };
@@ -82,6 +99,10 @@ LinearTarget extractLinearTarget(const Expr *E) {
             if (const auto *AddrUO = dyn_cast<UnaryOperator>(Base);
                 AddrUO && (AddrUO->getOpcode() == UO_AddrOf || AddrUO->getOpcode() == UO_Deref)) {
                 Base = AddrUO->getSubExpr()->IgnoreParenCasts();
+                continue;
+            }
+            if (const auto *SubASE = dyn_cast<ArraySubscriptExpr>(Base)) {
+                Base = SubASE->getBase()->IgnoreParenCasts();
                 continue;
             }
             if (const auto *SubME = dyn_cast<MemberExpr>(Base)) {
@@ -123,6 +144,7 @@ struct CFGDataflowState {
     llvm::DenseMap<const VarDecl *, LinearValState> Linear;
     std::map<LinearTarget, LinearValState> FieldLinear;
     llvm::DenseMap<const VarDecl *, LinearValState> PoolFreed;
+    llvm::DenseSet<const VarDecl *> IsPoolSlot;
     std::map<const VarDecl *, std::set<const VarDecl *>> AliasRoots;
     std::map<const VarDecl *, std::set<LinearTarget>> AliasTargets;
     llvm::DenseMap<const VarDecl *, StackProv> Prov;
@@ -166,6 +188,11 @@ bool joinCFGState(CFGDataflowState &Dst, const CFGDataflowState &Src) {
             Changed = true;
         }
     }
+    for (const VarDecl *SlotVD : Src.IsPoolSlot) {
+        if (Dst.IsPoolSlot.insert(SlotVD).second) {
+            Changed = true;
+        }
+    }
     for (const auto &[VD, Roots] : Src.AliasRoots) {
         std::set<const VarDecl *> &DstRoots = Dst.AliasRoots[VD];
         for (const VarDecl *R : Roots) {
@@ -183,16 +210,22 @@ bool joinCFGState(CFGDataflowState &Dst, const CFGDataflowState &Src) {
         }
     }
     for (const auto &[VD, SrcP] : Src.Prov) {
-        auto It = Dst.Prov.find(VD);
-        if (It == Dst.Prov.end() || SrcP.Depth > It->second.Depth) {
-            Dst.Prov[VD] = SrcP;
+        StackProv Old = Dst.Prov.lookup(VD);
+        StackProv Joined = joinStackProv(Old, SrcP);
+        if (Joined.Depth != Old.Depth ||
+            Joined.FromParamArena != Old.FromParamArena ||
+            Joined.IsStackArenaRef != Old.IsStackArenaRef) {
+            Dst.Prov[VD] = Joined;
             Changed = true;
         }
     }
     for (const auto &[VD, SrcPP] : Src.PointeeProv) {
-        auto It = Dst.PointeeProv.find(VD);
-        if (It == Dst.PointeeProv.end() || SrcPP.Depth > It->second.Depth) {
-            Dst.PointeeProv[VD] = SrcPP;
+        StackProv Old = Dst.PointeeProv.lookup(VD);
+        StackProv Joined = joinStackProv(Old, SrcPP);
+        if (Joined.Depth != Old.Depth ||
+            Joined.FromParamArena != Old.FromParamArena ||
+            Joined.IsStackArenaRef != Old.IsStackArenaRef) {
+            Dst.PointeeProv[VD] = Joined;
             Changed = true;
         }
     }
@@ -262,6 +295,14 @@ SinkBaseInfo inspectAssignmentLHS(const Expr *LHS) {
             Info.BaseVD = dyn_cast<VarDecl>(DRE->getDecl());
             break;
         }
+        if (const auto *IVR = dyn_cast<ObjCIvarRefExpr>(Cur)) {
+            if (Info.FieldName.empty()) {
+                Info.FieldName = IVR->getDecl()->getNameAsString();
+            }
+            Info.DereferencedPointer = true;
+            Cur = IVR->getBase()->IgnoreParenCasts();
+            continue;
+        }
         if (const auto *ME = dyn_cast<MemberExpr>(Cur)) {
             if (Info.FieldName.empty()) {
                 Info.FieldName = ME->getMemberDecl()->getNameAsString();
@@ -329,187 +370,496 @@ bool VeriObjCVisitor::canTypeCarryStackReference(QualType T) const {
     return findNonFlatField(T) != nullptr;
 }
 
-VeriObjCVisitor::HelperParamSummary VeriObjCVisitor::getHelperParamSummary(
-    const FunctionDecl *FD,
-    llvm::DenseSet<const FunctionDecl *> &Visiting
-) {
-    HelperParamSummary Summary;
-    if (!FD) return Summary;
-    const FunctionDecl *CanonFD = FD->getCanonicalDecl();
-    if (auto It = HelperSummaryCache.find(CanonFD); It != HelperSummaryCache.end()) {
+namespace {
+
+bool isSubclassOfObjCInterface(const ObjCInterfaceDecl *Sub, const ObjCInterfaceDecl *Base) {
+    if (!Sub || !Base) return false;
+    const ObjCInterfaceDecl *CanonBase = Base->getCanonicalDecl();
+    for (const ObjCInterfaceDecl *Cur = Sub->getSuperClass(); Cur; Cur = Cur->getSuperClass()) {
+        if (Cur->getCanonicalDecl() == CanonBase) return true;
+    }
+    return false;
+}
+
+bool isParameterOrSelfVar(const VarDecl *VD) {
+    return VD && (isa<ParmVarDecl>(VD) || isa<ImplicitParamDecl>(VD));
+}
+
+bool isVeriObjCScopeCleanupVar(const VarDecl *VD) {
+    if (!VD) return false;
+    for (const auto *CA : VD->specific_attrs<CleanupAttr>()) {
+        if (const FunctionDecl *CleanupFD = CA->getFunctionDecl()) {
+            llvm::StringRef Name = CleanupFD->getName();
+            if (Name == "veriobjc_scope_cleanup" || Name == "VeriObjC_ScopeRelease") {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+const Expr *extractScopeGuardArenaExpr(const VarDecl *GuardVD) {
+    if (!GuardVD || !GuardVD->hasInit()) return nullptr;
+    const Expr *Init = GuardVD->getInit()->IgnoreParenImpCasts();
+    if (const auto *ILE = dyn_cast<InitListExpr>(Init)) {
+        const InitListExpr *Sem = ILE->isSemanticForm()
+            ? ILE
+            : (ILE->getSemanticForm() ? ILE->getSemanticForm() : ILE);
+        if (Sem && Sem->getNumInits() >= 1) {
+            return Sem->getInit(0);
+        }
+    }
+    return Init;
+}
+
+const VarDecl *extractArenaRootVar(const Expr *E, bool &OutDereferencedPtr) {
+    OutDereferencedPtr = false;
+    if (!E) return nullptr;
+    const Expr *Cur = E->IgnoreParenCasts();
+    if (const auto *UO = dyn_cast<UnaryOperator>(Cur); UO && UO->getOpcode() == UO_AddrOf) {
+        Cur = UO->getSubExpr()->IgnoreParenCasts();
+    }
+    while (Cur) {
+        if (const auto *DRE = dyn_cast<DeclRefExpr>(Cur)) {
+            return dyn_cast<VarDecl>(DRE->getDecl());
+        }
+        if (const auto *IVR = dyn_cast<ObjCIvarRefExpr>(Cur)) {
+            OutDereferencedPtr = true;
+            Cur = IVR->getBase()->IgnoreParenCasts();
+            continue;
+        }
+        if (const auto *ME = dyn_cast<MemberExpr>(Cur)) {
+            const Expr *NextBase = ME->getBase()->IgnoreParenCasts();
+            if (ME->isArrow()) {
+                if (const auto *AddrUO = dyn_cast<UnaryOperator>(NextBase);
+                    AddrUO && AddrUO->getOpcode() == UO_AddrOf) {
+                    Cur = AddrUO->getSubExpr()->IgnoreParenCasts();
+                    continue;
+                }
+                OutDereferencedPtr = true;
+            }
+            Cur = NextBase;
+            continue;
+        }
+        if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(Cur)) {
+            if (ASE->getBase()->IgnoreParenImpCasts()->getType()->isPointerType()) {
+                OutDereferencedPtr = true;
+            }
+            Cur = ASE->getBase()->IgnoreParenCasts();
+            continue;
+        }
+        if (const auto *UO = dyn_cast<UnaryOperator>(Cur);
+            UO && (UO->getOpcode() == UO_AddrOf || UO->getOpcode() == UO_Deref)) {
+            if (UO->getOpcode() == UO_Deref) OutDereferencedPtr = true;
+            Cur = UO->getSubExpr()->IgnoreParenCasts();
+            continue;
+        }
+        break;
+    }
+    return nullptr;
+}
+
+bool isResourceAliasingType(QualType T) {
+    if (T.isNull()) return false;
+    if (T->isPointerType() || T->isObjCObjectPointerType() || T->isBlockPointerType()) {
+        return true;
+    }
+    if (const auto *RT = T->getAs<RecordType>()) {
+        return RT->getDecl()->getName() == "veriobjc_handle";
+    }
+    return false;
+}
+
+bool isPoolAllocCallExpr(const Expr *E) {
+    if (!E) return false;
+    const auto *CE = dyn_cast<CallExpr>(E->IgnoreParenCasts());
+    const FunctionDecl *FD = CE ? CE->getDirectCallee() : nullptr;
+    return FD && (FD->getName() == "veriobjc_pool_alloc" || FD->getName() == "veriobjc_gen_pool_alloc");
+}
+
+} // namespace
+
+void VeriObjCVisitor::collectClosedWorldMethodImpls(
+    const ObjCMessageExpr *OME,
+    llvm::SmallVectorImpl<const ObjCMethodDecl *> &OutImpls
+) const {
+    if (!OME || !OME->getMethodDecl()) return;
+    const ObjCInterfaceDecl *RecvCls = OME->getReceiverInterface();
+    if (!RecvCls) return;
+
+    Selector Sel = OME->getSelector();
+    bool IsInst = OME->isInstanceMessage();
+    bool IsSuperSend = (OME->getReceiverKind() == ObjCMessageExpr::SuperInstance ||
+                        OME->getReceiverKind() == ObjCMessageExpr::SuperClass);
+
+    llvm::SmallVector<const ObjCInterfaceDecl *, 8> CandClasses;
+    CandClasses.push_back(RecvCls);
+    if (!IsSuperSend && !isFinalClass(RecvCls)) {
+        for (const ObjCInterfaceDecl *KnownID : KnownInterfaces) {
+            if (isSubclassOfObjCInterface(KnownID, RecvCls)) {
+                CandClasses.push_back(KnownID);
+            }
+        }
+    }
+
+    llvm::DenseSet<const Decl *> SeenImpls;
+    for (const ObjCInterfaceDecl *Cand : CandClasses) {
+        for (const ObjCInterfaceDecl *Cur = Cand; Cur; Cur = Cur->getSuperClass()) {
+            const ObjCInterfaceDecl *Def = Cur->getDefinition() ? Cur->getDefinition() : Cur;
+            const ObjCImplementationDecl *Impl = KnownImplementations.lookup(Def->getCanonicalDecl());
+            const ObjCMethodDecl *ImplMD = Impl ? Impl->getMethod(Sel, IsInst) : nullptr;
+            const ObjCMethodDecl *IfaceMD = Def->getMethod(Sel, IsInst);
+            if (!ImplMD && !IfaceMD) continue;
+            if (ImplMD && ImplMD->hasBody()) {
+                if (SeenImpls.insert(ImplMD->getCanonicalDecl()).second) {
+                    OutImpls.push_back(ImplMD);
+                }
+            }
+            break;
+        }
+    }
+}
+
+VeriObjCVisitor::HelperParamSummary VeriObjCVisitor::getCallableParamSummary(const Decl *Callable) {
+    HelperParamSummary EmptySummary;
+    if (!Callable) return EmptySummary;
+
+    auto normalizeCallable = [&](const Decl *D) -> const Decl * {
+        if (const auto *FD = dyn_cast_or_null<FunctionDecl>(D)) {
+            if (const FunctionDecl *Def = FD->getDefinition()) return Def->getCanonicalDecl();
+            return FD->getCanonicalDecl();
+        }
+        if (const auto *MD = dyn_cast_or_null<ObjCMethodDecl>(D)) {
+            return MD->getCanonicalDecl();
+        }
+        return D->getCanonicalDecl();
+    };
+
+    const Decl *CanonRoot = normalizeCallable(Callable);
+    if (auto It = CallableSummaryCache.find(CanonRoot); It != CallableSummaryCache.end()) {
         return It->second;
     }
 
-    const FunctionDecl *DefFD = FD->getDefinition();
-    if (!DefFD || !DefFD->hasBody()) {
+    auto makeBaseRuntimeSummary = [&](const FunctionDecl *FD) -> HelperParamSummary {
+        HelperParamSummary Base;
         if (isInRuntimeHeader(FD->getLocation())) {
             if (canTypeCarryStackReference(FD->getReturnType())) {
                 for (unsigned i = 0; i < FD->getNumParams(); ++i) {
                     if (canTypeCarryStackReference(FD->getParamDecl(i)->getType())) {
-                        Summary.ReturnedParams.push_back(i);
+                        Base.ReturnedParams.push_back(i);
                     }
                 }
             }
             if (FD->getName() == "__vspan_init_raw" && FD->getNumParams() >= 3) {
-                Summary.OutParamSinks.push_back({ 2u, 0u });
+                Base.OutParamSinks.push_back({ 2u, 0u });
             }
         }
-        HelperSummaryCache[CanonFD] = Summary;
-        return Summary;
-    }
+        return Base;
+    };
 
-    if (!Visiting.insert(CanonFD).second) {
-        return Summary;
-    }
+    // Collect reachable uncached call-graph component so mutually recursive SCCs
+    // converge to their unique monotone least fixpoint independent of query order!
+    std::vector<const Decl *> Component;
+    llvm::DenseSet<const Decl *> InComponent;
+    llvm::DenseMap<const Decl *, const Decl *> BodyDeclForCanon;
 
-    // Track local aliases inside helper body from parameters -> local vars -> return/global/out-param sinks
-    std::map<const VarDecl *, std::set<unsigned>> VarParamTaint;
-    for (unsigned i = 0; i < DefFD->getNumParams(); ++i) {
-        if (canTypeCarryStackReference(DefFD->getParamDecl(i)->getType())) {
-            VarParamTaint[DefFD->getParamDecl(i)].insert(i);
+    std::deque<const Decl *> BFS;
+    auto enqueueIfNeeded = [&](const Decl *Cand) {
+        if (!Cand) return;
+        const Decl *Canon = normalizeCallable(Cand);
+        if (CallableSummaryCache.count(Canon) || InComponent.contains(Canon)) return;
+
+        if (const auto *FD = dyn_cast<FunctionDecl>(Cand)) {
+            const FunctionDecl *DefFD = FD->getDefinition();
+            if (!DefFD || !DefFD->hasBody()) {
+                CallableSummaryCache[Canon] = makeBaseRuntimeSummary(FD);
+                return;
+            }
+            InComponent.insert(Canon);
+            BodyDeclForCanon[Canon] = DefFD;
+            Component.push_back(Canon);
+            BFS.push_back(DefFD);
+        } else if (const auto *MD = dyn_cast<ObjCMethodDecl>(Cand)) {
+            if (!MD->hasBody()) {
+                CallableSummaryCache[Canon] = HelperParamSummary{};
+                return;
+            }
+            InComponent.insert(Canon);
+            BodyDeclForCanon[Canon] = MD;
+            Component.push_back(Canon);
+            BFS.push_back(MD);
         }
-    }
+    };
 
-    auto evalExprParamTaint = [&](auto &self, const Expr *E, std::set<unsigned> &Out) -> void {
-        if (!E) return;
-        E = E->IgnoreParenCasts();
-        if (!canTypeCarryStackReference(E->getType())) return;
+    enqueueIfNeeded(Callable);
+    while (!BFS.empty()) {
+        const Decl *CurBodyDecl = BFS.front();
+        BFS.pop_front();
+        const Stmt *Body = CurBodyDecl->getBody();
+        if (!Body) continue;
 
-        if (const auto *DRE = dyn_cast<DeclRefExpr>(E)) {
-            if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl())) {
-                if (auto It = VarParamTaint.find(VD); It != VarParamTaint.end()) {
-                    Out.insert(It->second.begin(), It->second.end());
+        auto discoverCallees = [&](auto &self, const Stmt *S) -> void {
+            if (!S) return;
+            if (const auto *CE = dyn_cast<CallExpr>(S)) {
+                if (const FunctionDecl *CalleeFD = CE->getDirectCallee()) {
+                    enqueueIfNeeded(CalleeFD);
+                }
+            } else if (const auto *OME = dyn_cast<ObjCMessageExpr>(S)) {
+                llvm::SmallVector<const ObjCMethodDecl *, 4> Impls;
+                collectClosedWorldMethodImpls(OME, Impls);
+                for (const ObjCMethodDecl *ImplMD : Impls) {
+                    enqueueIfNeeded(ImplMD);
                 }
             }
-            return;
+            for (const Stmt *Child : S->children()) {
+                self(self, Child);
+            }
+        };
+        discoverCallees(discoverCallees, Body);
+    }
+
+    if (auto It = CallableSummaryCache.find(CanonRoot); It != CallableSummaryCache.end()) {
+        return It->second;
+    }
+
+    struct SummarySets {
+        std::set<unsigned> ReturnedParams;
+        std::set<std::pair<unsigned, std::string>> GlobalSinks;
+        std::set<std::pair<unsigned, unsigned>> OutParamSinks;
+    };
+
+    std::map<const Decl *, SummarySets> Working;
+    auto lookupWorkingSummary = [&](const Decl *Target) -> HelperParamSummary {
+        const Decl *Canon = normalizeCallable(Target);
+        if (auto CacheIt = CallableSummaryCache.find(Canon); CacheIt != CallableSummaryCache.end()) {
+            return CacheIt->second;
         }
-        if (const auto *UO = dyn_cast<UnaryOperator>(E)) {
-            if (UO->getOpcode() == UO_AddrOf) {
-                const Expr *Sub = UO->getSubExpr()->IgnoreParenCasts();
-                if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(Sub)) {
-                    self(self, ASE->getBase(), Out);
-                    return;
+        HelperParamSummary Out;
+        auto WIt = Working.find(Canon);
+        if (WIt != Working.end()) {
+            for (unsigned Idx : WIt->second.ReturnedParams) Out.ReturnedParams.push_back(Idx);
+            for (const auto &GS : WIt->second.GlobalSinks) Out.GlobalSinks.push_back(GS);
+            for (const auto &OPS : WIt->second.OutParamSinks) Out.OutParamSinks.push_back(OPS);
+        }
+        return Out;
+    };
+
+    auto unionMessageSummaries = [&](const ObjCMessageExpr *OME) -> HelperParamSummary {
+        HelperParamSummary Joined;
+        std::set<unsigned> RetSet;
+        std::set<std::pair<unsigned, std::string>> GlobSet;
+        std::set<std::pair<unsigned, unsigned>> OutSet;
+        llvm::SmallVector<const ObjCMethodDecl *, 4> Impls;
+        collectClosedWorldMethodImpls(OME, Impls);
+        for (const ObjCMethodDecl *ImplMD : Impls) {
+            HelperParamSummary Sub = lookupWorkingSummary(ImplMD);
+            RetSet.insert(Sub.ReturnedParams.begin(), Sub.ReturnedParams.end());
+            GlobSet.insert(Sub.GlobalSinks.begin(), Sub.GlobalSinks.end());
+            OutSet.insert(Sub.OutParamSinks.begin(), Sub.OutParamSinks.end());
+        }
+        for (unsigned Idx : RetSet) Joined.ReturnedParams.push_back(Idx);
+        for (const auto &GS : GlobSet) Joined.GlobalSinks.push_back(GS);
+        for (const auto &OPS : OutSet) Joined.OutParamSinks.push_back(OPS);
+        return Joined;
+    };
+
+    auto evalStepForCallable = [&](const Decl *BodyDecl, SummarySets &DstSets) -> bool {
+        std::map<const VarDecl *, std::set<unsigned>> VarParamTaint;
+        QualType RetTy;
+        if (const auto *FD = dyn_cast<FunctionDecl>(BodyDecl)) {
+            RetTy = FD->getReturnType();
+            for (unsigned i = 0; i < FD->getNumParams(); ++i) {
+                if (canTypeCarryStackReference(FD->getParamDecl(i)->getType())) {
+                    VarParamTaint[FD->getParamDecl(i)].insert(i);
                 }
-                if (const auto *ME = dyn_cast<MemberExpr>(Sub)) {
-                    self(self, ME->getBase(), Out);
-                    return;
+            }
+        } else if (const auto *MD = dyn_cast<ObjCMethodDecl>(BodyDecl)) {
+            RetTy = MD->getReturnType();
+            unsigned Offset = 0u;
+            if (MD->isInstanceMethod()) {
+                Offset = 1u;
+                if (const ImplicitParamDecl *SelfD = MD->getSelfDecl()) {
+                    VarParamTaint[SelfD].insert(0u);
                 }
             }
-            self(self, UO->getSubExpr(), Out);
-            return;
-        }
-        if (const auto *ME = dyn_cast<MemberExpr>(E)) {
-            self(self, ME->getBase(), Out);
-            return;
-        }
-        if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(E)) {
-            self(self, ASE->getBase(), Out);
-            return;
-        }
-        if (const auto *BO = dyn_cast<BinaryOperator>(E)) {
-            if (BO->getOpcode() == BO_Add || BO->getOpcode() == BO_Sub) {
-                self(self, BO->getLHS(), Out);
-                self(self, BO->getRHS(), Out);
-            } else if (BO->getOpcode() == BO_Comma) {
-                self(self, BO->getRHS(), Out);
+            for (unsigned i = 0; i < MD->param_size(); ++i) {
+                const ParmVarDecl *PVD = MD->parameters()[i];
+                if (canTypeCarryStackReference(PVD->getType())) {
+                    VarParamTaint[PVD].insert(i + Offset);
+                }
             }
-            return;
         }
-        if (const auto *CO = dyn_cast<ConditionalOperator>(E)) {
-            self(self, CO->getTrueExpr(), Out);
-            self(self, CO->getFalseExpr(), Out);
-            return;
-        }
-        if (const auto *ILE = dyn_cast<InitListExpr>(E)) {
-            for (const Expr *InitE : ILE->inits()) {
-                self(self, InitE, Out);
+
+        auto evalExprParamTaint = [&](auto &self, const Expr *E, std::set<unsigned> &Out) -> void {
+            if (!E) return;
+            E = E->IgnoreParenCasts();
+            if (!canTypeCarryStackReference(E->getType())) return;
+
+            if (isStackAllocExpr(E)) {
+                const auto *CE = cast<CallExpr>(E);
+                if (CE->getNumArgs() >= 1) {
+                    self(self, CE->getArg(0), Out);
+                }
+                return;
             }
-            return;
-        }
-        if (const auto *CLE = dyn_cast<CompoundLiteralExpr>(E)) {
-            self(self, CLE->getInitializer(), Out);
-            return;
-        }
-        if (const auto *CE = dyn_cast<CallExpr>(E)) {
-            if (const FunctionDecl *Callee = CE->getDirectCallee()) {
-                HelperParamSummary Sub = getHelperParamSummary(Callee, Visiting);
+            if (const auto *DRE = dyn_cast<DeclRefExpr>(E)) {
+                if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl())) {
+                    if (auto It = VarParamTaint.find(VD); It != VarParamTaint.end()) {
+                        Out.insert(It->second.begin(), It->second.end());
+                    }
+                }
+                return;
+            }
+            if (const auto *IVR = dyn_cast<ObjCIvarRefExpr>(E)) {
+                self(self, IVR->getBase(), Out);
+                return;
+            }
+            if (const auto *UO = dyn_cast<UnaryOperator>(E)) {
+                if (UO->getOpcode() == UO_AddrOf) {
+                    const Expr *Sub = UO->getSubExpr()->IgnoreParenCasts();
+                    if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(Sub)) {
+                        self(self, ASE->getBase(), Out);
+                        return;
+                    }
+                    if (const auto *ME = dyn_cast<MemberExpr>(Sub)) {
+                        self(self, ME->getBase(), Out);
+                        return;
+                    }
+                    if (const auto *IVR = dyn_cast<ObjCIvarRefExpr>(Sub)) {
+                        self(self, IVR->getBase(), Out);
+                        return;
+                    }
+                }
+                self(self, UO->getSubExpr(), Out);
+                return;
+            }
+            if (const auto *ME = dyn_cast<MemberExpr>(E)) {
+                self(self, ME->getBase(), Out);
+                return;
+            }
+            if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(E)) {
+                self(self, ASE->getBase(), Out);
+                return;
+            }
+            if (const auto *BO = dyn_cast<BinaryOperator>(E)) {
+                if (BO->getOpcode() == BO_Add || BO->getOpcode() == BO_Sub) {
+                    self(self, BO->getLHS(), Out);
+                    self(self, BO->getRHS(), Out);
+                } else if (BO->getOpcode() == BO_Comma) {
+                    self(self, BO->getRHS(), Out);
+                }
+                return;
+            }
+            if (const auto *CO = dyn_cast<ConditionalOperator>(E)) {
+                self(self, CO->getTrueExpr(), Out);
+                self(self, CO->getFalseExpr(), Out);
+                return;
+            }
+            if (const auto *ILE = dyn_cast<InitListExpr>(E)) {
+                for (const Expr *InitE : ILE->inits()) {
+                    self(self, InitE, Out);
+                }
+                return;
+            }
+            if (const auto *CLE = dyn_cast<CompoundLiteralExpr>(E)) {
+                self(self, CLE->getInitializer(), Out);
+                return;
+            }
+            if (const auto *CE = dyn_cast<CallExpr>(E)) {
+                if (const FunctionDecl *Callee = CE->getDirectCallee()) {
+                    HelperParamSummary Sub = lookupWorkingSummary(Callee);
+                    for (unsigned Idx : Sub.ReturnedParams) {
+                        if (Idx < CE->getNumArgs()) {
+                            self(self, CE->getArg(Idx), Out);
+                        }
+                    }
+                }
+                return;
+            }
+            if (const auto *OME = dyn_cast<ObjCMessageExpr>(E)) {
+                HelperParamSummary Sub = unionMessageSummaries(OME);
+                bool IsInst = OME->isInstanceMessage();
                 for (unsigned Idx : Sub.ReturnedParams) {
-                    if (Idx < CE->getNumArgs()) {
-                        self(self, CE->getArg(Idx), Out);
+                    if (IsInst) {
+                        if (Idx == 0u && OME->getInstanceReceiver()) {
+                            self(self, OME->getInstanceReceiver(), Out);
+                        } else if (Idx >= 1u && (Idx - 1u) < OME->getNumArgs()) {
+                            self(self, OME->getArg(Idx - 1u), Out);
+                        }
+                    } else if (Idx < OME->getNumArgs()) {
+                        self(self, OME->getArg(Idx), Out);
+                    }
+                }
+                return;
+            }
+        };
+
+        bool AnyChanged = false;
+        bool LocalVarChanged = false;
+
+        auto recordSinkFromLHS = [&](const Expr *LhsExpr, const std::set<unsigned> &RhsTaint) {
+            if (!LhsExpr || RhsTaint.empty()) return;
+            SinkBaseInfo Sink = inspectAssignmentLHS(LhsExpr);
+            if (!Sink.BaseVD) return;
+            if (Sink.BaseVD->hasGlobalStorage()) {
+                for (unsigned Idx : RhsTaint) {
+                    if (DstSets.GlobalSinks.emplace(Idx, Sink.BaseVD->getNameAsString()).second) {
+                        AnyChanged = true;
+                    }
+                }
+            } else if (Sink.DereferencedPointer) {
+                if (auto DstIt = VarParamTaint.find(Sink.BaseVD); DstIt != VarParamTaint.end()) {
+                    for (unsigned SrcIdx : RhsTaint) {
+                        for (unsigned DstIdx : DstIt->second) {
+                            if (SrcIdx != DstIdx) {
+                                if (DstSets.OutParamSinks.emplace(SrcIdx, DstIdx).second) {
+                                    AnyChanged = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                auto &TSet = VarParamTaint[Sink.BaseVD];
+                for (unsigned Idx : RhsTaint) {
+                    if (TSet.insert(Idx).second) {
+                        LocalVarChanged = true;
                     }
                 }
             }
-            return;
-        }
-    };
+        };
 
-    std::set<unsigned> ReturnedParams;
-    std::set<std::pair<unsigned, std::string>> GlobalSinks;
-    std::set<std::pair<unsigned, unsigned>> OutParamSinks;
-
-    auto recordSinkFromLHS = [&](const Expr *LhsExpr, const std::set<unsigned> &RhsTaint) {
-        if (!LhsExpr || RhsTaint.empty()) return;
-        SinkBaseInfo Sink = inspectAssignmentLHS(LhsExpr);
-        if (!Sink.BaseVD) return;
-        if (Sink.BaseVD->hasGlobalStorage()) {
-            for (unsigned Idx : RhsTaint) {
-                GlobalSinks.emplace(Idx, Sink.BaseVD->getNameAsString());
-            }
-        } else if (Sink.DereferencedPointer) {
-            if (auto DstIt = VarParamTaint.find(Sink.BaseVD); DstIt != VarParamTaint.end()) {
-                for (unsigned SrcIdx : RhsTaint) {
-                    for (unsigned DstIdx : DstIt->second) {
-                        if (SrcIdx != DstIdx) {
-                            OutParamSinks.emplace(SrcIdx, DstIdx);
+        auto propagateCalleeSummary = [&](const HelperParamSummary &Sub,
+                                          llvm::ArrayRef<const Expr *> CallArgs) {
+            for (const auto &[SubParam, GlobName] : Sub.GlobalSinks) {
+                if (SubParam < CallArgs.size() && CallArgs[SubParam]) {
+                    std::set<unsigned> ArgTaint;
+                    evalExprParamTaint(evalExprParamTaint, CallArgs[SubParam], ArgTaint);
+                    for (unsigned Idx : ArgTaint) {
+                        if (DstSets.GlobalSinks.emplace(Idx, GlobName).second) {
+                            AnyChanged = true;
                         }
                     }
                 }
             }
-        } else {
-            VarParamTaint[Sink.BaseVD].insert(RhsTaint.begin(), RhsTaint.end());
-        }
-    };
-
-    auto walkHelperStmt = [&](auto &self, const Stmt *S) -> void {
-        if (!S) return;
-        if (const auto *DS = dyn_cast<DeclStmt>(S)) {
-            for (const Decl *D : DS->decls()) {
-                if (const auto *VD = dyn_cast<VarDecl>(D); VD && VD->getInit()) {
-                    evalExprParamTaint(evalExprParamTaint, VD->getInit(), VarParamTaint[VD]);
-                }
-            }
-        } else if (const auto *BO = dyn_cast<BinaryOperator>(S); BO && BO->isAssignmentOp()) {
-            std::set<unsigned> RhsTaint;
-            evalExprParamTaint(evalExprParamTaint, BO->getRHS(), RhsTaint);
-            recordSinkFromLHS(BO->getLHS(), RhsTaint);
-        } else if (const auto *CE = dyn_cast<CallExpr>(S)) {
-            if (const FunctionDecl *Callee = CE->getDirectCallee()) {
-                HelperParamSummary Sub = getHelperParamSummary(Callee, Visiting);
-                for (const auto &[SubParam, GlobName] : Sub.GlobalSinks) {
-                    if (SubParam < CE->getNumArgs()) {
-                        std::set<unsigned> ArgTaint;
-                        evalExprParamTaint(evalExprParamTaint, CE->getArg(SubParam), ArgTaint);
-                        for (unsigned Idx : ArgTaint) {
-                            GlobalSinks.emplace(Idx, GlobName);
-                        }
-                    }
-                }
-                for (const auto &[SubSrc, SubDst] : Sub.OutParamSinks) {
-                    if (SubSrc < CE->getNumArgs() && SubDst < CE->getNumArgs()) {
-                        std::set<unsigned> SrcTaint;
-                        evalExprParamTaint(evalExprParamTaint, CE->getArg(SubSrc), SrcTaint);
-                        if (SrcTaint.empty()) continue;
-                        const Expr *DstArg = CE->getArg(SubDst)->IgnoreParenCasts();
-                        if (const auto *AddrUO = dyn_cast<UnaryOperator>(DstArg);
-                            AddrUO && AddrUO->getOpcode() == UO_AddrOf) {
-                            recordSinkFromLHS(AddrUO->getSubExpr(), SrcTaint);
-                        } else {
-                            std::set<unsigned> DstTaint;
-                            evalExprParamTaint(evalExprParamTaint, DstArg, DstTaint);
-                            for (unsigned SIdx : SrcTaint) {
-                                for (unsigned DIdx : DstTaint) {
-                                    if (SIdx != DIdx) {
-                                        OutParamSinks.emplace(SIdx, DIdx);
+            for (const auto &[SubSrc, SubDst] : Sub.OutParamSinks) {
+                if (SubSrc < CallArgs.size() && SubDst < CallArgs.size() &&
+                    CallArgs[SubSrc] && CallArgs[SubDst]) {
+                    std::set<unsigned> SrcTaint;
+                    evalExprParamTaint(evalExprParamTaint, CallArgs[SubSrc], SrcTaint);
+                    if (SrcTaint.empty()) continue;
+                    const Expr *DstArg = CallArgs[SubDst]->IgnoreParenCasts();
+                    if (const auto *AddrUO = dyn_cast<UnaryOperator>(DstArg);
+                        AddrUO && AddrUO->getOpcode() == UO_AddrOf) {
+                        recordSinkFromLHS(AddrUO->getSubExpr(), SrcTaint);
+                    } else {
+                        std::set<unsigned> DstTaint;
+                        evalExprParamTaint(evalExprParamTaint, DstArg, DstTaint);
+                        for (unsigned SIdx : SrcTaint) {
+                            for (unsigned DIdx : DstTaint) {
+                                if (SIdx != DIdx) {
+                                    if (DstSets.OutParamSinks.emplace(SIdx, DIdx).second) {
+                                        AnyChanged = true;
                                     }
                                 }
                             }
@@ -517,30 +867,86 @@ VeriObjCVisitor::HelperParamSummary VeriObjCVisitor::getHelperParamSummary(
                     }
                 }
             }
-        } else if (const auto *RS = dyn_cast<ReturnStmt>(S)) {
-            if (canTypeCarryStackReference(DefFD->getReturnType())) {
-                evalExprParamTaint(evalExprParamTaint, RS->getRetValue(), ReturnedParams);
+        };
+
+        auto walkHelperStmt = [&](auto &self, const Stmt *S) -> void {
+            if (!S) return;
+            if (const auto *DS = dyn_cast<DeclStmt>(S)) {
+                for (const Decl *D : DS->decls()) {
+                    if (const auto *VD = dyn_cast<VarDecl>(D); VD && VD->getInit()) {
+                        std::set<unsigned> InitTaint;
+                        evalExprParamTaint(evalExprParamTaint, VD->getInit(), InitTaint);
+                        auto &TSet = VarParamTaint[VD];
+                        for (unsigned Idx : InitTaint) {
+                            if (TSet.insert(Idx).second) LocalVarChanged = true;
+                        }
+                    }
+                }
+            } else if (const auto *BO = dyn_cast<BinaryOperator>(S); BO && BO->isAssignmentOp()) {
+                std::set<unsigned> RhsTaint;
+                evalExprParamTaint(evalExprParamTaint, BO->getRHS(), RhsTaint);
+                recordSinkFromLHS(BO->getLHS(), RhsTaint);
+            } else if (const auto *CE = dyn_cast<CallExpr>(S)) {
+                if (const FunctionDecl *Callee = CE->getDirectCallee()) {
+                    HelperParamSummary Sub = lookupWorkingSummary(Callee);
+                    llvm::SmallVector<const Expr *, 8> Args;
+                    for (unsigned i = 0; i < CE->getNumArgs(); ++i) Args.push_back(CE->getArg(i));
+                    propagateCalleeSummary(Sub, Args);
+                }
+            } else if (const auto *OME = dyn_cast<ObjCMessageExpr>(S)) {
+                HelperParamSummary Sub = unionMessageSummaries(OME);
+                llvm::SmallVector<const Expr *, 8> Args;
+                if (OME->isInstanceMessage()) {
+                    Args.push_back(OME->getInstanceReceiver());
+                }
+                for (unsigned i = 0; i < OME->getNumArgs(); ++i) Args.push_back(OME->getArg(i));
+                propagateCalleeSummary(Sub, Args);
+            } else if (const auto *RS = dyn_cast<ReturnStmt>(S)) {
+                if (canTypeCarryStackReference(RetTy)) {
+                    std::set<unsigned> RetTaint;
+                    evalExprParamTaint(evalExprParamTaint, RS->getRetValue(), RetTaint);
+                    for (unsigned Idx : RetTaint) {
+                        if (DstSets.ReturnedParams.insert(Idx).second) {
+                            AnyChanged = true;
+                        }
+                    }
+                }
             }
-        }
-        for (const Stmt *Child : S->children()) {
-            self(self, Child);
-        }
+            for (const Stmt *Child : S->children()) {
+                self(self, Child);
+            }
+        };
+
+        do {
+            LocalVarChanged = false;
+            walkHelperStmt(walkHelperStmt, BodyDecl->getBody());
+        } while (LocalVarChanged);
+
+        return AnyChanged;
     };
 
-    walkHelperStmt(walkHelperStmt, DefFD->getBody());
-    Visiting.erase(CanonFD);
+    bool SCCChanged = false;
+    do {
+        SCCChanged = false;
+        for (const Decl *CanonC : Component) {
+            const Decl *BodyD = BodyDeclForCanon.lookup(CanonC);
+            if (!BodyD) continue;
+            if (evalStepForCallable(BodyD, Working[CanonC])) {
+                SCCChanged = true;
+            }
+        }
+    } while (SCCChanged);
 
-    for (unsigned Idx : ReturnedParams) {
-        Summary.ReturnedParams.push_back(Idx);
+    for (const Decl *CanonC : Component) {
+        HelperParamSummary FinalSum;
+        const SummarySets &WS = Working[CanonC];
+        for (unsigned Idx : WS.ReturnedParams) FinalSum.ReturnedParams.push_back(Idx);
+        for (const auto &GS : WS.GlobalSinks) FinalSum.GlobalSinks.push_back(GS);
+        for (const auto &OPS : WS.OutParamSinks) FinalSum.OutParamSinks.push_back(OPS);
+        CallableSummaryCache[CanonC] = std::move(FinalSum);
     }
-    for (const auto &GS : GlobalSinks) {
-        Summary.GlobalSinks.push_back(GS);
-    }
-    for (const auto &OPS : OutParamSinks) {
-        Summary.OutParamSinks.push_back(OPS);
-    }
-    HelperSummaryCache[CanonFD] = Summary;
-    return Summary;
+
+    return CallableSummaryCache.lookup(CanonRoot);
 }
 
 void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
@@ -550,13 +956,21 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
 
     std::string FnName = getEnclosingCallableName(DC);
 
-    // 1. Pre-pass: assign lexical scope depths and identify veriobjc_move() internal AST nodes
+    // 1. Pre-pass: assign lexical scope depths, active VERIOBJC_SCOPED_STACK guards,
+    //    and identify veriobjc_move() internal AST nodes
+    struct ScopedStackGuardInfo {
+        const Expr *ArenaExpr = nullptr;
+        unsigned GuardDepth = 0u;
+    };
+
     llvm::DenseMap<const Stmt *, unsigned> StmtScopeDepth;
     llvm::DenseMap<const VarDecl *, unsigned> VarScopeDepth;
+    std::map<const Stmt *, llvm::SmallVector<ScopedStackGuardInfo, 2>> StmtActiveGuards;
     std::map<const CallExpr *, LinearTarget> MoveMarkerCalls;
     llvm::DenseSet<const Stmt *> MoveInternalStmts;
     llvm::DenseSet<const DeclRefExpr *> DirectAssignLHSRefs;
     llvm::DenseSet<const MemberExpr *> DirectAssignLHSMembers;
+    llvm::DenseSet<const DeclRefExpr *> DirectAssignLHSSubscriptBases;
     llvm::DenseSet<const DeclRefExpr *> MemberBaseRefs;
 
     if (const auto *FD = dyn_cast<FunctionDecl>(DC)) {
@@ -570,6 +984,8 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
         }
     }
 
+    llvm::SmallVector<ScopedStackGuardInfo, 4> ActiveGuardStack;
+
     auto preScanAST = [&](auto &self, const Stmt *S, unsigned Depth) -> void {
         if (!S) return;
         unsigned NextDepth = Depth;
@@ -577,11 +993,31 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
             NextDepth = Depth + 1u;
         }
         StmtScopeDepth[S] = NextDepth;
+        if (!ActiveGuardStack.empty()) {
+            StmtActiveGuards[S].assign(ActiveGuardStack.begin(), ActiveGuardStack.end());
+        }
 
         if (const auto *ME = dyn_cast<MemberExpr>(S)) {
             if (const auto *BaseDRE = dyn_cast<DeclRefExpr>(ME->getBase()->IgnoreParenCasts())) {
                 MemberBaseRefs.insert(BaseDRE);
             }
+        }
+
+        if (const auto *CS = dyn_cast<CompoundStmt>(S)) {
+            size_t SavedGuardCount = ActiveGuardStack.size();
+            for (const Stmt *Child : CS->body()) {
+                self(self, Child, NextDepth);
+                if (const auto *DS = dyn_cast_or_null<DeclStmt>(Child)) {
+                    for (const Decl *D : DS->decls()) {
+                        if (const auto *VD = dyn_cast<VarDecl>(D);
+                            VD && isVeriObjCScopeCleanupVar(VD)) {
+                            ActiveGuardStack.push_back({ extractScopeGuardArenaExpr(VD), NextDepth });
+                        }
+                    }
+                }
+            }
+            ActiveGuardStack.resize(SavedGuardCount);
+            return;
         }
 
         if (const auto *DS = dyn_cast<DeclStmt>(S)) {
@@ -609,6 +1045,14 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
                     DirectAssignLHSRefs.insert(LhsDRE);
                 } else if (const auto *LhsME = dyn_cast<MemberExpr>(LhsStripped)) {
                     DirectAssignLHSMembers.insert(LhsME);
+                } else if (const auto *LhsASE = dyn_cast<ArraySubscriptExpr>(LhsStripped)) {
+                    const Expr *SubBase = LhsASE->getBase()->IgnoreParenCasts();
+                    while (const auto *InnerASE = dyn_cast<ArraySubscriptExpr>(SubBase)) {
+                        SubBase = InnerASE->getBase()->IgnoreParenCasts();
+                    }
+                    if (const auto *BaseDRE = dyn_cast<DeclRefExpr>(SubBase)) {
+                        DirectAssignLHSSubscriptBases.insert(BaseDRE);
+                    }
                 }
             }
         }
@@ -726,13 +1170,26 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
         unsigned RawLoc = Loc.getRawEncoding();
         if (EmittedEscapeDiags.insert(RawLoc).second) {
             llvm::StringRef Root = P.RootName.empty() ? llvm::StringRef("veriobjc_stack_alloc") : llvm::StringRef(P.RootName);
-            reportStackEscape(Loc, Root, P.Depth, SinkDesc, FnName);
+            unsigned DiagDepth = P.Depth > 0u ? P.Depth : 1u;
+            reportStackEscape(Loc, Root, DiagDepth, SinkDesc, FnName);
         }
     };
 
     auto lookupScopeDepth = [&](const Stmt *S) -> unsigned {
         auto It = StmtScopeDepth.find(S);
         return (It != StmtScopeDepth.end() && It->second > 0u) ? It->second : 1u;
+    };
+
+    auto resolveArenaExprRoots = [&](const Expr *ArenaE, const CFGDataflowState &St, std::set<const VarDecl *> &OutRoots) {
+        bool Derefed = false;
+        const VarDecl *BaseVD = extractArenaRootVar(ArenaE, Derefed);
+        if (!BaseVD) return;
+        auto It = St.AliasRoots.find(BaseVD);
+        if (It != St.AliasRoots.end() && !It->second.empty()) {
+            OutRoots.insert(It->second.begin(), It->second.end());
+        } else {
+            OutRoots.insert(BaseVD);
+        }
     };
 
     // Provenance evaluator over expressions in a CFG state
@@ -743,49 +1200,153 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
             return {};
         }
 
+        auto activeGuardProvForArenaExpr = [&](const Expr *CandidateE) -> StackProv {
+            if (!CandidateE) return {};
+            QualType CTy = CandidateE->getType();
+            const auto *PT = CTy.isNull() ? nullptr : CTy->getAs<PointerType>();
+            const auto *RT = PT ? PT->getPointeeType()->getAs<RecordType>() : nullptr;
+            if (!RT || RT->getDecl()->getName() != "veriobjc_stack") {
+                return {};
+            }
+            auto GIt = StmtActiveGuards.find(CandidateE);
+            if (GIt == StmtActiveGuards.end()) return {};
+
+            std::set<const VarDecl *> CandRoots;
+            resolveArenaExprRoots(CandidateE, St, CandRoots);
+            unsigned MaxGuardDepth = 0u;
+            for (const ScopedStackGuardInfo &G : GIt->second) {
+                std::set<const VarDecl *> GuardRoots;
+                resolveArenaExprRoots(G.ArenaExpr, St, GuardRoots);
+                bool Overlaps = (GuardRoots.empty() || CandRoots.empty());
+                if (!Overlaps) {
+                    for (const VarDecl *GR : GuardRoots) {
+                        if (CandRoots.count(GR) > 0u) {
+                            Overlaps = true;
+                            break;
+                        }
+                    }
+                }
+                if (Overlaps) {
+                    MaxGuardDepth = std::max(MaxGuardDepth, G.GuardDepth);
+                }
+            }
+            if (MaxGuardDepth == 0u) return {};
+            bool Derefed = false;
+            const VarDecl *BaseVD = extractArenaRootVar(CandidateE, Derefed);
+            std::string RName = !HintRoot.empty()
+                ? HintRoot.str()
+                : (BaseVD ? BaseVD->getNameAsString() : std::string("veriobjc_stack_alloc"));
+            return { MaxGuardDepth, false, true, RName };
+        };
+
+        StackProv ActiveArenaGuardP = activeGuardProvForArenaExpr(Stripped);
+
         if (isStackAllocExpr(Stripped)) {
             std::string Name = HintRoot.empty() ? "veriobjc_stack_alloc" : HintRoot.str();
-            return { CurDepth, Name };
+            const auto *AllocCE = cast<CallExpr>(Stripped);
+            unsigned ArenaDepth = 0u;
+            bool FromParam = false;
+
+            if (AllocCE->getNumArgs() >= 1) {
+                const Expr *ArenaArg = AllocCE->getArg(0);
+                StackProv ArgP = self(self, ArenaArg, "", CurDepth, St);
+                ArenaDepth = std::max(ArenaDepth, ArgP.Depth);
+                if (ArgP.FromParamArena) FromParam = true;
+
+                bool Derefed = false;
+                const VarDecl *BaseVD = extractArenaRootVar(ArenaArg, Derefed);
+                std::set<const VarDecl *> AllocRoots;
+                resolveArenaExprRoots(ArenaArg, St, AllocRoots);
+
+                if (BaseVD && !Derefed && !BaseVD->getType()->isPointerType() &&
+                    BaseVD->hasLocalStorage() && !isParameterOrSelfVar(BaseVD)) {
+                    ArenaDepth = std::max(ArenaDepth, VarScopeDepth.lookup(BaseVD));
+                }
+                for (const VarDecl *R : AllocRoots) {
+                    if (!R) continue;
+                    if (!R->getType()->isPointerType() && R->hasLocalStorage() && !isParameterOrSelfVar(R)) {
+                        ArenaDepth = std::max(ArenaDepth, VarScopeDepth.lookup(R));
+                    } else if (!R->hasGlobalStorage()) {
+                        FromParam = true;
+                    }
+                }
+                if (AllocRoots.empty()) {
+                    FromParam = true;
+                }
+
+                if (auto GIt = StmtActiveGuards.find(Stripped); GIt != StmtActiveGuards.end()) {
+                    for (const ScopedStackGuardInfo &G : GIt->second) {
+                        std::set<const VarDecl *> GuardRoots;
+                        resolveArenaExprRoots(G.ArenaExpr, St, GuardRoots);
+                        bool Overlaps = (GuardRoots.empty() || AllocRoots.empty());
+                        if (!Overlaps) {
+                            for (const VarDecl *GR : GuardRoots) {
+                                if (AllocRoots.count(GR) > 0u) {
+                                    Overlaps = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (Overlaps) {
+                            ArenaDepth = std::max(ArenaDepth, G.GuardDepth);
+                        }
+                    }
+                }
+            } else {
+                ArenaDepth = CurDepth;
+            }
+            return { ArenaDepth, FromParam && (ArenaDepth == 0u), /*IsStackArenaRef=*/true, Name };
         }
 
         if (const auto *DRE = dyn_cast<DeclRefExpr>(Stripped)) {
+            StackProv OutP = ActiveArenaGuardP;
             if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl())) {
-                if (auto It = St.Prov.find(VD); It != St.Prov.end() && It->second.Depth > 0u) {
-                    return It->second;
+                if (auto It = St.Prov.find(VD); It != St.Prov.end() && It->second.hasAnyStackOrigin()) {
+                    OutP = joinStackProv(OutP, It->second);
                 }
                 if (VD->getType()->isArrayType() && VD->hasLocalStorage()) {
                     unsigned VDepth = VarScopeDepth.lookup(VD);
-                    if (VDepth > 0u) return { VDepth, VD->getNameAsString() };
+                    if (VDepth > 0u) {
+                        OutP = joinStackProv(OutP, { VDepth, false, true, VD->getNameAsString() });
+                    }
                 }
             }
-            return {};
+            return OutP;
         }
 
         if (const auto *UO = dyn_cast<UnaryOperator>(Stripped)) {
             if (UO->getOpcode() == UO_AddrOf) {
                 const Expr *Sub = UO->getSubExpr()->IgnoreParenCasts();
                 if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(Sub)) {
-                    return self(self, ASE->getBase(), HintRoot, CurDepth, St);
+                    return joinStackProv(ActiveArenaGuardP, self(self, ASE->getBase(), HintRoot, CurDepth, St));
+                }
+                if (const auto *IVR = dyn_cast<ObjCIvarRefExpr>(Sub)) {
+                    return joinStackProv(ActiveArenaGuardP, self(self, IVR->getBase(), HintRoot, CurDepth, St));
                 }
                 if (const auto *ME = dyn_cast<MemberExpr>(Sub)) {
                     if (ME->isArrow()) {
-                        return self(self, ME->getBase(), HintRoot, CurDepth, St);
+                        return joinStackProv(ActiveArenaGuardP, self(self, ME->getBase(), HintRoot, CurDepth, St));
                     }
                     if (const VarDecl *BaseVD = extractVarDecl(ME->getBase())) {
-                        auto BaseP = St.Prov.lookup(BaseVD);
-                        unsigned VDepth = BaseVD->hasLocalStorage() ? VarScopeDepth.lookup(BaseVD) : 0u;
-                        if (VDepth > BaseP.Depth) return { VDepth, BaseVD->getNameAsString() };
+                        auto BaseP = joinStackProv(ActiveArenaGuardP, St.Prov.lookup(BaseVD));
+                        unsigned VDepth = (BaseVD->hasLocalStorage() && !isParameterOrSelfVar(BaseVD))
+                            ? VarScopeDepth.lookup(BaseVD)
+                            : 0u;
+                        if (VDepth > BaseP.Depth) {
+                            return joinStackProv(BaseP, { VDepth, false, true, BaseVD->getNameAsString() });
+                        }
                         return BaseP;
                     }
                 }
                 if (const auto *SubDRE = dyn_cast<DeclRefExpr>(Sub)) {
-                    if (const auto *VD = dyn_cast<VarDecl>(SubDRE->getDecl()); VD && VD->hasLocalStorage()) {
+                    if (const auto *VD = dyn_cast<VarDecl>(SubDRE->getDecl());
+                        VD && VD->hasLocalStorage() && !isParameterOrSelfVar(VD)) {
                         unsigned VDepth = VarScopeDepth.lookup(VD);
-                        StackProv LocalP{ VDepth, VD->getNameAsString() };
-                        return joinStackProv(St.Prov.lookup(VD), LocalP);
+                        StackProv LocalP{ VDepth, false, true, VD->getNameAsString() };
+                        return joinStackProv(ActiveArenaGuardP, joinStackProv(St.Prov.lookup(VD), LocalP));
                     }
                 }
-                return self(self, Sub, HintRoot, CurDepth, St);
+                return joinStackProv(ActiveArenaGuardP, self(self, Sub, HintRoot, CurDepth, St));
             }
             if (UO->getOpcode() == UO_Deref) {
                 return self(self, UO->getSubExpr(), HintRoot, CurDepth, St);
@@ -794,6 +1355,16 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
 
         if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(Stripped)) {
             return self(self, ASE->getBase(), HintRoot, CurDepth, St);
+        }
+
+        if (const auto *IVR = dyn_cast<ObjCIvarRefExpr>(Stripped)) {
+            if (IVR->getDecl()->getType()->isArrayType()) {
+                return self(self, IVR->getBase(), HintRoot, CurDepth, St);
+            }
+            if (const VarDecl *BaseVD = extractVarDecl(IVR->getBase())) {
+                return St.PointeeProv.lookup(BaseVD);
+            }
+            return {};
         }
 
         if (const auto *ME = dyn_cast<MemberExpr>(Stripped)) {
@@ -847,8 +1418,7 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
 
         if (const auto *CE = dyn_cast<CallExpr>(Stripped)) {
             if (const FunctionDecl *Callee = CE->getDirectCallee()) {
-                llvm::DenseSet<const FunctionDecl *> Visiting;
-                HelperParamSummary Sub = getHelperParamSummary(Callee, Visiting);
+                HelperParamSummary Sub = getCallableParamSummary(Callee);
                 StackProv Acc;
                 for (unsigned Idx : Sub.ReturnedParams) {
                     if (Idx < CE->getNumArgs()) {
@@ -857,6 +1427,28 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
                 }
                 return Acc;
             }
+        }
+
+        if (const auto *OME = dyn_cast<ObjCMessageExpr>(Stripped)) {
+            llvm::SmallVector<const ObjCMethodDecl *, 4> Impls;
+            collectClosedWorldMethodImpls(OME, Impls);
+            StackProv Acc;
+            bool IsInst = OME->isInstanceMessage();
+            for (const ObjCMethodDecl *ImplMD : Impls) {
+                HelperParamSummary Sub = getCallableParamSummary(ImplMD);
+                for (unsigned Idx : Sub.ReturnedParams) {
+                    if (IsInst) {
+                        if (Idx == 0u && OME->getInstanceReceiver()) {
+                            Acc = joinStackProv(Acc, self(self, OME->getInstanceReceiver(), HintRoot, CurDepth, St));
+                        } else if (Idx >= 1u && (Idx - 1u) < OME->getNumArgs()) {
+                            Acc = joinStackProv(Acc, self(self, OME->getArg(Idx - 1u), HintRoot, CurDepth, St));
+                        }
+                    } else if (Idx < OME->getNumArgs()) {
+                        Acc = joinStackProv(Acc, self(self, OME->getArg(Idx), HintRoot, CurDepth, St));
+                    }
+                }
+            }
+            return Acc;
         }
 
         return {};
@@ -979,6 +1571,48 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
         }
     };
 
+    auto addExprAliasesToAggregate = [&](auto &self, const VarDecl *AggVD, const Expr *SrcExpr, CFGDataflowState &St) -> void {
+        if (!AggVD || !SrcExpr) return;
+        const Expr *Stripped = SrcExpr->IgnoreParenCasts();
+        if (const auto *ILE = dyn_cast<InitListExpr>(Stripped)) {
+            for (const Expr *Elem : ILE->inits()) {
+                self(self, AggVD, Elem, St);
+            }
+            return;
+        }
+        LinearTarget SrcTgt = extractLinearTarget(Stripped);
+        if (!SrcTgt.RootVD) return;
+        bool TracksResource = isResourceAliasingType(Stripped->getType()) ||
+                              St.IsPoolSlot.contains(SrcTgt.RootVD);
+        if (!TracksResource) return;
+        if (St.IsPoolSlot.contains(SrcTgt.RootVD)) {
+            St.IsPoolSlot.insert(AggVD);
+        }
+        if (!SrcTgt.Field) {
+            auto SrcRootsIt = St.AliasRoots.find(SrcTgt.RootVD);
+            if (SrcRootsIt != St.AliasRoots.end() && !SrcRootsIt->second.empty()) {
+                St.AliasRoots[AggVD].insert(SrcRootsIt->second.begin(), SrcRootsIt->second.end());
+            } else {
+                St.AliasRoots[AggVD].insert(SrcTgt.RootVD);
+            }
+            auto SrcTgtsIt = St.AliasTargets.find(SrcTgt.RootVD);
+            if (SrcTgtsIt != St.AliasTargets.end() && !SrcTgtsIt->second.empty()) {
+                St.AliasTargets[AggVD].insert(SrcTgtsIt->second.begin(), SrcTgtsIt->second.end());
+            } else {
+                St.AliasTargets[AggVD].insert(SrcTgt);
+            }
+        } else {
+            auto SrcRootsIt = St.AliasRoots.find(SrcTgt.RootVD);
+            if (SrcRootsIt != St.AliasRoots.end() && !SrcRootsIt->second.empty()) {
+                for (const VarDecl *R : SrcRootsIt->second) {
+                    St.AliasTargets[AggVD].insert({ R, SrcTgt.Field });
+                }
+            } else {
+                St.AliasTargets[AggVD].insert(SrcTgt);
+            }
+        }
+    };
+
     auto bindVarValue = [&](const VarDecl *DstVD, const Expr *InitExpr, unsigned CurDepth, CFGDataflowState &St) {
         St.Linear[DstVD] = LinearValState::Live;
         for (auto &[Tgt, FSt] : St.FieldLinear) {
@@ -987,12 +1621,22 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
             }
         }
         St.PoolFreed[DstVD] = LinearValState::Live;
+        if (isPoolAllocCallExpr(InitExpr)) {
+            St.IsPoolSlot.insert(DstVD);
+        } else {
+            St.IsPoolSlot.erase(DstVD);
+        }
         St.AliasRoots[DstVD].clear();
         St.AliasTargets[DstVD].clear();
 
         LinearTarget InitTgt = InitExpr ? extractLinearTarget(InitExpr) : LinearTarget{};
         const VarDecl *SrcVD = InitExpr ? extractVarDecl(InitExpr) : nullptr;
-        if (InitTgt.RootVD && (DstVD->getType()->isPointerType() || DstVD->getType()->isObjCObjectPointerType())) {
+        bool IsAliasCarrier = isResourceAliasingType(DstVD->getType()) ||
+                              (InitTgt.RootVD && St.IsPoolSlot.contains(InitTgt.RootVD));
+        if (InitTgt.RootVD && IsAliasCarrier) {
+            if (St.IsPoolSlot.contains(InitTgt.RootVD)) {
+                St.IsPoolSlot.insert(DstVD);
+            }
             if (!InitTgt.Field) {
                 auto SrcRootsIt = St.AliasRoots.find(InitTgt.RootVD);
                 if (SrcRootsIt != St.AliasRoots.end() && !SrcRootsIt->second.empty()) {
@@ -1019,7 +1663,7 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
             }
             if (SrcVD) {
                 StackProv SrcPP = St.PointeeProv.lookup(SrcVD);
-                if (SrcPP.Depth > 0u) {
+                if (SrcPP.hasAnyStackOrigin()) {
                     St.PointeeProv[DstVD] = SrcPP;
                 } else {
                     St.PointeeProv.erase(DstVD);
@@ -1031,11 +1675,14 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
             St.AliasRoots[DstVD].insert(DstVD);
             St.AliasTargets[DstVD].insert({ DstVD, nullptr });
             St.PointeeProv.erase(DstVD);
+            if (DstVD->getType()->isArrayType() && InitExpr) {
+                addExprAliasesToAggregate(addExprAliasesToAggregate, DstVD, InitExpr, St);
+            }
         }
 
         if (InitExpr) {
             StackProv P = evalProvenance(evalProvenance, InitExpr, DstVD->getName(), CurDepth, St);
-            if (P.Depth > 0u) {
+            if (P.hasAnyStackOrigin()) {
                 St.Prov[DstVD] = P;
             } else {
                 St.Prov.erase(DstVD);
@@ -1064,7 +1711,7 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
     };
 
     auto checkAndRecordLhsSink = [&](const Expr *LhsExpr, const StackProv &SrcP, SourceLocation DiagLoc, CFGDataflowState &St) {
-        if (!LhsExpr || SrcP.Depth == 0u) return;
+        if (!LhsExpr || (SrcP.Depth == 0u && !SrcP.FromParamArena)) return;
         SinkBaseInfo SinkInfo = inspectAssignmentLHS(LhsExpr);
         const VarDecl *BaseVD = SinkInfo.BaseVD;
         if (!BaseVD) return;
@@ -1072,10 +1719,19 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
         if (BaseVD->hasGlobalStorage()) {
             std::string Sink = "global '" + BaseVD->getNameAsString() + "'";
             emitEscapeOnce(DiagLoc, SrcP, Sink);
-        } else if (isa<ParmVarDecl>(BaseVD) && SinkInfo.DereferencedPointer) {
-            std::string Sink = SinkInfo.FieldName.empty()
-                ? ("out-parameter '*" + BaseVD->getNameAsString() + "'")
-                : ("out-parameter field '" + BaseVD->getNameAsString() + "->" + SinkInfo.FieldName + "'");
+        } else if (SrcP.Depth == 0u) {
+            return;
+        } else if (isParameterOrSelfVar(BaseVD) && SinkInfo.DereferencedPointer) {
+            std::string Sink;
+            if (isa<ImplicitParamDecl>(BaseVD)) {
+                Sink = SinkInfo.FieldName.empty()
+                    ? ("receiver '*" + BaseVD->getNameAsString() + "'")
+                    : ("receiver ivar '" + BaseVD->getNameAsString() + "->" + SinkInfo.FieldName + "'");
+            } else {
+                Sink = SinkInfo.FieldName.empty()
+                    ? ("out-parameter '*" + BaseVD->getNameAsString() + "'")
+                    : ("out-parameter field '" + BaseVD->getNameAsString() + "->" + SinkInfo.FieldName + "'");
+            }
             emitEscapeOnce(DiagLoc, SrcP, Sink);
         } else if (SinkInfo.DereferencedPointer) {
             unsigned TargetDepth = St.Prov.lookup(BaseVD).Depth;
@@ -1125,16 +1781,16 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
                 if (const auto *LhsDRE = dyn_cast<DeclRefExpr>(BO->getLHS()->IgnoreParenCasts())) {
                     if (const auto *DstVD = dyn_cast<VarDecl>(LhsDRE->getDecl())) {
                         Evaluated.insert(LhsDRE);
-                        if (SrcP.Depth > 0u) {
-                            if (DstVD->hasGlobalStorage()) {
+                        if (DstVD->hasGlobalStorage()) {
+                            if (SrcP.Depth > 0u || SrcP.FromParamArena) {
                                 std::string Sink = "global '" + DstVD->getNameAsString() + "'";
                                 emitEscapeOnce(BO->getExprLoc(), SrcP, Sink);
-                            } else {
-                                unsigned DstDepth = VarScopeDepth.lookup(DstVD);
-                                if (DstDepth < SrcP.Depth) {
-                                    std::string Sink = "outer destination '" + DstVD->getNameAsString() + "'";
-                                    emitEscapeOnce(BO->getExprLoc(), SrcP, Sink);
-                                }
+                            }
+                        } else if (SrcP.Depth > 0u) {
+                            unsigned DstDepth = VarScopeDepth.lookup(DstVD);
+                            if (DstDepth < SrcP.Depth) {
+                                std::string Sink = "outer destination '" + DstVD->getNameAsString() + "'";
+                                emitEscapeOnce(BO->getExprLoc(), SrcP, Sink);
                             }
                         }
                         bindVarValue(DstVD, BO->getRHS(), CurDepth, St);
@@ -1142,16 +1798,105 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
                     }
                 }
 
-                if (const auto *LhsME = dyn_cast<MemberExpr>(BO->getLHS()->IgnoreParenCasts())) {
+                const Expr *LhsStripped = BO->getLHS()->IgnoreParenCasts();
+                if (const auto *LhsME = dyn_cast<MemberExpr>(LhsStripped)) {
                     LinearTarget LhsTgt = extractLinearTarget(LhsME);
                     if (LhsTgt.RootVD && LhsTgt.Field) {
                         St.FieldLinear[LhsTgt] = LinearValState::Live;
+                    }
+                } else if (const auto *LhsASE = dyn_cast<ArraySubscriptExpr>(LhsStripped)) {
+                    LinearTarget ArrTgt = extractLinearTarget(LhsASE);
+                    if (ArrTgt.RootVD && !ArrTgt.Field && ArrTgt.RootVD->getType()->isArrayType()) {
+                        addExprAliasesToAggregate(addExprAliasesToAggregate, ArrTgt.RootVD, BO->getRHS(), St);
                     }
                 }
                 self(self, BO->getLHS(), CurDepth, St, Evaluated);
                 checkAndRecordLhsSink(BO->getLHS(), SrcP, BO->getExprLoc(), St);
                 return;
             }
+        }
+
+        auto applyCalleeParamSummary = [&](const HelperParamSummary &HelperSum,
+                                           llvm::StringRef CalleeLabel,
+                                           llvm::ArrayRef<const Expr *> CallArgs,
+                                           llvm::ArrayRef<StackProv> ArgProvs,
+                                           SourceLocation CallLoc) {
+            for (const auto &[ParamIdx, GlobName] : HelperSum.GlobalSinks) {
+                if (ParamIdx < CallArgs.size() && CallArgs[ParamIdx] &&
+                    (ArgProvs[ParamIdx].Depth > 0u || ArgProvs[ParamIdx].FromParamArena)) {
+                    std::string SinkDesc = "global '" + GlobName + "' via helper '" + CalleeLabel.str() + "'";
+                    emitEscapeOnce(CallArgs[ParamIdx]->getExprLoc(), ArgProvs[ParamIdx], SinkDesc);
+                }
+            }
+            for (const auto &[SrcIdx, DstIdx] : HelperSum.OutParamSinks) {
+                if (SrcIdx >= CallArgs.size() || DstIdx >= CallArgs.size() ||
+                    !CallArgs[SrcIdx] || !CallArgs[DstIdx]) {
+                    continue;
+                }
+                const StackProv &SrcP = ArgProvs[SrcIdx];
+                if (SrcP.Depth == 0u && !SrcP.FromParamArena) continue;
+
+                const Expr *DstArg = CallArgs[DstIdx]->IgnoreParenCasts();
+                if (const auto *AddrUO = dyn_cast<UnaryOperator>(DstArg);
+                    AddrUO && AddrUO->getOpcode() == UO_AddrOf) {
+                    checkAndRecordLhsSink(AddrUO->getSubExpr(), SrcP, CallLoc, St);
+                } else if (const VarDecl *DstPtrVD = extractVarDecl(DstArg)) {
+                    if (DstPtrVD->hasGlobalStorage()) {
+                        std::string SinkDesc = "global pointer '*" + DstPtrVD->getNameAsString() + "' via helper '" + CalleeLabel.str() + "'";
+                        emitEscapeOnce(CallLoc, SrcP, SinkDesc);
+                    } else if (SrcP.Depth > 0u) {
+                        if (isParameterOrSelfVar(DstPtrVD)) {
+                            std::string SinkDesc = (isa<ImplicitParamDecl>(DstPtrVD)
+                                ? ("receiver '" + DstPtrVD->getNameAsString() + "'")
+                                : ("out-parameter '*" + DstPtrVD->getNameAsString() + "'"))
+                                + " via helper '" + CalleeLabel.str() + "'";
+                            emitEscapeOnce(CallLoc, SrcP, SinkDesc);
+                        } else {
+                            unsigned TargetDepth = St.Prov.lookup(DstPtrVD).Depth;
+                            if (TargetDepth < SrcP.Depth) {
+                                std::string SinkDesc = "outer pointer '*" + DstPtrVD->getNameAsString() + "' via helper '" + CalleeLabel.str() + "'";
+                                emitEscapeOnce(CallLoc, SrcP, SinkDesc);
+                            } else {
+                                St.PointeeProv[DstPtrVD] = joinStackProv(St.PointeeProv.lookup(DstPtrVD), SrcP);
+                            }
+                        }
+                    }
+                }
+            }
+        };
+
+        if (const auto *OME = dyn_cast<ObjCMessageExpr>(S)) {
+            llvm::SmallVector<const Expr *, 8> CallArgs;
+            llvm::SmallVector<StackProv, 8> ArgProvs;
+            if (OME->isInstanceMessage()) {
+                const Expr *RecvE = OME->getInstanceReceiver();
+                if (RecvE) self(self, RecvE, CurDepth, St, Evaluated);
+                CallArgs.push_back(RecvE);
+                ArgProvs.push_back(RecvE ? evalProvenance(evalProvenance, RecvE, "", CurDepth, St) : StackProv{});
+            }
+            const ObjCMethodDecl *DeclMD = OME->getMethodDecl();
+            for (unsigned i = 0; i < OME->getNumArgs(); ++i) {
+                const Expr *Arg = OME->getArg(i);
+                self(self, Arg, CurDepth, St, Evaluated);
+                CallArgs.push_back(Arg);
+                ArgProvs.push_back(evalProvenance(evalProvenance, Arg, "", CurDepth, St));
+                if (DeclMD && i < DeclMD->param_size() &&
+                    hasVeriObjCAnnotation(DeclMD->parameters()[i], "objc_consumed")) {
+                    LinearTarget ConsumedTgt = extractLinearTarget(Arg);
+                    if (ConsumedTgt.RootVD) {
+                        consumeTargetAndRoots(ConsumedTgt, St);
+                    }
+                }
+            }
+
+            llvm::SmallVector<const ObjCMethodDecl *, 4> Impls;
+            collectClosedWorldMethodImpls(OME, Impls);
+            for (const ObjCMethodDecl *ImplMD : Impls) {
+                HelperParamSummary Sum = getCallableParamSummary(ImplMD);
+                std::string Label = getDeclDisplayName(ImplMD);
+                applyCalleeParamSummary(Sum, Label, CallArgs, ArgProvs, OME->getExprLoc());
+            }
+            return;
         }
 
         if (const auto *CE = dyn_cast<CallExpr>(S)) {
@@ -1169,10 +1914,20 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
                 if ((FnCallee == "veriobjc_pool_free" || FnCallee == "veriobjc_gen_pool_free") && CE->getNumArgs() >= 2) {
                     self(self, CE->getArg(0), CurDepth, St, Evaluated);
                     self(self, CE->getArg(1), CurDepth, St, Evaluated);
-                    if (const VarDecl *FreedVD = extractVarDecl(CE->getArg(1))) {
+                    LinearTarget FreedTgt = extractLinearTarget(CE->getArg(1));
+                    if (const VarDecl *FreedVD = FreedTgt.RootVD) {
                         if (checkVarNotConsumed(FreedVD, CE->getArg(1)->getExprLoc(), /*CheckFreedToo=*/true, /*WholeStructUse=*/true, St)) {
                             markFreedVarAndRoots(FreedVD, St);
                         }
+                    }
+                    return;
+                }
+                if (FnCallee == "veriobjc_pool_at" && CE->getNumArgs() >= 2) {
+                    self(self, CE->getArg(0), CurDepth, St, Evaluated);
+                    self(self, CE->getArg(1), CurDepth, St, Evaluated);
+                    LinearTarget SlotTgt = extractLinearTarget(CE->getArg(1));
+                    if (const VarDecl *SlotVD = SlotTgt.RootVD) {
+                        checkVarNotConsumed(SlotVD, CE->getArg(1)->getExprLoc(), /*CheckFreedToo=*/true, /*WholeStructUse=*/false, St);
                     }
                     return;
                 }
@@ -1248,14 +2003,16 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
 
                 // FFI cross-boundary check on bodyless external functions
                 bool IsExternalFFI = !CalleeFD->hasBody() && !isInRuntimeHeader(CalleeFD->getLocation());
+                llvm::SmallVector<const Expr *, 4> CallArgs;
                 llvm::SmallVector<StackProv, 4> ArgProvs(CE->getNumArgs());
                 for (unsigned i = 0; i < CE->getNumArgs(); ++i) {
                     const Expr *Arg = CE->getArg(i);
+                    CallArgs.push_back(Arg);
                     self(self, Arg, CurDepth, St, Evaluated);
                     ArgProvs[i] = evalProvenance(evalProvenance, Arg, "", CurDepth, St);
                     if (IsExternalFFI) {
                         const StackProv &ArgP = ArgProvs[i];
-                        if (ArgP.Depth > 0u) {
+                        if (ArgP.Depth > 0u || ArgP.IsStackArenaRef) {
                             unsigned RawLoc = Arg->getExprLoc().getRawEncoding();
                             if (EmittedEscapeDiags.insert(RawLoc).second) {
                                 if (!ArgP.RootName.empty() && ArgP.RootName != "veriobjc_stack_alloc") {
@@ -1275,42 +2032,8 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
                     }
                 }
                 if (CalleeFD->hasBody() || isInRuntimeHeader(CalleeFD->getLocation())) {
-                    llvm::DenseSet<const FunctionDecl *> Visiting;
-                    HelperParamSummary HelperSum = getHelperParamSummary(CalleeFD, Visiting);
-
-                    for (const auto &[ParamIdx, GlobName] : HelperSum.GlobalSinks) {
-                        if (ParamIdx < CE->getNumArgs() && ArgProvs[ParamIdx].Depth > 0u) {
-                            std::string SinkDesc = "global '" + GlobName + "' via helper '" + CalleeFD->getNameAsString() + "'";
-                            emitEscapeOnce(CE->getArg(ParamIdx)->getExprLoc(), ArgProvs[ParamIdx], SinkDesc);
-                        }
-                    }
-                    for (const auto &[SrcIdx, DstIdx] : HelperSum.OutParamSinks) {
-                        if (SrcIdx >= CE->getNumArgs() || DstIdx >= CE->getNumArgs() || ArgProvs[SrcIdx].Depth == 0u) {
-                            continue;
-                        }
-                        const StackProv &SrcP = ArgProvs[SrcIdx];
-                        const Expr *DstArg = CE->getArg(DstIdx)->IgnoreParenCasts();
-                        if (const auto *AddrUO = dyn_cast<UnaryOperator>(DstArg);
-                            AddrUO && AddrUO->getOpcode() == UO_AddrOf) {
-                            checkAndRecordLhsSink(AddrUO->getSubExpr(), SrcP, CE->getExprLoc(), St);
-                        } else if (const VarDecl *DstPtrVD = extractVarDecl(DstArg)) {
-                            if (DstPtrVD->hasGlobalStorage()) {
-                                std::string SinkDesc = "global pointer '*" + DstPtrVD->getNameAsString() + "' via helper '" + CalleeFD->getNameAsString() + "'";
-                                emitEscapeOnce(CE->getExprLoc(), SrcP, SinkDesc);
-                            } else if (isa<ParmVarDecl>(DstPtrVD)) {
-                                std::string SinkDesc = "out-parameter '*" + DstPtrVD->getNameAsString() + "' via helper '" + CalleeFD->getNameAsString() + "'";
-                                emitEscapeOnce(CE->getExprLoc(), SrcP, SinkDesc);
-                            } else {
-                                unsigned TargetDepth = St.Prov.lookup(DstPtrVD).Depth;
-                                if (TargetDepth < SrcP.Depth) {
-                                    std::string SinkDesc = "outer pointer '*" + DstPtrVD->getNameAsString() + "' via helper '" + CalleeFD->getNameAsString() + "'";
-                                    emitEscapeOnce(CE->getExprLoc(), SrcP, SinkDesc);
-                                } else {
-                                    St.PointeeProv[DstPtrVD] = joinStackProv(St.PointeeProv.lookup(DstPtrVD), SrcP);
-                                }
-                            }
-                        }
-                    }
+                    HelperParamSummary HelperSum = getCallableParamSummary(CalleeFD);
+                    applyCalleeParamSummary(HelperSum, CalleeFD->getName(), CallArgs, ArgProvs, CE->getExprLoc());
 
                     const FunctionDecl *BodyFD = CalleeFD->getDefinition() ? CalleeFD->getDefinition() : CalleeFD;
                     if (CalleeFD->hasBody()) {
@@ -1323,7 +2046,7 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
                             const VarDecl *OutPtrVD = extractVarDecl(CE->getArg(i));
                             if (!OutPtrVD) continue;
                             for (unsigned j = 0; j < CE->getNumArgs(); ++j) {
-                                if (j == i || ArgProvs[j].Depth == 0u) continue;
+                                if (j == i || !ArgProvs[j].hasAnyStackOrigin()) continue;
                                 St.PointeeProv[OutPtrVD] = joinStackProv(St.PointeeProv.lookup(OutPtrVD), ArgProvs[j]);
                             }
                         }
@@ -1352,16 +2075,18 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
                     const Expr *Arg = CE->getArg(i);
                     self(self, Arg, CurDepth, St, Evaluated);
                     StackProv ArgP = evalProvenance(evalProvenance, Arg, "", CurDepth, St);
-                    if (ArgP.Depth > 0u) {
+                    if (ArgP.Depth > 0u || ArgP.IsStackArenaRef) {
                         SourceLocation FileLoc = SM.getFileLoc(Arg->getExprLoc());
                         unsigned RawLoc = FileLoc.getRawEncoding();
                         if (EmittedEscapeDiags.insert(RawLoc).second) {
                             unsigned Line = SM.getSpellingLineNumber(FileLoc);
                             unsigned Col  = SM.getSpellingColumnNumber(FileLoc);
+                            unsigned DiagDepth = ArgP.Depth > 0u ? ArgP.Depth : 1u;
+                            llvm::StringRef Root = ArgP.RootName.empty() ? llvm::StringRef("veriobjc_stack_alloc") : llvm::StringRef(ArgP.RootName);
                             reportError(
                                 FileLoc,
                                 "VeriObjC Violation: Escaping data-stack reference '%0' (rooted at scope depth %1) cannot be passed to indirect function-pointer call '%2' in '%3' at %4:%5; copy flat values out or pass outer/static storage."
-                            ) << ArgP.RootName << ArgP.Depth << IndLabel << FnName << Line << Col;
+                            ) << Root << DiagDepth << IndLabel << FnName << Line << Col;
                         }
                     }
                 }
@@ -1394,7 +2119,9 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
         }
 
         if (const auto *DRE = dyn_cast<DeclRefExpr>(S)) {
-            if (!MoveInternalStmts.contains(DRE) && !DirectAssignLHSRefs.contains(DRE)) {
+            if (!MoveInternalStmts.contains(DRE) &&
+                !DirectAssignLHSRefs.contains(DRE) &&
+                !DirectAssignLHSSubscriptBases.contains(DRE)) {
                 if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl())) {
                     bool WholeStruct = !MemberBaseRefs.contains(DRE);
                     checkVarNotConsumed(VD, DRE->getLocation(), /*CheckFreedToo=*/false, WholeStruct, St);

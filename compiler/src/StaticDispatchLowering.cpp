@@ -20,16 +20,6 @@ using namespace clang;
 namespace veriobjc {
 namespace {
 
-uint16_t computeVeriObjCTypeTag(llvm::StringRef ClsName) {
-    if (ClsName.empty()) return 0u;
-    uint32_t H = 0x811c9dc5u;
-    for (unsigned char C : ClsName) {
-        H ^= static_cast<uint32_t>(C);
-        H *= 0x01000193u;
-    }
-    return static_cast<uint16_t>(((H >> 16u) ^ (H & 0xFFFFu)) | 1u);
-}
-
 std::string mangleSelString(llvm::StringRef SelStr) {
     std::string Out = SelStr.str();
     for (char &C : Out) {
@@ -1022,6 +1012,7 @@ void VeriObjCVisitor::rewriteStmtTree(Stmt *S, DeclContext *DC) {
 void VeriObjCVisitor::analyzeCallableBodyReadOnly(Stmt *Body, DeclContext *DC) {
     if (!Body || !DC) return;
     analyzeFunctionCFGDataflow(Body, DC);
+    verifyVResultDominanceCFG(Body, DC);
 
     std::string FnNameStorage;
     llvm::StringRef FnName;
@@ -1039,14 +1030,13 @@ void VeriObjCVisitor::analyzeCallableBodyReadOnly(Stmt *Body, DeclContext *DC) {
         IsNoLatencyFn = hasEffectiveCallableAnnotation(MD, "objc_nolatency") ||
                         hasEffectiveCallableAnnotation(MD, "objc_pure");
     }
-    llvm::DenseSet<const VarDecl *> ProvenOkVars;
     llvm::DenseMap<const VarDecl *, const VarDecl *> ActiveStackArray;
     llvm::DenseMap<const VarDecl *, uint32_t> VVectorPushCounts;
     llvm::DenseMap<const VarDecl *, uint32_t> VHashInsertCounts;
     llvm::DenseMap<const VarDecl *, uint32_t> VDmaRingCounts;
     llvm::DenseMap<const VarDecl *, uint32_t> VBlocklistPushCounts;
     analyzeVResultAndStackArrays(
-        Body, FnName, IsNoLatencyFn, ProvenOkVars, ActiveStackArray,
+        Body, FnName, IsNoLatencyFn, ActiveStackArray,
         VVectorPushCounts, VHashInsertCounts, VDmaRingCounts, VBlocklistPushCounts);
 }
 

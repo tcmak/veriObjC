@@ -382,6 +382,7 @@
     "--z3-path": "Stable",
     "--effects-report": "Stable",
     "--branch-report": "Stable",
+    "--opaque-report": "Experimental",
     "--mono-report": "Stable",
     "--export-header-stdout": "Stable",
     "--version": "Stable",

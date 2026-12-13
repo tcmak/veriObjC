@@ -239,7 +239,7 @@ EOF
 
 SMT_OUT="$(
     cd "$TMP_WORK"
-    "$TMP_SDK/bin/veriobjc-cc" --smt-verify --smt-report --smt-timeout-ms=2000 \
+    "$TMP_SDK/bin/veriobjc-cc" --smt-verify --smt-report --opaque-report --smt-timeout-ms=2000 \
         -Werror -fsyntax-only sdk_smt.m 2>&1
 )"
 if ! grep -q "Function: add_fixed_offset | .*Status: UNSAT_PROVEN" <<< "$SMT_OUT"; then
@@ -247,7 +247,12 @@ if ! grep -q "Function: add_fixed_offset | .*Status: UNSAT_PROVEN" <<< "$SMT_OUT
     echo "$SMT_OUT"
     exit 1
 fi
-echo "[PASS] Z3 SMT flags (--smt-verify --smt-report) verified via veriobjc-cc"
+if ! grep -qF "[VeriObjC --opaque-report] Function: add_fixed_offset | Opaque: 0 (fully-analyzed)" <<< "$SMT_OUT"; then
+    echo "[FAIL] Expected --opaque-report via veriobjc-cc to report Opaque: 0 (fully-analyzed)!"
+    echo "$SMT_OUT"
+    exit 1
+fi
+echo "[PASS] Z3 SMT & opaque audit flags (--smt-verify --smt-report --opaque-report) verified via veriobjc-cc"
 
 # 5. Verify user-site diagnostics still fire when compiling against installed SDK headers
 cat > "$TMP_WORK/sdk_bad_overflow.m" <<'EOF'

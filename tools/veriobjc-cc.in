@@ -53,6 +53,7 @@ VeriObjC Verification & Audit Flags:
   --z3-path=<path>           Override path to z3 (>= 4.8.12) executable
   --effects-report           Emit per-function surviving effect report
   --branch-report            Emit proven / hinted / unproven branch report
+  --opaque-report            Emit per-function unanalyzed/opaque construct report
   --mono-report              Emit generic/block monomorphization budget report
   --export-header-stdout     Emit C ABI header for @export functions to stdout
   --version                  Display veriobjc-cc and underlying Clang version
@@ -100,7 +101,7 @@ while [ "$i" -le "$#" ]; do
             echo "veriobjc-cc: error: '$arg' is not supported: GNUstep ObjC runtime flags trigger an LLVM 23 ELF COMDAT backend crash, and VeriObjC lowers all @sealed/@final dispatch statically without an Objective-C runtime (omit '$arg' and '-lobjc')." >&2
             exit 1
             ;;
-        --smt-verify|--smt-report|--effects-report|--branch-report|--mono-report|--export-header-stdout|--smt-timeout-ms=*|--z3-path=*)
+        --smt-verify|--smt-report|--effects-report|--branch-report|--opaque-report|--mono-report|--export-header-stdout|--smt-timeout-ms=*|--z3-path=*)
             add_plugin_arg "$arg"
             ;;
         --smt-timeout-ms|--z3-path)

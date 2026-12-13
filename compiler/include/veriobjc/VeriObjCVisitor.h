@@ -27,7 +27,21 @@ namespace llvm {
 class PassBuilder;
 } // namespace llvm
 
+namespace clang {
+class Preprocessor;
+} // namespace clang
+
 namespace veriobjc {
+
+inline uint16_t computeVeriObjCTypeTag(llvm::StringRef ClsName) {
+    if (ClsName.empty()) return 0u;
+    uint32_t H = 0x811c9dc5u;
+    for (unsigned char C : ClsName) {
+        H ^= static_cast<uint32_t>(C);
+        H *= 0x01000193u;
+    }
+    return static_cast<uint16_t>(((H >> 16u) ^ (H & 0xFFFFu)) | 1u);
+}
 
 void resetStaticDispatchModuleState();
 void registerVeriObjCPassBuilderCallbacks(llvm::PassBuilder &PB);
@@ -35,6 +49,7 @@ void registerVeriObjCPassBuilderCallbacks(llvm::PassBuilder &PB);
 struct VeriObjCPluginOptions {
     bool EmitEffectsReport = false;
     bool EmitBranchReport = false;
+    bool EmitOpaqueReport = false;
     bool EmitMonoReport = false;
     bool EmitExportHeader = false;
     bool EmitSmtReport = false;
@@ -107,6 +122,7 @@ private:
 
     clang::ASTContext *Context;
     VeriObjCPluginOptions Opts;
+    clang::Preprocessor *PP = nullptr;
     llvm::StringMap<clang::FunctionDecl *> DirectMethodDecls;
     std::vector<clang::FunctionDecl *> SynthesizedDefs;
     llvm::DenseMap<const clang::FunctionDecl *, std::vector<ErrFromReq>> DirectRaisesFrom;
@@ -114,7 +130,7 @@ private:
     llvm::DenseMap<const clang::Decl *, std::vector<DspOpSite>> DirectDspOps;
     llvm::DenseMap<const clang::Decl *, llvm::SmallVector<std::pair<const clang::Decl *, clang::SourceLocation>, 4>> DspCallEdges;
     std::vector<HwKernelRecord> HwKernels;
-    llvm::DenseMap<const clang::FunctionDecl *, HelperParamSummary> HelperSummaryCache;
+    llvm::DenseMap<const clang::Decl *, HelperParamSummary> CallableSummaryCache;
     llvm::DenseMap<const clang::VarDecl *, clang::FunctionDecl *> MonomorphizedBlocks;
     llvm::DenseMap<const clang::VarDecl *, llvm::SmallVector<clang::VarDecl *, 4>> BlockCapturedVars;
     llvm::StringMap<clang::FunctionDecl *> DedupBlockDecls;
@@ -406,6 +422,7 @@ private:
     void walkCallableEffects(const clang::Stmt *S, const clang::Decl *CallerDecl, std::vector<std::string> &Survivors);
     static bool exprContainsBuiltinExpect(const clang::Stmt *S);
     void walkFunctionBranches(const clang::Stmt *S, unsigned &Proven, unsigned &Hinted, unsigned &Unproven);
+    void walkCallableOpaqueConstructs(const clang::Stmt *S, std::vector<std::string> &OpaqueSites);
     void auditCallableEffectsAndReport(const clang::Decl *Callable);
     void verifyAllObjCMethodOverrideContracts();
     void verifyAllCallableEffectsAndReport();
@@ -426,10 +443,11 @@ private:
     // -----------------------------------------------------------------------
     static bool isStackAllocExpr(const clang::Expr *E);
     bool canTypeCarryStackReference(clang::QualType T) const;
-    HelperParamSummary getHelperParamSummary(
-        const clang::FunctionDecl *FD,
-        llvm::DenseSet<const clang::FunctionDecl *> &Visiting
-    );
+    void collectClosedWorldMethodImpls(
+        const clang::ObjCMessageExpr *OME,
+        llvm::SmallVectorImpl<const clang::ObjCMethodDecl *> &OutImpls
+    ) const;
+    HelperParamSummary getCallableParamSummary(const clang::Decl *Callable);
     void analyzeFunctionCFGDataflow(clang::Stmt *Body, clang::DeclContext *DC);
     void recordDspGraphForBody(const clang::Decl *OwnerDecl, const clang::Stmt *Body);
     void registerHwKernelRoot(const clang::Decl *KernelDecl, llvm::StringRef KernelName, clang::SourceLocation Loc);
@@ -452,13 +470,13 @@ private:
     const clang::FieldDecl *findNonFlatField(clang::QualType T) const;
     void checkFlatPayloadType(clang::QualType T, llvm::StringRef TypeName, clang::SourceLocation Loc);
     static const clang::VarDecl *extractVResultIsOkVar(const clang::Expr *Cond);
+    void verifyVResultDominanceCFG(clang::Stmt *Body, clang::DeclContext *DC);
     static bool containsVAsyncReadyCall(const clang::Stmt *S);
     static bool isRawSimdIntrinsicName(llvm::StringRef Name);
     void analyzeVResultAndStackArrays(
         const clang::Stmt *S,
         llvm::StringRef EnclosingFnName,
         bool IsNoLatencyFn,
-        llvm::DenseSet<const clang::VarDecl *> &ProvenOkVars,
         llvm::DenseMap<const clang::VarDecl *, const clang::VarDecl *> &ActiveStackArray,
         llvm::DenseMap<const clang::VarDecl *, uint32_t> &VVectorPushCounts,
         llvm::DenseMap<const clang::VarDecl *, uint32_t> &VHashInsertCounts,
@@ -486,8 +504,12 @@ private:
     void analyzeCallableBodyReadOnly(clang::Stmt *Body, clang::DeclContext *DC);
 
 public:
-    explicit VeriObjCVisitor(clang::ASTContext *Context, VeriObjCPluginOptions Opts = {})
-        : Context(Context), Opts(Opts) {}
+    explicit VeriObjCVisitor(
+        clang::ASTContext *Context,
+        VeriObjCPluginOptions Opts = {},
+        clang::Preprocessor *PP = nullptr
+    )
+        : Context(Context), Opts(Opts), PP(PP) {}
 
     std::vector<clang::FunctionDecl *> &getSynthesizedDefs() { return SynthesizedDefs; }
     std::vector<clang::Decl *> &getSynthesizedVarDefs() { return SynthesizedVarDefs; }

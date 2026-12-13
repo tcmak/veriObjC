@@ -1,6 +1,10 @@
 #include "veriobjc/VeriObjCVisitor.h"
 
+#include <clang/Analysis/CFG.h>
 #include <cstring>
+#include <deque>
+#include <functional>
+#include <set>
 
 using namespace clang;
 
@@ -87,22 +91,217 @@ const VarDecl *VeriObjCVisitor::extractVResultIsOkVar(const Expr *Cond) {
 }
 
 namespace {
-bool stmtAlwaysReturns(const Stmt *S) {
-    if (!S) return false;
-    if (isa<ReturnStmt>(S)) return true;
-    if (const auto *CS = dyn_cast<CompoundStmt>(S)) {
-        for (const Stmt *Child : CS->body()) {
-            if (stmtAlwaysReturns(Child)) return true;
+
+struct VResultDomState {
+    bool Initialized = false;
+    std::set<const VarDecl *> ProvenOk;
+};
+
+bool joinVResultDomState(VResultDomState &Dst, const VResultDomState &Src) {
+    if (!Src.Initialized) return false;
+    if (!Dst.Initialized) {
+        Dst = Src;
+        return true;
+    }
+    bool Changed = false;
+    for (auto It = Dst.ProvenOk.begin(); It != Dst.ProvenOk.end();) {
+        if (Src.ProvenOk.count(*It) == 0u) {
+            It = Dst.ProvenOk.erase(It);
+            Changed = true;
+        } else {
+            ++It;
         }
-        return false;
     }
-    if (const auto *IS = dyn_cast<IfStmt>(S)) {
-        return IS->getThen() && IS->getElse() &&
-               stmtAlwaysReturns(IS->getThen()) && stmtAlwaysReturns(IS->getElse());
-    }
-    return false;
+    return Changed;
 }
+
 } // namespace
+
+void VeriObjCVisitor::verifyVResultDominanceCFG(Stmt *Body, DeclContext *DC) {
+    if (!Body || !DC) return;
+    auto *OwnerDecl = dyn_cast<Decl>(DC);
+    if (!OwnerDecl) return;
+
+    CFG::BuildOptions CfgBuildOpts;
+    std::unique_ptr<CFG> Cfg = CFG::buildCFG(OwnerDecl, Body, Context, CfgBuildOpts);
+    if (!Cfg) return;
+
+    std::function<const VarDecl *(const Expr *, bool &)> extractCondPolarity =
+        [&](const Expr *Cond, bool &OutProvesOkWhenTrue) -> const VarDecl * {
+            if (!Cond) return nullptr;
+            Cond = Cond->IgnoreParenImpCasts();
+            if (const VarDecl *DirectVD = extractVResultIsOkVar(Cond)) {
+                OutProvesOkWhenTrue = true;
+                return DirectVD;
+            }
+            if (const auto *UO = dyn_cast<UnaryOperator>(Cond); UO && UO->getOpcode() == UO_LNot) {
+                bool SubPol = true;
+                if (const VarDecl *SubVD = extractCondPolarity(UO->getSubExpr(), SubPol)) {
+                    OutProvesOkWhenTrue = !SubPol;
+                    return SubVD;
+                }
+                return nullptr;
+            }
+            if (const auto *BO = dyn_cast<BinaryOperator>(Cond);
+                BO && (BO->getOpcode() == BO_EQ || BO->getOpcode() == BO_NE)) {
+                auto trySide = [&](const Expr *ProbeSide, const Expr *ConstSide) -> const VarDecl * {
+                    if (!ProbeSide || !ConstSide || ConstSide->isValueDependent()) return nullptr;
+                    Expr::EvalResult EvalRes;
+                    if (!ConstSide->EvaluateAsInt(EvalRes, *Context)) return nullptr;
+                    bool SubPol = true;
+                    const VarDecl *SubVD = extractCondPolarity(ProbeSide, SubPol);
+                    if (!SubVD) return nullptr;
+                    bool ConstNonZero = (EvalRes.Val.getInt() != 0);
+                    bool KeepPol = (BO->getOpcode() == BO_EQ) ? ConstNonZero : !ConstNonZero;
+                    OutProvesOkWhenTrue = KeepPol ? SubPol : !SubPol;
+                    return SubVD;
+                };
+                if (const VarDecl *L = trySide(BO->getLHS(), BO->getRHS())) return L;
+                if (const VarDecl *R = trySide(BO->getRHS(), BO->getLHS())) return R;
+            }
+            return nullptr;
+        };
+
+    llvm::DenseSet<unsigned> EmittedVResultDiags;
+
+    auto transferVResultStmt = [&](auto &self,
+                                   const Stmt *S,
+                                   bool IsTopCfgElem,
+                                   VResultDomState &St,
+                                   llvm::DenseSet<const Stmt *> &Visited) -> void {
+        if (!S) return;
+        if (!IsTopCfgElem) {
+            if (isa<AbstractConditionalOperator>(S) ||
+                isa<IfStmt>(S) || isa<WhileStmt>(S) || isa<ForStmt>(S) ||
+                isa<DoStmt>(S) || isa<SwitchStmt>(S) || isa<CompoundStmt>(S)) {
+                return;
+            }
+            if (const auto *BO = dyn_cast<BinaryOperator>(S);
+                BO && (BO->getOpcode() == BO_LAnd || BO->getOpcode() == BO_LOr)) {
+                return;
+            }
+        }
+        if (!Visited.insert(S).second) return;
+
+        if (const auto *DS = dyn_cast<DeclStmt>(S)) {
+            for (const Decl *D : DS->decls()) {
+                if (const auto *VD = dyn_cast<VarDecl>(D)) {
+                    if (const Expr *Init = VD->getInit()) {
+                        self(self, Init, /*IsTopCfgElem=*/false, St, Visited);
+                    }
+                    St.ProvenOk.erase(VD);
+                }
+            }
+            return;
+        }
+
+        if (const auto *BO = dyn_cast<BinaryOperator>(S)) {
+            if (BO->getOpcode() == BO_LAnd || BO->getOpcode() == BO_LOr) {
+                return;
+            }
+            if (BO->isAssignmentOp()) {
+                self(self, BO->getRHS(), /*IsTopCfgElem=*/false, St, Visited);
+                self(self, BO->getLHS(), /*IsTopCfgElem=*/false, St, Visited);
+                if (const VarDecl *LHS = extractVarDecl(BO->getLHS())) {
+                    St.ProvenOk.erase(LHS);
+                }
+                return;
+            }
+        }
+
+        if (isa<AbstractConditionalOperator>(S) ||
+            isa<IfStmt>(S) || isa<WhileStmt>(S) || isa<ForStmt>(S) ||
+            isa<DoStmt>(S) || isa<SwitchStmt>(S) || isa<CompoundStmt>(S)) {
+            return;
+        }
+
+        if (const auto *UO = dyn_cast<UnaryOperator>(S); UO && UO->getOpcode() == UO_AddrOf) {
+            self(self, UO->getSubExpr(), /*IsTopCfgElem=*/false, St, Visited);
+            if (const VarDecl *SubVD = extractVarDecl(UO->getSubExpr())) {
+                St.ProvenOk.erase(SubVD);
+            }
+            return;
+        }
+
+        if (const auto *ME = dyn_cast<MemberExpr>(S)) {
+            self(self, ME->getBase(), /*IsTopCfgElem=*/false, St, Visited);
+            if (ME->getMemberDecl()->getName() == "value") {
+                const auto *RT = ME->getBase()->IgnoreParenImpCasts()->getType()->getAs<RecordType>();
+                const RecordDecl *RD = RT ? RT->getDecl()->getDefinition() : nullptr;
+                if (RD && hasVeriObjCAnnotation(RD, "objc_vresult")) {
+                    const VarDecl *BaseVD = extractVarDecl(ME->getBase());
+                    if (!BaseVD || St.ProvenOk.count(BaseVD) == 0u) {
+                        unsigned RawLoc = ME->getMemberLoc().getRawEncoding();
+                        if (EmittedVResultDiags.insert(RawLoc).second) {
+                            reportError(
+                                ME->getMemberLoc(),
+                                "VeriObjC Violation: Unchecked vresult access on '%0': '.value' may only be accessed after proving '.is_ok' in an enclosing branch."
+                            ) << (BaseVD ? BaseVD->getName() : "vresult");
+                        }
+                    }
+                }
+            }
+            return;
+        }
+
+        for (const Stmt *Child : S->children()) {
+            self(self, Child, /*IsTopCfgElem=*/false, St, Visited);
+        }
+    };
+
+    unsigned NumBlocks = Cfg->getNumBlockIDs();
+    std::vector<VResultDomState> InStates(NumBlocks);
+    unsigned EntryID = Cfg->getEntry().getBlockID();
+    InStates[EntryID].Initialized = true;
+
+    std::deque<const CFGBlock *> Worklist;
+    std::vector<uint8_t> InQueue(NumBlocks, 0u);
+    Worklist.push_back(&Cfg->getEntry());
+    InQueue[EntryID] = 1u;
+
+    while (!Worklist.empty()) {
+        const CFGBlock *B = Worklist.front();
+        Worklist.pop_front();
+        unsigned BID = B->getBlockID();
+        InQueue[BID] = 0u;
+
+        VResultDomState Cur = InStates[BID];
+        if (!Cur.Initialized) continue;
+
+        llvm::DenseSet<const Stmt *> VisitedInBlock;
+        for (const CFGElement &Elem : *B) {
+            if (auto CS = Elem.getAs<CFGStmt>()) {
+                const Stmt *S = CS->getStmt();
+                transferVResultStmt(transferVResultStmt, S, /*IsTopCfgElem=*/true, Cur, VisitedInBlock);
+            }
+        }
+
+        const VarDecl *CondVD = nullptr;
+        bool ProvesOkWhenTrue = true;
+        if (B->succ_size() == 2u) {
+            CondVD = extractCondPolarity(B->getLastCondition(), ProvesOkWhenTrue);
+        }
+
+        unsigned SuccIdx = 0u;
+        for (auto SuccIt = B->succ_begin(); SuccIt != B->succ_end(); ++SuccIt, ++SuccIdx) {
+            const CFGBlock *Succ = *SuccIt;
+            if (!Succ) continue;
+            VResultDomState EdgeState = Cur;
+            if (CondVD) {
+                if (SuccIdx == 0u && ProvesOkWhenTrue) {
+                    EdgeState.ProvenOk.insert(CondVD);
+                } else if (SuccIdx == 1u && !ProvesOkWhenTrue) {
+                    EdgeState.ProvenOk.insert(CondVD);
+                }
+            }
+            unsigned SuccID = Succ->getBlockID();
+            if (joinVResultDomState(InStates[SuccID], EdgeState) && !InQueue[SuccID]) {
+                Worklist.push_back(Succ);
+                InQueue[SuccID] = 1u;
+            }
+        }
+    }
+}
 
 bool VeriObjCVisitor::containsVAsyncReadyCall(const Stmt *S) {
     if (!S) return false;
@@ -130,7 +329,6 @@ void VeriObjCVisitor::analyzeVResultAndStackArrays(
     const Stmt *S,
     llvm::StringRef EnclosingFnName,
     bool IsNoLatencyFn,
-    llvm::DenseSet<const VarDecl *> &ProvenOkVars,
     llvm::DenseMap<const VarDecl *, const VarDecl *> &ActiveStackArray,
     llvm::DenseMap<const VarDecl *, uint32_t> &VVectorPushCounts,
     llvm::DenseMap<const VarDecl *, uint32_t> &VHashInsertCounts,
@@ -139,105 +337,15 @@ void VeriObjCVisitor::analyzeVResultAndStackArrays(
 ) {
     if (!S) return;
 
-    auto extractNegatedIsOkVar = [](const Expr *Cond) -> const VarDecl * {
-        if (!Cond) return nullptr;
-        Cond = Cond->IgnoreParenImpCasts();
-        if (const auto *UO = dyn_cast<UnaryOperator>(Cond); UO && UO->getOpcode() == UO_LNot) {
-            return extractVResultIsOkVar(UO->getSubExpr());
-        }
-        return nullptr;
-    };
-
     if (const auto *WS = dyn_cast<WhileStmt>(S)) {
         if (containsVAsyncReadyCall(WS->getCond())) {
             reportError(WS->getWhileLoc(), "VeriObjC Violation: Banned polling ring in vasync pipeline: wake-up must be interrupt-driven without busy-wait loops.");
         }
     }
 
-    if (const auto *CS = dyn_cast<CompoundStmt>(S)) {
-        llvm::SmallVector<const VarDecl *, 4> BlockProvenAdded;
-        for (const Stmt *Child : CS->body()) {
-            analyzeVResultAndStackArrays(
-                Child, EnclosingFnName, IsNoLatencyFn, ProvenOkVars, ActiveStackArray,
-                VVectorPushCounts, VHashInsertCounts, VDmaRingCounts, VBlocklistPushCounts);
-            if (const auto *IS = dyn_cast<IfStmt>(Child); IS && !IS->getElse() && stmtAlwaysReturns(IS->getThen())) {
-                if (const VarDecl *NegVD = extractNegatedIsOkVar(IS->getCond())) {
-                    if (ProvenOkVars.insert(NegVD).second) {
-                        BlockProvenAdded.push_back(NegVD);
-                    }
-                }
-            }
-        }
-        for (const VarDecl *VD : BlockProvenAdded) {
-            ProvenOkVars.erase(VD);
-        }
-        return;
-    }
-
-    if (const auto *BO = dyn_cast<BinaryOperator>(S); BO && BO->isAssignmentOp()) {
-        if (const VarDecl *LHS = extractVarDecl(BO->getLHS())) {
-            ProvenOkVars.erase(LHS);
-        }
-    }
-    if (const auto *UO = dyn_cast<UnaryOperator>(S); UO && UO->getOpcode() == UO_AddrOf) {
-        if (const VarDecl *SubVD = extractVarDecl(UO->getSubExpr())) {
-            ProvenOkVars.erase(SubVD);
-        }
-    }
-
-    if (const auto *CO = dyn_cast<ConditionalOperator>(S)) {
-        analyzeVResultAndStackArrays(
-            CO->getCond(), EnclosingFnName, IsNoLatencyFn, ProvenOkVars, ActiveStackArray,
-            VVectorPushCounts, VHashInsertCounts, VDmaRingCounts, VBlocklistPushCounts);
-        const VarDecl *ProvenVD = extractVResultIsOkVar(CO->getCond());
-        const VarDecl *NegVD = extractNegatedIsOkVar(CO->getCond());
-        bool InsertedThen = ProvenVD && ProvenOkVars.insert(ProvenVD).second;
-        analyzeVResultAndStackArrays(
-            CO->getTrueExpr(), EnclosingFnName, IsNoLatencyFn, ProvenOkVars, ActiveStackArray,
-            VVectorPushCounts, VHashInsertCounts, VDmaRingCounts, VBlocklistPushCounts);
-        if (InsertedThen) ProvenOkVars.erase(ProvenVD);
-        bool InsertedElse = NegVD && ProvenOkVars.insert(NegVD).second;
-        analyzeVResultAndStackArrays(
-            CO->getFalseExpr(), EnclosingFnName, IsNoLatencyFn, ProvenOkVars, ActiveStackArray,
-            VVectorPushCounts, VHashInsertCounts, VDmaRingCounts, VBlocklistPushCounts);
-        if (InsertedElse) ProvenOkVars.erase(NegVD);
-        return;
-    }
-
-    if (const auto *IS = dyn_cast<IfStmt>(S)) {
-        analyzeVResultAndStackArrays(
-            IS->getCond(), EnclosingFnName, IsNoLatencyFn, ProvenOkVars, ActiveStackArray,
-            VVectorPushCounts, VHashInsertCounts, VDmaRingCounts, VBlocklistPushCounts);
-        const VarDecl *ProvenVD = extractVResultIsOkVar(IS->getCond());
-        const VarDecl *NegVD = extractNegatedIsOkVar(IS->getCond());
-        bool InsertedThen = ProvenVD && ProvenOkVars.insert(ProvenVD).second;
-        analyzeVResultAndStackArrays(
-            IS->getThen(), EnclosingFnName, IsNoLatencyFn, ProvenOkVars, ActiveStackArray,
-            VVectorPushCounts, VHashInsertCounts, VDmaRingCounts, VBlocklistPushCounts);
-        if (InsertedThen) ProvenOkVars.erase(ProvenVD);
-        if (IS->getElse()) {
-            bool InsertedElse = NegVD && ProvenOkVars.insert(NegVD).second;
-            analyzeVResultAndStackArrays(
-                IS->getElse(), EnclosingFnName, IsNoLatencyFn, ProvenOkVars, ActiveStackArray,
-                VVectorPushCounts, VHashInsertCounts, VDmaRingCounts, VBlocklistPushCounts);
-            if (InsertedElse) ProvenOkVars.erase(NegVD);
-        }
-        return;
-    }
-
     if (const auto *ME = dyn_cast<MemberExpr>(S)) {
         llvm::StringRef MemName = ME->getMemberDecl()->getName();
-        if (MemName == "value") {
-            const auto *RT = ME->getBase()->IgnoreParenImpCasts()->getType()->getAs<RecordType>();
-            const RecordDecl *RD = RT ? RT->getDecl()->getDefinition() : nullptr;
-            if (RD && hasVeriObjCAnnotation(RD, "objc_vresult")) {
-                const VarDecl *BaseVD = extractVarDecl(ME->getBase());
-                if (!BaseVD || !ProvenOkVars.contains(BaseVD)) {
-                    reportError(ME->getMemberLoc(), "VeriObjC Violation: Unchecked vresult access on '%0': '.value' may only be accessed after proving '.is_ok' in an enclosing branch.")
-                        << (BaseVD ? BaseVD->getName() : "vresult");
-                }
-            }
-        } else if (MemName == "payload_DoNotAccessDirectly") {
+        if (MemName == "payload_DoNotAccessDirectly") {
             reportError(ME->getMemberLoc(), "VeriObjC Violation: Direct vatomic payload access without linear acquire guard.");
         }
     }
@@ -374,7 +482,7 @@ void VeriObjCVisitor::analyzeVResultAndStackArrays(
 
     for (const Stmt *Child : S->children()) {
         analyzeVResultAndStackArrays(
-            Child, EnclosingFnName, IsNoLatencyFn, ProvenOkVars, ActiveStackArray,
+            Child, EnclosingFnName, IsNoLatencyFn, ActiveStackArray,
             VVectorPushCounts, VHashInsertCounts, VDmaRingCounts, VBlocklistPushCounts);
     }
 }

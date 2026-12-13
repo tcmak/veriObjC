@@ -78,25 +78,9 @@ veriObjC(sealed, final)
 @end
 
 veriObjC(cold, effect_io)
-static inline HftFeedPipeline *hft_oo_wire_pipeline_(
-    struct hft_oo_pipeline_parts parts,
-    VClock *clock_ptr,
+static inline HftFeedPipeline *hft_oo_create_pipeline(
+    struct veriobjc_stack *steady_arena_ptr,
     varena_cap boot_arena_cap,
+    VClock *clock_ptr,
     uint64_t initial_ticks
 );
-
-// Macro until Task 7f.6 closes LG-011 (`veriobjc_alloc_sealed` must expand in the owning `@cold` frame).
-#define hft_oo_create_pipeline(steady_arena_ptr, boot_arena_cap, clock_ptr, initial_ticks) \
-    hft_oo_wire_pipeline_( \
-        (struct hft_oo_pipeline_parts){ \
-            .pipeline     = veriobjc_alloc_sealed(HftFeedPipeline, (steady_arena_ptr)), \
-            .steady_arena = (steady_arena_ptr), \
-            .book         = veriobjc_alloc_sealed(HftOrderBook, (steady_arena_ptr)), \
-            .ledger       = veriobjc_alloc_sealed(HftLedger, (steady_arena_ptr)), \
-            .audit        = veriobjc_alloc_sealed(HftAuditChannel, (steady_arena_ptr)), \
-            .runloop      = veriobjc_alloc_sealed(HftPollableRunloop, (steady_arena_ptr)), \
-            .timer_poll   = veriobjc_alloc_sealed(HftQuoteTimerPollable, (steady_arena_ptr)), \
-            .rx_poll      = veriobjc_alloc_sealed(HftMarketDataRxPollable, (steady_arena_ptr)), \
-            .ack_poll     = veriobjc_alloc_sealed(HftBatchAckPollable, (steady_arena_ptr)) \
-        }, \
-        (clock_ptr), (boot_arena_cap), (initial_ticks))

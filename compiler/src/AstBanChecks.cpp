@@ -3,6 +3,7 @@
 #include <clang/AST/RecordLayout.h>
 #include <clang/AST/TypeLoc.h>
 #include <clang/Lex/Lexer.h>
+#include <clang/Lex/Preprocessor.h>
 #include <llvm/Support/Path.h>
 #include <llvm/Support/raw_ostream.h>
 #include <algorithm>
@@ -109,46 +110,6 @@ bool isInternalContainerAnnotation(llvm::StringRef Ann) {
     return false;
 }
 
-bool isWhitelistedAnnotationMacro(llvm::StringRef MacroName) {
-    static constexpr llvm::StringRef kAllowedMacros[] = {
-        "veriObjC",
-        // Declaration & layout keywords routing through veriObjC(...)
-        "vconstexpr",
-        "vtrait",
-        "veriobjc_soa",
-        "veriobjc_vvariant",
-        "veriobjc_inplace_only",
-        "veriobjc_partitioned",
-        "veriobjc_vresult",
-        // Official rt/ and vstd/ container-definition macros
-        "vsoa_def3",
-        "vstream_def",
-        "vbits_def",
-        "vstream_token_shift_def",
-        "vstream_kv_arena_def",
-        "vatomic_def",
-        "vbatch_exchange_def",
-        "vblocklist_def",
-        "vspsc_channel_def",
-        "vasync_task_def",
-        "vhash_flat_def",
-        "vdma_ring_def",
-        "vjournal_ring_def",
-        "vflat_map_def",
-        "vpartition_table_def",
-        "vcacheline_slot_def",
-        "vresult_def",
-        "vvariant_def",
-        "VVector_decl",
-        "vinterface_by_value",
-        "vrunloop_sealed_def"
-    };
-    for (llvm::StringRef Allowed : kAllowedMacros) {
-        if (MacroName == Allowed) return true;
-    }
-    return false;
-}
-
 llvm::StringRef suggestCanonicalVeriObjCAnnotation(llvm::StringRef Raw, bool IsTypeAttr = false) {
     if (IsTypeAttr) {
         if (Raw.contains_insensitive("cold")) return "veriObjC(fn_effect(cold))";
@@ -221,20 +182,23 @@ bool VeriObjCVisitor::VisitDecl(Decl *D) {
             return;
         }
 
-        // Task 7f.3 (VOBJC-META-013): Two-layer canonical surface spelling gate:
-        //   1. Only `rt/include/veriobjc_runtime.h` may reference private `_VERIOBJC_*`
-        //      or raw `objc_*` attribute definitions directly.
-        //   2. Internal `vstd` container structural tags are allowed only when their
-        //      definition spelling resides inside an official SDK runtime/vstd/host header.
-        //   3. All other annotations must enter user/header source via `veriObjC(...)`
-        //      or an explicitly whitelisted declaration/container keyword.
+        // Task 7f.3 & Task 7f.6 (VOBJC-META-013 / LG-018): Kit-header macro provenance gate:
+        //   1. Only `rt/include/veriobjc_runtime.h` may define private `_VERIOBJC_*`
+        //      plumbing directly, and un-macro'd internal structural tags (e.g.
+        //      `objc_opaque_cap`) are permitted solely inside official kit headers.
+        //   2. Every macro-expanded annotation must enter user/header source via a
+        //      public (non-`_`-prefixed) macro whose active `#define` at `ExpLoc`
+        //      resides inside an official `rt/`/`vstd/`/`sys0/`/`hw/`/`host/` kit
+        //      header (`isInRuntimeHeader(MacroDefLoc)`), preventing user macros from
+        //      wrapping `veriObjC(...)` or spoofing official `*_def` macro names while
+        //      allowing `vstd/` to add new public macros without compiler edits.
         llvm::StringRef ExpFile = SM.getFilename(ExpLoc);
         if (ExpFile.ends_with("veriobjc_runtime.h")) {
             return;
         }
 
         SourceLocation SpellLoc = SM.getSpellingLoc(AttrLoc);
-        if (isInternalContainerAnnotation(Ann) && isInRuntimeHeader(SpellLoc)) {
+        if (!AttrLoc.isMacroID() && isInternalContainerAnnotation(Ann) && isInRuntimeHeader(SpellLoc)) {
             return;
         }
 
@@ -249,10 +213,19 @@ bool VeriObjCVisitor::VisitDecl(Decl *D) {
                 Cur = SM.getImmediateExpansionRange(Cur).getBegin();
             }
             llvm::StringRef TopMacro = Lexer::getImmediateMacroName(TopMacroLoc, SM, Context->getLangOpts());
-            if (TopMacro.starts_with("_VERIOBJC_")) {
-                NonCanonicalDesc = TopMacro.str();
-            } else if (!isWhitelistedAnnotationMacro(TopMacro) || !isInRuntimeHeader(SpellLoc)) {
+            if (TopMacro.empty() || TopMacro.starts_with("_")) {
                 NonCanonicalDesc = TopMacro.empty() ? Ann.str() : TopMacro.str();
+            } else {
+                SourceLocation MacroDefLoc;
+                if (PP) {
+                    MacroDefinition MDef = PP->getMacroDefinitionAtLoc(&Context->Idents.get(TopMacro), ExpLoc);
+                    if (const MacroInfo *MI = MDef.getMacroInfo()) {
+                        MacroDefLoc = SM.getSpellingLoc(MI->getDefinitionLoc());
+                    }
+                }
+                if (MacroDefLoc.isInvalid() || !isInRuntimeHeader(MacroDefLoc) || !isInRuntimeHeader(SpellLoc)) {
+                    NonCanonicalDesc = TopMacro.str();
+                }
             }
         }
 
@@ -1731,6 +1704,80 @@ void VeriObjCVisitor::walkFunctionBranches(const Stmt *S, unsigned &Proven, unsi
     }
 }
 
+void VeriObjCVisitor::walkCallableOpaqueConstructs(const Stmt *S, std::vector<std::string> &OpaqueSites) {
+    if (!S) return;
+    const SourceManager &SM = Context->getSourceManager();
+
+    if (const auto *AS = dyn_cast<AsmStmt>(S)) {
+        unsigned Line = SM.getSpellingLineNumber(SM.getFileLoc(AS->getAsmLoc()));
+        OpaqueSites.push_back("Line " + std::to_string(Line) + ": @inline-asm (asm)");
+    } else if (const auto *VAE = dyn_cast<VAArgExpr>(S)) {
+        unsigned Line = SM.getSpellingLineNumber(SM.getFileLoc(VAE->getExprLoc()));
+        OpaqueSites.push_back("Line " + std::to_string(Line) + ": @va-arg (" + VAE->getType().getAsString() + ")");
+    } else if (const auto *CE = dyn_cast<CallExpr>(S)) {
+        unsigned Line = SM.getSpellingLineNumber(SM.getFileLoc(CE->getExprLoc()));
+        if (const FunctionDecl *CalleeFD = CE->getDirectCallee()) {
+            if (!CalleeFD->hasBody() && CalleeFD->getBuiltinID() == 0 &&
+                !isInRuntimeHeader(CalleeFD->getLocation())) {
+                OpaqueSites.push_back(
+                    "Line " + std::to_string(Line) + ": @bodyless-extern (" + CalleeFD->getNameAsString() + ")"
+                );
+            }
+        } else if (const Expr *CalleeExpr = CE->getCallee();
+                   CalleeExpr && !CalleeExpr->getType()->isBlockPointerType()) {
+            FnEffectProfile Prof = resolveIndirectCalleeProfile(*Context, CalleeExpr);
+            if (Prof.IsFnPtr && !Prof.IsQualified) {
+                OpaqueSites.push_back(
+                    "Line " + std::to_string(Line) + ": @unqualified-indirect-call (" +
+                    describeIndirectExprLabel(CalleeExpr) + ")"
+                );
+            }
+        }
+    } else if (const auto *OME = dyn_cast<ObjCMessageExpr>(S)) {
+        const ObjCInterfaceDecl *RecvCls = OME->getReceiverInterface();
+        if (RecvCls && OME->getMethodDecl()) {
+            Selector Sel = OME->getSelector();
+            bool IsInst = OME->isInstanceMessage();
+            bool IsSuperSend = (OME->getReceiverKind() == ObjCMessageExpr::SuperInstance ||
+                                OME->getReceiverKind() == ObjCMessageExpr::SuperClass);
+            llvm::SmallVector<const ObjCInterfaceDecl *, 8> CandClasses;
+            CandClasses.push_back(RecvCls);
+            if (!IsSuperSend && !isFinalClass(RecvCls)) {
+                for (const ObjCInterfaceDecl *KnownID : KnownInterfaces) {
+                    if (isSubclassOfInterface(KnownID, RecvCls)) {
+                        CandClasses.push_back(KnownID);
+                    }
+                }
+            }
+            unsigned Line = SM.getSpellingLineNumber(SM.getFileLoc(OME->getExprLoc()));
+            llvm::DenseSet<const ObjCInterfaceDecl *> SeenOwners;
+            for (const ObjCInterfaceDecl *Cand : CandClasses) {
+                for (const ObjCInterfaceDecl *Cur = Cand; Cur; Cur = Cur->getSuperClass()) {
+                    const ObjCInterfaceDecl *Def = Cur->getDefinition() ? Cur->getDefinition() : Cur;
+                    const ObjCImplementationDecl *Impl = KnownImplementations.lookup(Def->getCanonicalDecl());
+                    const ObjCMethodDecl *ImplMD = Impl ? Impl->getMethod(Sel, IsInst) : nullptr;
+                    const ObjCMethodDecl *IfaceMD = Def->getMethod(Sel, IsInst);
+                    if (!ImplMD && !IfaceMD) continue;
+                    if (SeenOwners.insert(Def->getCanonicalDecl()).second) {
+                        const ObjCMethodDecl *Primary = ImplMD ? ImplMD : IfaceMD;
+                        if (Primary && !isInRuntimeHeader(Primary->getLocation()) &&
+                            (!ImplMD || !ImplMD->hasBody())) {
+                            std::string Disp = (IsInst ? "-[" : "+[") + Def->getNameAsString() +
+                                               " " + Sel.getAsString() + "]";
+                            OpaqueSites.push_back("Line " + std::to_string(Line) + ": @bodyless-method (" + Disp + ")");
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    for (const Stmt *Child : S->children()) {
+        walkCallableOpaqueConstructs(Child, OpaqueSites);
+    }
+}
+
 void VeriObjCVisitor::auditCallableEffectsAndReport(const Decl *Callable) {
     if (!Callable) return;
     const Stmt *Body = Callable->getBody();
@@ -1750,6 +1797,20 @@ void VeriObjCVisitor::auditCallableEffectsAndReport(const Decl *Callable) {
             for (const std::string &Entry : Survivors) {
                 llvm::errs() << "[VeriObjC --effects-report] Function: " << DisplayName
                              << " | " << Entry << "\n";
+            }
+        }
+    }
+
+    if (Opts.EmitOpaqueReport) {
+        std::vector<std::string> OpaqueSites;
+        walkCallableOpaqueConstructs(Body, OpaqueSites);
+        if (OpaqueSites.empty()) {
+            llvm::errs() << "[VeriObjC --opaque-report] Function: " << DisplayName
+                         << " | Opaque: 0 (fully-analyzed)\n";
+        } else {
+            for (const std::string &Site : OpaqueSites) {
+                llvm::errs() << "[VeriObjC --opaque-report] Function: " << DisplayName
+                             << " | " << Site << "\n";
             }
         }
     }
@@ -2898,24 +2959,62 @@ bool VeriObjCVisitor::VisitCastExpr(CastExpr *CE) {
         return true;
     }
 
-    // (3) Direct veriobjc_sealed_alloc(...) constructor call from veriobjc_alloc_sealed(Cls, stack_ptr)
+    // (3) Direct veriobjc_sealed_alloc(...) constructor call from veriobjc_alloc_sealed(Cls, stack_ptr):
+    //     Fail-closed (Task 7f.6 #3): requires BOTH exact `sizeof(DstClass)` in Arg(1)
+    //     AND matching 16-bit FNV-1a type tag for `DstClass` in Arg(2).
     if (const auto *SubCE = dyn_cast<CallExpr>(Sub->IgnoreParenImpCasts())) {
         if (const FunctionDecl *Callee = SubCE->getDirectCallee();
             Callee && Callee->getName() == "veriobjc_sealed_alloc" && SubCE->getNumArgs() >= 3) {
-            bool SizeMatchesClass = true;
+            bool SizeMatchesClass = false;
             if (const auto *UETT = dyn_cast<UnaryExprOrTypeTraitExpr>(SubCE->getArg(1)->IgnoreParenImpCasts());
                 UETT && UETT->getKind() == UETT_SizeOf && UETT->isArgumentType()) {
                 if (const auto *SizeObjTy = UETT->getArgumentType()->getAs<ObjCObjectType>()) {
                     if (const ObjCInterfaceDecl *SizeID = SizeObjTy->getInterface()) {
                         SizeMatchesClass = (SizeID->getCanonicalDecl() == DstID->getCanonicalDecl());
-                    } else {
-                        SizeMatchesClass = false;
                     }
-                } else {
-                    SizeMatchesClass = false;
                 }
             }
-            if (SizeMatchesClass) {
+
+            bool TagMatchesClass = false;
+            const Expr *TagArg = SubCE->getArg(2)->IgnoreParenCasts();
+            uint16_t ExpectedTag = computeVeriObjCTypeTag(DstID->getName());
+            llvm::StringRef AllowedTypedefName;
+            if (isFinalClass(DstID) && !DstID->getSuperClass()) {
+                if (const auto *ECE = dyn_cast<ExplicitCastExpr>(CE)) {
+                    QualType WrittenTy = ECE->getTypeAsWritten();
+                    if (const auto *WOPT = WrittenTy->getAs<ObjCObjectPointerType>()) {
+                        QualType ObjQTy = WOPT->getPointeeType();
+                        if (const auto *TT = ObjQTy->getAs<TypedefType>()) {
+                            AllowedTypedefName = TT->getDecl()->getName();
+                        }
+                    } else if (const auto *WPT = WrittenTy->getAs<PointerType>()) {
+                        if (const auto *TT = WPT->getPointeeType()->getAs<TypedefType>()) {
+                            AllowedTypedefName = TT->getDecl()->getName();
+                        }
+                    }
+                }
+            }
+            if (const auto *TagCE = dyn_cast<CallExpr>(TagArg)) {
+                if (const FunctionDecl *TagCallee = TagCE->getDirectCallee();
+                    TagCallee && TagCallee->getName() == "veriobjc_type_tag_from_name" &&
+                    TagCE->getNumArgs() == 1) {
+                    if (const auto *SL = dyn_cast<StringLiteral>(TagCE->getArg(0)->IgnoreParenImpCasts());
+                        SL && SL->isOrdinary()) {
+                        TagMatchesClass = (SL->getString() == DstID->getName()) ||
+                                          (!AllowedTypedefName.empty() && SL->getString() == AllowedTypedefName);
+                    }
+                }
+            } else if (!TagArg->isValueDependent()) {
+                Expr::EvalResult TagEval;
+                if (TagArg->EvaluateAsInt(TagEval, *Context)) {
+                    uint64_t ActualTag = TagEval.Val.getInt().getZExtValue();
+                    TagMatchesClass = (ActualTag == ExpectedTag) ||
+                                      (!AllowedTypedefName.empty() &&
+                                       ActualTag == computeVeriObjCTypeTag(AllowedTypedefName));
+                }
+            }
+
+            if (SizeMatchesClass && TagMatchesClass) {
                 return true;
             }
         }

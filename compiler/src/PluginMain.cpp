@@ -25,7 +25,7 @@ private:
 
 public:
     explicit VeriObjCConsumer(CompilerInstance &CI, VeriObjCPluginOptions Opts = {})
-        : CI(CI), Visitor(&CI.getASTContext(), Opts) {
+        : CI(CI), Visitor(&CI.getASTContext(), Opts, &CI.getPreprocessor()) {
         resetStaticDispatchModuleState();
         CI.getDiagnostics().setSeverity(
             diag::warn_collection_expr_type, diag::Severity::Ignored, SourceLocation()
@@ -82,6 +82,7 @@ protected:
             llvm::StringRef A(args[i]);
             if (A == "--effects-report") Opts.EmitEffectsReport = true;
             else if (A == "--branch-report") Opts.EmitBranchReport = true;
+            else if (A == "--opaque-report") Opts.EmitOpaqueReport = true;
             else if (A == "--mono-report") Opts.EmitMonoReport = true;
             else if (A == "--export-header-stdout") Opts.EmitExportHeader = true;
             else if (A == "--smt-report") Opts.EmitSmtReport = true;
