@@ -1,6 +1,6 @@
 # 🔍 Phase 7a Wave-Boundary Review & Evidence Audit (`docs/phase-7a-review-audit.md`)
 
-This document records the wave-boundary verification evidence closing **Block 7a — Low-Latency Library Kit (`Tasks 7a.1–7a.5`)** per [`AGENTS.md`](../AGENTS.md) §3.2, [`plan.md`](../plan.md) (Phase 7 wave-boundary rule), and [`phase-7-kickoff-7a-execution-guide-trigger-map-evidence-templates.md`](../phase-7-kickoff-7a-execution-guide-trigger-map-evidence-templates.md) Parts A–C.
+This document records the wave-boundary verification evidence closing **Block 7a — Low-Latency Library Kit (`Tasks 7a.1–7a.5`)** per [`AGENTS.md`](../AGENTS.md) §3.2, [`plan.md`](../plan.md) (Phase 7 wave-boundary rule), and [`phase-7-kickoff-7a-execution-guide-trigger-map-evidence-templates.md`](../old_execution_guides/phase-7-kickoff-7a-execution-guide-trigger-map-evidence-templates.md) Parts A–C.
 
 *(Scope note: **Task 7a.6** (`vpm init --template=lowlatency`) is explicitly deferred alongside **Tasks 6.0 (`vosh`)** and **6.1 (`vpm`)** by maintainer decision; all five core library deliverables `7a.1`–`7a.5` are shipped and verified.)*
 
@@ -95,7 +95,7 @@ Compiled at `-O2 -Werror` via `veriobjc-cc --effects-report -c`:
 
 ## 7. Task 7f.2 Addendum (2026-12-07) — Correction on Freestanding `memcpy` / `memset` & `libveriobjc_rt.a` ABI `v2`
 
-*(Append-only correction per [`plan-fixed-before-p8.md`](../plan-fixed-before-p8.md) Task `7f.2`: sections 1–6 above remain untouched.)*
+*(Append-only correction per [`execution_guide-fixed-before-p8.md`](../execution_guide-fixed-before-p8.md) Task `7f.2`: sections 1–6 above remain untouched.)*
 
 - **Correction to Section 3 `nm -u` Notes (`timer_wheel_deadlines.m` & `journal_ring_replay.m`):** Section 3 parenthetically labeled `U memset` and `U memcpy` as *"compiler zero-init / block-copy intrinsics"*. More accurately, under ISO C / GCC & Clang `-ffreestanding` rules, the compiler may synthesize **external symbol calls** to `memcpy`, `memset`, `memmove`, and `memcmp` for struct assignment and aggregate zeroing, and a `-nostdlib` bare-metal link fails with undefined references unless the freestanding runtime archive defines those four symbols.
 - **Resolution in Task `7f.2` (`ABI_VERSION: 2`):** Implemented `-fno-builtin` `memcpy` (undefined on overlap), `memset`, `memmove` (overlap-safe), and `memcmp` in [`rt/src/veriobjc_mem.c`](../rt/src/veriobjc_mem.c) (`100.00%` `llvm-cov-23` region/function/branch coverage in [`TestRtFreestandingMem.cpp`](../tests/unit_rt/TestRtFreestandingMem.cpp); `0` `%xmm` SSE ops and `0` self-calls verified via `llvm-objdump-23 -d`), added the four symbols to [`rt/abi/libveriobjc_rt_v1.symbols`](../rt/abi/libveriobjc_rt_v1.symbols), and bumped `veriobjc_rt_abi_version` from `1` $\rightarrow$ `2` in [`rt/src/veriobjc_runtime.c`](../rt/src/veriobjc_runtime.c) (the first live exercise of the Task `7d.4` freeze protocol).

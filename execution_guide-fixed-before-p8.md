@@ -206,6 +206,11 @@ Three shapes came out of reading the plugin source and were never run. Each need
 
 Done when: every shape above is in the plugin suite with the verdict it should have, and each fix was proven by the 9.1.1/9.1.2 gates.
 
+## 7f.6b · Header-closed multi-TU `@sealed` / `@final` lowering (`LG-016`, 13 Dec amendment)
+
+- [ ] **Same-`FileID` `@sealed` family check (`VOBJC-META-017`).** Every `@interface` whose transitive superclass chain reaches a `@sealed` root must appear in the same `FileID` as the root's `@interface` (rejecting out-of-header `.h` subclasses, TU-local `.m` subclasses of header-defined `@sealed` bases, and chained out-of-header `@sealed` subclasses). Methodless `vgeneric` markers (`VVectorItem`) are exempted solely by **compiler-derived** zero-method detection across the hierarchy (adding any method pulls the hierarchy under the same-`FileID` rule automatically).
+- [ ] **Multi-TU LLVM IR lowering & flagship split.** Consolidate `HftPollable` `@interface`s into `HftPollable.h`, add `VStepClock` to `<vstd/clock_sealed.h>`, delete `examples/lowlatency/classes/hft_oo_unity.m`, promote `@sealed`/`@final` `_i_*`/`_c_*` bodies to `ExternalLinkage`, synthesize `LinkOnceODRLinkage` `__veriobjc_dispatch_<Base>__<sel>` from the AST hierarchy, flip `lg016_multi_tu_sealed` green, and compile all 10 `classes/Hft*.m` files as separate `.o` TUs.
+
 ## 7f.7 · Benchmark harness hardening (2–3 days)
 
 Several gates in the Phase 7b evidence cannot fail as written, and the Stable promotions lean on that evidence. **No re-record happens in this step**; the single re-baseline is 7f.9.
@@ -230,11 +235,11 @@ The flagship is the dogfooding evidence for the Stable tier, and it is thinner t
 - [ ] **Re-run the evidence.** Regenerate the golden journal fixtures and the Phase 7b gate evidence on the thicker app. Keep the old goldens in the tree until the new ones pass bit-exact.
 - [ ] **Revisit the promotions.** Check each header promoted on the 7b evidence against the new results.
 
-Done when: the reference run decodes bytes, processes at least 1,000 messages, and replays bit-exact.
+Done when: the reference run decodes bytes, processes at least 1,000 messages, and replays bit-exact. *(13 Dec decision: upgrade `pipeline_oo.m`/`Hft*`, retire `feed_book_pipeline_compat_v1.h` in its own commit with a CI grep guard once new goldens pass bit-exact, freeze `pipeline.m` as the C-callback-surface canary, and freeze `docs/phase-7f4-object-vs-callback-comparison.md` as `v1-vs-v1`.)*
 
 ## 7f.9 · Final v1 re-baseline (half a day)
 
-The single re-record. One recording, after the app and the compiler are final, feeding both the Phase 8 comparison and the 7b.5 v2 hand-off.
+The single re-record. One recording, after the app and the compiler are final, feeding both the Phase 8 comparison and the 7b.5 v2 hand-off. *(13 Dec decision: ship `scripts/record_bench_v1.sh`; container/VM runs write `fixtures/bench_7b3_lowlatency_v1_vm_provisional.txt` with `recorded-only` cycles and `core_isolation=none`, reserving `fixtures/bench_7b3_lowlatency_v1.txt` for an isolated bare-metal run; only deterministic `llvm-objdump -d` instruction counts may be cited until bare-metal supersedes the provisional file.)*
 
 - [ ] Re-record `bench_7b3_lowlatency_v1` under the 7f.7 harness rules on the named quiet machine.
 - [ ] Verify the fixtures satisfy every 7f.7 gate and its self-test.

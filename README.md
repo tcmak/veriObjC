@@ -182,7 +182,7 @@ The **Valid-ObjC Rejection Corpus** (`examples/banned/`) is dual-direction gated
 | [`docs/veriobjc-lowlatency-frictions.md`](docs/veriobjc-lowlatency-frictions.md) | Phase 7 low-latency library kit & object-style friction log (`LG-001`–`LG-018`, feeding Blocks 7c & 7f) |
 | [`docs/phase-3-review-audit.md`](docs/phase-3-review-audit.md) | Phase 3 `vstd` wave-boundary Audit Trifecta record |
 | [`docs/phase-7a-review-audit.md`](docs/phase-7a-review-audit.md) | Block 7a (`7a.1`–`7a.5`) wave-boundary Audit Trifecta, `--effects-report`, & replay corpus record |
-| [`phase-7-tracks-7d-7e-7b-execution-guide.md`](phase-7-tracks-7d-7e-7b-execution-guide.md) | Execution guide & wave map for Track 2 (Block `7d` Governance/Spec) and Track 1 (Block `7e` ➔ Block `7b` HFT Reference Pipeline) |
+| [`execution_guide-fixed-before-p8.md`](execution_guide-fixed-before-p8.md) | Active Block `7f` post-review hardening execution guide gating Phase 8 (`old_execution_guides/` archives completed Phase 3, Block `7a`/`7b`/`7d`/`7e`, `7f.4` OO refactoring, and Block `7c` guides) |
 | [`plan.md`](plan.md) | Master TDD execution checklist (this repo's living build log) |
 
 ---

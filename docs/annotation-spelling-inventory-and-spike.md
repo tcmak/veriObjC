@@ -117,7 +117,7 @@ static bool cold_side_drain_with_yield(struct hft_pipeline_ctx *pipe);
 
 ## 2.5 Option `A+` (`veriObjC(...)`) Confirmation Spike & `clangd-23` Probe (7 Dec Update)
 
-Following the maintainer's `Option A+` addition in [`plan-fixed-before-p8.md`](../plan-fixed-before-p8.md#L121-L139), we prototyped and empirically tested `veriObjC(...)` across all 6 confirmation-spike checks under stock `clang-23 -std=gnu23 -fblocks -Wall -Wextra -Wpedantic -Werror`, `libVeriObjCPlugin.so` (`--smt-verify --smt-report`), and `/usr/bin/clangd-23 --check`.
+Following the maintainer's `Option A+` addition in [`execution_guide-fixed-before-p8.md`](../execution_guide-fixed-before-p8.md#L121-L139), we prototyped and empirically tested `veriObjC(...)` across all 6 confirmation-spike checks under stock `clang-23 -std=gnu23 -fblocks -Wall -Wextra -Wpedantic -Werror`, `libVeriObjCPlugin.so` (`--smt-verify --smt-report`), and `/usr/bin/clangd-23 --check`.
 
 ### Key Implementation Refinement Discovered in the Spike (Space-Concatenated Per-Token Expansion)
 
