@@ -372,4 +372,110 @@ for bad_args in (["--explain", "VOBJC-NOPE-999"], ["--explain"]):
 print(f"[PASS] veriobjc-cc --explain verified across all {len(checks)} checks (installed SDK & build-tree).")
 PY
 
+# 8. Task 7u.8.4: Compiler-derived root classes (zero __attribute__((objc_root_class)) ceremony)
+cat > "$TMP_WORK/derived_root_dispatch.m" <<'EOF'
+#include <veriobjc_runtime.h>
+#include <rt/dispatch.h>
+#include <stdalign.h>
+#include <stdint.h>
+
+veriObjC(sealed)
+@interface DerivedRootCodec
+- (uint32_t)encodeVal:(uint32_t)x veriObjC(abstract, pure, nolatency);
+@end
+
+veriObjC(sealed, final)
+@interface DerivedAddCodec : DerivedRootCodec {
+@private
+    uint32_t bias;
+}
+- (void)initBias:(uint32_t)b veriObjC(cold);
+- (uint32_t)encodeVal:(uint32_t)x veriObjC(pure, nolatency);
+@end
+
+@implementation DerivedAddCodec
+- (void)initBias:(uint32_t)b veriObjC(cold) {
+    self->bias = b;
+}
+- (uint32_t)encodeVal:(uint32_t)x veriObjC(pure, nolatency) {
+    return x + self->bias;
+}
+@end
+
+veriObjC(sealed, final)
+@interface ConcreteDerivedRootBox {
+@private
+    uint32_t offset;
+}
+- (void)initOffset:(uint32_t)off veriObjC(cold);
+- (uint32_t)applyOffset:(uint32_t)x veriObjC(pure, nolatency);
+@end
+
+@implementation ConcreteDerivedRootBox
+- (void)initOffset:(uint32_t)off veriObjC(cold) {
+    self->offset = off;
+}
+- (uint32_t)applyOffset:(uint32_t)x veriObjC(pure, nolatency) {
+    return x + self->offset;
+}
+@end
+
+veriObjC(cold)
+int main(void) {
+    alignas(64) uint8_t buf[256];
+    struct veriobjc_stack arena;
+    veriobjc_stack_init(&arena, buf, sizeof(buf));
+    VERIOBJC_SCOPED_STACK(&arena);
+
+    DerivedAddCodec *leaf = veriobjc_alloc_sealed(DerivedAddCodec, &arena);
+    ConcreteDerivedRootBox *box = veriobjc_alloc_sealed(ConcreteDerivedRootBox, &arena);
+    if (!leaf || !box) return 1;
+    [leaf initBias:12u];
+    [box initOffset:5u];
+    DerivedRootCodec *base = leaf;
+    return ([box applyOffset:[base encodeVal:25u]] == 42u) ? 0 : 2;
+}
+EOF
+
+"$TMP_SDK/bin/veriobjc-cc" -O2 -Wall -Wextra -Werror "$TMP_WORK/derived_root_dispatch.m" -o "$TMP_WORK/derived_root_bin"
+"$TMP_WORK/derived_root_bin"
+"$BUILD_DIR/bin/veriobjc-cc" -O2 -Wall -Wextra -Werror "$TMP_WORK/derived_root_dispatch.m" -o "$TMP_WORK/derived_root_build_bin"
+"$TMP_WORK/derived_root_build_bin"
+
+cat > "$TMP_WORK/missing_superclass_err.m" <<'EOF'
+#include <veriobjc_runtime.h>
+
+veriObjC(sealed, final)
+@interface BrokenSubWithMissingSuper : GenuinelyMissingSuperclass
+- (int)val veriObjC(pure, nolatency);
+@end
+EOF
+
+if MISSING_SUP_OUT=$("$TMP_SDK/bin/veriobjc-cc" -Wall -Wextra -Werror -fsyntax-only "$TMP_WORK/missing_superclass_err.m" 2>&1); then
+    echo "[FAIL] Expected genuinely missing superclass to hard-error under veriobjc-cc!"
+    exit 1
+fi
+if ! echo "$MISSING_SUP_OUT" | grep -q "cannot find interface declaration for 'GenuinelyMissingSuperclass'"; then
+    echo "[FAIL] Expected stock Clang missing-superclass error for GenuinelyMissingSuperclass, got:"
+    echo "$MISSING_SUP_OUT"
+    exit 1
+fi
+
+if grep -rn "objc_root_class" \
+        "$REPO_ROOT/rt/include" \
+        "$REPO_ROOT/vstd/include" \
+        "$REPO_ROOT/sys0/include" \
+        "$REPO_ROOT/hw/include" \
+        "$REPO_ROOT/host/include" >/dev/null 2>&1; then
+    echo "[FAIL] Task 7u.8.4 requires __attribute__((objc_root_class)) to be retired from all kit headers!"
+    grep -rn "objc_root_class" \
+        "$REPO_ROOT/rt/include" \
+        "$REPO_ROOT/vstd/include" \
+        "$REPO_ROOT/sys0/include" \
+        "$REPO_ROOT/hw/include" \
+        "$REPO_ROOT/host/include"
+    exit 1
+fi
+echo "[PASS] Compiler-derived root classes verified (warning-free under -Wall -Wextra -Werror, missing superclass still hard-errors, 0 objc_root_class in kit headers)."
+
 echo "=== VeriObjC SDK & veriobjc-cc Gate Passed! ==="
