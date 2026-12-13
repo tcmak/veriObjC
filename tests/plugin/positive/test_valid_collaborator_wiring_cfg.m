@@ -75,10 +75,11 @@ veriObjC(sealed, final) __attribute__((objc_root_class))
 }
 veriObjC(steady_begin);
 - (uint32_t)evalSteady veriObjC(pure, nolatency) {
-    // Zero NULL guard needed on `self->source`! Optional `_Nullable` ivar checked explicitly.
+    // Zero NULL guard needed on `self->source`! Optional `_Nullable` ivar unwrapped into non-null witness.
     uint32_t v = [self->source sample];
     if (self->opt_observer) {
-        v = [self->opt_observer adjust:v];
+        ValidOptionalObserver *obs = self->opt_observer;
+        v = [obs adjust:v];
     }
     return v;
 }

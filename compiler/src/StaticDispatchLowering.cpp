@@ -1147,6 +1147,7 @@ void VeriObjCVisitor::analyzeCallableBodyReadOnly(Stmt *Body, DeclContext *DC) {
     if (!Body || !DC) return;
     analyzeFunctionCFGDataflow(Body, DC);
     verifyVResultDominanceCFG(Body, DC);
+    verifyUnwiredAllocDominanceCFG(Body, DC);
 
     std::string FnNameStorage;
     llvm::StringRef FnName;
@@ -1304,6 +1305,7 @@ void VeriObjCVisitor::finalizeTranslationUnitAudits() {
     verifyAllClassExtensions();
     verifyAllSameFileSealedHierarchies();
     verifyAllAbstractSealedContracts();
+    verifyAllCollaboratorClassImplementations();
     verifyAllObjCMethodOverrideContracts();
     verifyAllVConstexprCalls();
     verifyAllFnEffectConversions();

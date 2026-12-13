@@ -1844,6 +1844,15 @@ void VeriObjCVisitor::walkCallableOpaqueConstructs(const Stmt *S, std::vector<st
     } else if (const auto *VAE = dyn_cast<VAArgExpr>(S)) {
         unsigned Line = SM.getSpellingLineNumber(SM.getFileLoc(VAE->getExprLoc()));
         OpaqueSites.push_back("Line " + std::to_string(Line) + ": @va-arg (" + VAE->getType().getAsString() + ")");
+    } else if (const auto *UO = dyn_cast<UnaryOperator>(S); UO && UO->getOpcode() == UO_AddrOf) {
+        if (const auto *IVR = dyn_cast<ObjCIvarRefExpr>(UO->getSubExpr()->IgnoreParenCasts());
+            IVR && isRequiredCollaboratorIvar(IVR->getDecl())) {
+            unsigned Line = SM.getSpellingLineNumber(SM.getFileLoc(UO->getOperatorLoc()));
+            OpaqueSites.push_back(
+                "Line " + std::to_string(Line) + ": @opaque-ivar-addr (&self->" +
+                IVR->getDecl()->getNameAsString() + ")"
+            );
+        }
     } else if (const auto *CE = dyn_cast<CallExpr>(S)) {
         unsigned Line = SM.getSpellingLineNumber(SM.getFileLoc(CE->getExprLoc()));
         if (const FunctionDecl *CalleeFD = CE->getDirectCallee()) {
@@ -1921,7 +1930,20 @@ void VeriObjCVisitor::auditCallableEffectsAndReport(const Decl *Callable) {
     bool HadPriorError = Context->getDiagnostics().hasErrorOccurred();
     std::vector<std::string> Survivors;
     walkCallableEffects(Body, Callable, Survivors);
-    if (Context->getDiagnostics().hasErrorOccurred() || HadPriorError) return;
+    if (Context->getDiagnostics().hasErrorOccurred() || HadPriorError) {
+        if (Opts.EmitOpaqueReport && !Callable->isInvalidDecl()) {
+            std::vector<std::string> OpaqueSites;
+            walkCallableOpaqueConstructs(Body, OpaqueSites);
+            if (!OpaqueSites.empty()) {
+                std::string DisplayName = formatCallableDisplayName(Callable);
+                for (const std::string &Site : OpaqueSites) {
+                    llvm::errs() << "[VeriObjC --opaque-report] Function: " << DisplayName
+                                 << " | " << Site << "\n";
+                }
+            }
+        }
+        return;
+    }
 
     std::string DisplayName = formatCallableDisplayName(Callable);
     if (Opts.EmitEffectsReport) {

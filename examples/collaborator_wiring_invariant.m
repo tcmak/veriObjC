@@ -119,7 +119,8 @@ veriObjC(steady_begin);
     [self->clock_dep advanceBy:dt];
     uint32_t updated = [self->book_dep updateBid:bid atTick:[self->clock_dep nowTick]];
     if (self->optional_tap) {
-        [self->optional_tap recordEvent];
+        WiringOptionalTap *tap = self->optional_tap;
+        [tap recordEvent];
     }
     return updated;
 }

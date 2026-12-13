@@ -1,9 +1,11 @@
 #include "veriobjc/VeriObjCVisitor.h"
 
 #include <clang/Analysis/CFG.h>
+#include <algorithm>
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <map>
 #include <set>
 
 using namespace clang;
@@ -300,6 +302,1119 @@ void VeriObjCVisitor::verifyVResultDominanceCFG(Stmt *Body, DeclContext *DC) {
             }
             unsigned SuccID = Succ->getBlockID();
             if (joinVResultDomState(InStates[SuccID], EdgeState) && !InQueue[SuccID]) {
+                Worklist.push_back(Succ);
+                InQueue[SuccID] = 1u;
+            }
+        }
+    }
+}
+
+namespace {
+
+using NonNullTarget = std::pair<const VarDecl *, const FieldDecl *>;
+
+bool extractNonNullTarget(const Expr *E, NonNullTarget &Out) {
+    if (!E) return false;
+    E = E->IgnoreParenCasts();
+    if (const auto *DRE = dyn_cast<DeclRefExpr>(E)) {
+        if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl())) {
+            Out = {VD, nullptr};
+            return true;
+        }
+    }
+    if (const auto *ME = dyn_cast<MemberExpr>(E)) {
+        if (!ME->isArrow()) {
+            if (const auto *FD = dyn_cast<FieldDecl>(ME->getMemberDecl())) {
+                if (const auto *DRE = dyn_cast<DeclRefExpr>(ME->getBase()->IgnoreParenCasts())) {
+                    if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl())) {
+                        Out = {VD, FD};
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
+bool isSelfReceiverExpr(const Expr *E) {
+    if (!E) return false;
+    if (const auto *DRE = dyn_cast<DeclRefExpr>(E->IgnoreParenCasts())) {
+        if (const auto *IPD = dyn_cast<ImplicitParamDecl>(DRE->getDecl())) {
+            return IPD->getName() == "self";
+        }
+        if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl())) {
+            return VD->getName() == "self";
+        }
+    }
+    return false;
+}
+
+struct InitWiringState {
+    bool Initialized = false;
+    std::set<const ObjCIvarDecl *> WiredIvars;
+    std::set<NonNullTarget> MaybeNullTargets;
+};
+
+bool joinInitWiringState(InitWiringState &Dst, const InitWiringState &Src) {
+    if (!Src.Initialized) return false;
+    if (!Dst.Initialized) {
+        Dst = Src;
+        return true;
+    }
+    bool Changed = false;
+    for (auto It = Dst.WiredIvars.begin(); It != Dst.WiredIvars.end(); ) {
+        if (Src.WiredIvars.count(*It) == 0u) {
+            It = Dst.WiredIvars.erase(It);
+            Changed = true;
+        } else {
+            ++It;
+        }
+    }
+    for (const NonNullTarget &T : Src.MaybeNullTargets) {
+        if (Dst.MaybeNullTargets.insert(T).second) {
+            Changed = true;
+        }
+    }
+    return Changed;
+}
+
+using AllocSlot = std::pair<const VarDecl *, const FieldDecl *>;
+
+struct UnwiredAllocState {
+    bool Initialized = false;
+    std::set<AllocSlot> UnwiredSlots;
+    std::map<const VarDecl *, std::set<AllocSlot>> PendingInitVars;
+};
+
+bool joinUnwiredAllocState(UnwiredAllocState &Dst, const UnwiredAllocState &Src) {
+    if (!Src.Initialized) return false;
+    if (!Dst.Initialized) {
+        Dst = Src;
+        return true;
+    }
+    bool Changed = false;
+    for (const AllocSlot &S : Src.UnwiredSlots) {
+        if (Dst.UnwiredSlots.insert(S).second) {
+            Changed = true;
+        }
+    }
+    for (auto It = Dst.PendingInitVars.begin(); It != Dst.PendingInitVars.end(); ) {
+        auto SIt = Src.PendingInitVars.find(It->first);
+        if (SIt == Src.PendingInitVars.end() || SIt->second != It->second) {
+            It = Dst.PendingInitVars.erase(It);
+            Changed = true;
+        } else {
+            ++It;
+        }
+    }
+    return Changed;
+}
+
+} // namespace
+
+void VeriObjCVisitor::collectRequiredCollaboratorIvars(
+    const ObjCInterfaceDecl *RawID,
+    llvm::SmallVectorImpl<const ObjCIvarDecl *> &OutIvars
+) const {
+    OutIvars.clear();
+    if (!RawID) return;
+    const SourceManager &SM = Context->getSourceManager();
+
+    llvm::SmallVector<const ObjCInterfaceDecl *, 8> Chain;
+    for (const ObjCInterfaceDecl *Cur = RawID; Cur; Cur = Cur->getSuperClass()) {
+        const ObjCInterfaceDecl *Def = Cur->getDefinition() ? Cur->getDefinition() : Cur;
+        Chain.push_back(Def);
+    }
+    std::reverse(Chain.begin(), Chain.end());
+
+    llvm::DenseSet<const ObjCIvarDecl *> Seen;
+    for (const ObjCInterfaceDecl *Cur : Chain) {
+        if (!Cur || !Cur->hasDefinition()) continue;
+        if (isInRuntimeHeader(Cur->getLocation()) || SM.isInSystemHeader(Cur->getLocation())) {
+            continue;
+        }
+        for (const ObjCIvarDecl *Ivar : Cur->ivars()) {
+            if (isRequiredCollaboratorIvar(Ivar) && Seen.insert(Ivar->getCanonicalDecl()).second) {
+                OutIvars.push_back(Ivar);
+            }
+        }
+    }
+}
+
+void VeriObjCVisitor::verifyCollaboratorInitMethodCFG(
+    const ObjCInterfaceDecl *OwnerID,
+    const ObjCMethodDecl *MD,
+    llvm::ArrayRef<const ObjCIvarDecl *> ReqIvars
+) {
+    if (!OwnerID || !MD || !MD->hasBody() || ReqIvars.empty()) return;
+    Stmt *Body = MD->getBody();
+    const SourceManager &SM = Context->getSourceManager();
+    llvm::StringRef Sign = MD->isInstanceMethod() ? "-" : "+";
+    std::string MethodLabel = (Sign + "[" + OwnerID->getName() + " " + MD->getSelector().getAsString() + "]").str();
+
+    llvm::DenseSet<const ObjCIvarDecl *> ReqSet;
+    for (const ObjCIvarDecl *Iv : ReqIvars) {
+        ReqSet.insert(Iv->getCanonicalDecl());
+    }
+
+    CFG::BuildOptions CfgBuildOpts;
+    std::unique_ptr<CFG> Cfg = CFG::buildCFG(const_cast<ObjCMethodDecl *>(MD), Body, Context, CfgBuildOpts);
+    if (!Cfg) return;
+
+    auto isNullPtrConstOrCast = [&](const Expr *E) -> bool {
+        if (!E) return false;
+        if (E->isNullPointerConstant(*Context, Expr::NPC_ValueDependentIsNull) != Expr::NPCK_NotNull) {
+            return true;
+        }
+        QualType ET = E->getType();
+        const Expr *Inner = E->IgnoreParenCasts();
+        if (Inner && !ET.isNull() && (ET->isPointerType() || ET->isObjCObjectPointerType()) &&
+            Inner->isNullPointerConstant(*Context, Expr::NPC_ValueDependentIsNull) != Expr::NPCK_NotNull) {
+            return true;
+        }
+        return false;
+    };
+
+    auto isNullishExpr = [&](const Expr *E, const InitWiringState &St) -> bool {
+        if (!E) return true;
+        if (isNullPtrConstOrCast(E)) {
+            return true;
+        }
+        NonNullTarget Tgt;
+        if (extractNonNullTarget(E, Tgt) && St.MaybeNullTargets.count(Tgt) > 0u) {
+            return true;
+        }
+        return false;
+    };
+
+    auto isVResultErrorReturnExpr = [&](const Expr *E) -> bool {
+        if (!E) return false;
+        const Expr *Cur = E->IgnoreParenCasts();
+        if (const auto *CLE = dyn_cast<CompoundLiteralExpr>(Cur)) {
+            Cur = CLE->getInitializer()->IgnoreParenCasts();
+        }
+        if (const auto *ILE = dyn_cast<InitListExpr>(Cur)) {
+            QualType ET = E->getType();
+            if (ET.isNull()) return false;
+            const auto *RT = ET->getAs<RecordType>();
+            const RecordDecl *RD = RT ? RT->getDecl()->getDefinition() : nullptr;
+            if (!RD || !hasVeriObjCAnnotation(RD, "objc_vresult")) return false;
+            unsigned Idx = 0u;
+            for (const FieldDecl *FD : RD->fields()) {
+                if (FD->getName() == "is_ok" && Idx < ILE->getNumInits()) {
+                    const Expr *FieldInit = ILE->getInit(Idx);
+                    if (FieldInit && !FieldInit->isValueDependent()) {
+                        Expr::EvalResult Eval;
+                        if (FieldInit->EvaluateAsInt(Eval, *Context)) {
+                            return Eval.Val.getInt() == 0;
+                        }
+                    }
+                }
+                ++Idx;
+            }
+        }
+        return false;
+    };
+
+    QualType RetTy = MD->getReturnType();
+    if (RetTy.isNull()) return;
+    bool IsVResultRet = false;
+    if (const auto *RT = RetTy->getAs<RecordType>()) {
+        if (const RecordDecl *RD = RT->getDecl()->getDefinition()) {
+            IsVResultRet = hasVeriObjCAnnotation(RD, "objc_vresult");
+        }
+    }
+
+    auto isErrorReturnStmt = [&](const ReturnStmt *RS, const InitWiringState &St) -> bool {
+        const Expr *RetE = RS ? RS->getRetValue() : nullptr;
+        if (RetTy->isVoidType()) {
+            return false;
+        }
+        if (!RetE) return false;
+        if (RetTy->isBooleanType()) {
+            if (!RetE->isValueDependent()) {
+                Expr::EvalResult Eval;
+                if (RetE->EvaluateAsInt(Eval, *Context)) {
+                    return Eval.Val.getInt() == 0;
+                }
+            }
+            return false;
+        }
+        if (IsVResultRet) {
+            return isVResultErrorReturnExpr(RetE);
+        }
+        if (RetTy->isPointerType() || RetTy->isObjCObjectPointerType()) {
+            return isNullishExpr(RetE, St);
+        }
+        return false;
+    };
+
+    std::function<bool(const Expr *, NonNullTarget &, bool &)> extractPtrNonNullPolarity =
+        [&](const Expr *Cond, NonNullTarget &OutTarget, bool &OutNonNullWhenTrue) -> bool {
+            if (!Cond) return false;
+            Cond = Cond->IgnoreParenImpCasts();
+            QualType CT = Cond->getType();
+            if (!CT.isNull() && (CT->isPointerType() || CT->isObjCObjectPointerType())) {
+                if (extractNonNullTarget(Cond, OutTarget)) {
+                    OutNonNullWhenTrue = true;
+                    return true;
+                }
+            }
+            if (const auto *UO = dyn_cast<UnaryOperator>(Cond); UO && UO->getOpcode() == UO_LNot) {
+                bool SubPol = true;
+                if (extractPtrNonNullPolarity(UO->getSubExpr(), OutTarget, SubPol)) {
+                    OutNonNullWhenTrue = !SubPol;
+                    return true;
+                }
+                return false;
+            }
+            if (const auto *BO = dyn_cast<BinaryOperator>(Cond);
+                BO && (BO->getOpcode() == BO_EQ || BO->getOpcode() == BO_NE)) {
+                const Expr *L = BO->getLHS();
+                const Expr *R = BO->getRHS();
+                bool LNull = isNullPtrConstOrCast(L);
+                bool RNull = isNullPtrConstOrCast(R);
+                if (RNull && extractNonNullTarget(L, OutTarget)) {
+                    OutNonNullWhenTrue = (BO->getOpcode() == BO_NE);
+                    return true;
+                }
+                if (LNull && extractNonNullTarget(R, OutTarget)) {
+                    OutNonNullWhenTrue = (BO->getOpcode() == BO_NE);
+                    return true;
+                }
+            }
+            return false;
+        };
+
+    llvm::DenseSet<unsigned> ReportedLocs;
+    llvm::DenseSet<const ObjCIvarDecl *> OpaqueIvarsReported;
+
+    auto transferInitStmt = [&](auto &self,
+                                const Stmt *S,
+                                bool IsTopCfgElem,
+                                InitWiringState &St,
+                                llvm::DenseSet<const Stmt *> &Visited) -> void {
+        if (!S) return;
+        if (!IsTopCfgElem) {
+            if (isa<AbstractConditionalOperator>(S) ||
+                isa<IfStmt>(S) || isa<WhileStmt>(S) || isa<ForStmt>(S) ||
+                isa<DoStmt>(S) || isa<SwitchStmt>(S) || isa<CompoundStmt>(S)) {
+                return;
+            }
+            if (const auto *BO = dyn_cast<BinaryOperator>(S);
+                BO && (BO->getOpcode() == BO_LAnd || BO->getOpcode() == BO_LOr)) {
+                return;
+            }
+        }
+        if (!Visited.insert(S).second) return;
+
+        if (const auto *DS = dyn_cast<DeclStmt>(S)) {
+            for (const Decl *D : DS->decls()) {
+                if (const auto *VD = dyn_cast<VarDecl>(D)) {
+                    if (const Expr *Init = VD->getInit()) {
+                        self(self, Init, /*IsTopCfgElem=*/false, St, Visited);
+                        QualType VT = VD->getType();
+                        if (!VT.isNull() && (VT->isPointerType() || VT->isObjCObjectPointerType()) &&
+                            isNullishExpr(Init, St)) {
+                            St.MaybeNullTargets.insert({VD, nullptr});
+                        } else {
+                            St.MaybeNullTargets.erase({VD, nullptr});
+                        }
+                    }
+                }
+            }
+            return;
+        }
+
+        if (const auto *UO = dyn_cast<UnaryOperator>(S); UO && UO->getOpcode() == UO_AddrOf) {
+            if (const auto *IVR = dyn_cast<ObjCIvarRefExpr>(UO->getSubExpr()->IgnoreParenCasts())) {
+                const ObjCIvarDecl *CanonIv = IVR->getDecl()->getCanonicalDecl();
+                if (isSelfReceiverExpr(IVR->getBase()) && ReqSet.contains(CanonIv)) {
+                    St.WiredIvars.erase(CanonIv);
+                    OpaqueIvarsReported.insert(CanonIv);
+                    SourceLocation Loc = SM.getFileLoc(UO->getOperatorLoc());
+                    if (ReportedLocs.insert(Loc.getRawEncoding()).second) {
+                        unsigned Line = SM.getSpellingLineNumber(Loc);
+                        unsigned Col  = SM.getSpellingColumnNumber(Loc);
+                        VERIOBJC_REPORT_CHECK(
+                            "VOBJC-MEM-036",
+                            Loc,
+                            "VeriObjC Violation: Collaborator wiring invariant violated: unanalyzed indirect address-of '&self->%0' in '%1' at %2:%3 fails closed (surfaced in '--opaque-report'); assign 'self->%0 = ...' directly."
+                        ) << IVR->getDecl()->getName() << MethodLabel << Line << Col;
+                    }
+                    return;
+                }
+            }
+        }
+
+        if (const auto *BO = dyn_cast<BinaryOperator>(S)) {
+            if (BO->getOpcode() == BO_LAnd || BO->getOpcode() == BO_LOr) {
+                return;
+            }
+            if (BO->getOpcode() == BO_Assign) {
+                self(self, BO->getRHS(), /*IsTopCfgElem=*/false, St, Visited);
+                if (const auto *IVR = dyn_cast<ObjCIvarRefExpr>(BO->getLHS()->IgnoreParenCasts())) {
+                    const ObjCIvarDecl *CanonIv = IVR->getDecl()->getCanonicalDecl();
+                    if (isSelfReceiverExpr(IVR->getBase()) && ReqSet.contains(CanonIv)) {
+                        if (isNullishExpr(BO->getRHS(), St)) {
+                            St.WiredIvars.erase(CanonIv);
+                        } else {
+                            St.WiredIvars.insert(CanonIv);
+                        }
+                        return;
+                    }
+                }
+                NonNullTarget LhsTgt;
+                if (extractNonNullTarget(BO->getLHS(), LhsTgt)) {
+                    if (isNullishExpr(BO->getRHS(), St)) {
+                        St.MaybeNullTargets.insert(LhsTgt);
+                    } else {
+                        St.MaybeNullTargets.erase(LhsTgt);
+                    }
+                }
+                return;
+            }
+        }
+
+        if (const auto *RS = dyn_cast<ReturnStmt>(S)) {
+            if (const Expr *RetE = RS->getRetValue()) {
+                self(self, RetE, /*IsTopCfgElem=*/false, St, Visited);
+            }
+            if (!isErrorReturnStmt(RS, St)) {
+                SourceLocation Loc = SM.getFileLoc(RS->getReturnLoc());
+                if (ReportedLocs.insert(Loc.getRawEncoding()).second) {
+                    unsigned Line = SM.getSpellingLineNumber(Loc);
+                    unsigned Col  = SM.getSpellingColumnNumber(Loc);
+                    for (const ObjCIvarDecl *Req : ReqIvars) {
+                        const ObjCIvarDecl *CanonReq = Req->getCanonicalDecl();
+                        if (St.WiredIvars.count(CanonReq) == 0u && !OpaqueIvarsReported.contains(CanonReq)) {
+                            VERIOBJC_REPORT_CHECK(
+                                "VOBJC-MEM-036",
+                                Loc,
+                                "VeriObjC Violation: Collaborator wiring invariant violated: '%0' can return success at %1:%2 while leaving non-nullable @private collaborator ivar 'self->%3' unassigned or NULL."
+                            ) << MethodLabel << Line << Col << Req->getName();
+                        }
+                    }
+                }
+            }
+            return;
+        }
+
+        if (isa<AbstractConditionalOperator>(S) ||
+            isa<IfStmt>(S) || isa<WhileStmt>(S) || isa<ForStmt>(S) ||
+            isa<DoStmt>(S) || isa<SwitchStmt>(S) || isa<CompoundStmt>(S)) {
+            return;
+        }
+
+        for (const Stmt *Child : S->children()) {
+            self(self, Child, /*IsTopCfgElem=*/false, St, Visited);
+        }
+    };
+
+    unsigned NumBlocks = Cfg->getNumBlockIDs();
+    std::vector<InitWiringState> InStates(NumBlocks);
+    unsigned EntryID = Cfg->getEntry().getBlockID();
+    InStates[EntryID].Initialized = true;
+
+    std::deque<const CFGBlock *> Worklist;
+    std::vector<uint8_t> InQueue(NumBlocks, 0u);
+    Worklist.push_back(&Cfg->getEntry());
+    InQueue[EntryID] = 1u;
+
+    while (!Worklist.empty()) {
+        const CFGBlock *B = Worklist.front();
+        Worklist.pop_front();
+        unsigned BID = B->getBlockID();
+        InQueue[BID] = 0u;
+
+        InitWiringState Cur = InStates[BID];
+        if (!Cur.Initialized) continue;
+
+        llvm::DenseSet<const Stmt *> VisitedInBlock;
+        for (const CFGElement &Elem : *B) {
+            if (auto CS = Elem.getAs<CFGStmt>()) {
+                transferInitStmt(transferInitStmt, CS->getStmt(), /*IsTopCfgElem=*/true, Cur, VisitedInBlock);
+            }
+        }
+
+        NonNullTarget CondTarget{nullptr, nullptr};
+        bool HasCondTarget = false;
+        bool NonNullWhenTrue = true;
+        if (B->succ_size() == 2u) {
+            HasCondTarget = extractPtrNonNullPolarity(B->getLastCondition(), CondTarget, NonNullWhenTrue);
+        }
+
+        unsigned SuccIdx = 0u;
+        for (auto SuccIt = B->succ_begin(); SuccIt != B->succ_end(); ++SuccIt, ++SuccIdx) {
+            const CFGBlock *Succ = *SuccIt;
+            if (!Succ) continue;
+            InitWiringState EdgeState = Cur;
+            if (HasCondTarget) {
+                bool EdgeProvesNonNull = (SuccIdx == 0u) ? NonNullWhenTrue : !NonNullWhenTrue;
+                if (EdgeProvesNonNull) {
+                    EdgeState.MaybeNullTargets.erase(CondTarget);
+                } else {
+                    EdgeState.MaybeNullTargets.insert(CondTarget);
+                }
+            }
+            unsigned SuccID = Succ->getBlockID();
+            if (joinInitWiringState(InStates[SuccID], EdgeState) && !InQueue[SuccID]) {
+                Worklist.push_back(Succ);
+                InQueue[SuccID] = 1u;
+            }
+        }
+    }
+
+    // For void initializers, also verify implicit fallthrough reaching CFG Exit block
+    if (RetTy->isVoidType()) {
+        unsigned ExitID = Cfg->getExit().getBlockID();
+        const InitWiringState &ExitSt = InStates[ExitID];
+        if (ExitSt.Initialized) {
+            SourceLocation Loc = SM.getFileLoc(MD->getLocation());
+            unsigned Line = SM.getSpellingLineNumber(Loc);
+            unsigned Col  = SM.getSpellingColumnNumber(Loc);
+            for (const ObjCIvarDecl *Req : ReqIvars) {
+                const ObjCIvarDecl *CanonReq = Req->getCanonicalDecl();
+                if (ExitSt.WiredIvars.count(CanonReq) == 0u && !OpaqueIvarsReported.contains(CanonReq)) {
+                    VERIOBJC_REPORT_CHECK(
+                        "VOBJC-MEM-036",
+                        Loc,
+                        "VeriObjC Violation: Collaborator wiring invariant violated: void initializer '%0' at %1:%2 can exit normally while leaving non-nullable @private collaborator ivar 'self->%3' unassigned or NULL."
+                    ) << MethodLabel << Line << Col << Req->getName();
+                }
+            }
+        }
+    }
+}
+
+void VeriObjCVisitor::verifyAllCollaboratorClassImplementations() {
+    const SourceManager &SM = Context->getSourceManager();
+
+    for (const ObjCInterfaceDecl *RawID : KnownInterfaces) {
+        const ObjCInterfaceDecl *ID = RawID->getDefinition() ? RawID->getDefinition() : RawID;
+        if (!ID || isInRuntimeHeader(ID->getLocation()) || SM.isInSystemHeader(ID->getLocation())) {
+            continue;
+        }
+        if (isAbstractSealedClass(ID)) continue;
+
+        const ObjCImplementationDecl *ImplD = KnownImplementations.lookup(ID->getCanonicalDecl());
+        if (!ImplD || isInRuntimeHeader(ImplD->getLocation())) continue;
+
+        llvm::SmallVector<const ObjCIvarDecl *, 8> ReqIvars;
+        collectRequiredCollaboratorIvars(ID, ReqIvars);
+        if (ReqIvars.empty()) continue;
+
+        llvm::DenseSet<const ObjCIvarDecl *> ReqSet;
+        for (const ObjCIvarDecl *Iv : ReqIvars) {
+            ReqSet.insert(Iv->getCanonicalDecl());
+        }
+
+        auto bodyTouchesRequiredSelfIvar = [&](const Stmt *S) -> bool {
+            std::function<bool(const Stmt *)> walk = [&](const Stmt *N) -> bool {
+                if (!N) return false;
+                if (const auto *BO = dyn_cast<BinaryOperator>(N); BO && BO->getOpcode() == BO_Assign) {
+                    if (const auto *IVR = dyn_cast<ObjCIvarRefExpr>(BO->getLHS()->IgnoreParenCasts())) {
+                        if (isSelfReceiverExpr(IVR->getBase()) && ReqSet.contains(IVR->getDecl()->getCanonicalDecl())) {
+                            return true;
+                        }
+                    }
+                } else if (const auto *UO = dyn_cast<UnaryOperator>(N); UO && UO->getOpcode() == UO_AddrOf) {
+                    if (const auto *IVR = dyn_cast<ObjCIvarRefExpr>(UO->getSubExpr()->IgnoreParenCasts())) {
+                        if (isSelfReceiverExpr(IVR->getBase()) && ReqSet.contains(IVR->getDecl()->getCanonicalDecl())) {
+                            return true;
+                        }
+                    }
+                }
+                for (const Stmt *C : N->children()) {
+                    if (walk(C)) return true;
+                }
+                return false;
+            };
+            return walk(S);
+        };
+
+        unsigned NumColdWiringInits = 0u;
+        for (const ObjCMethodDecl *MD : ImplD->methods()) {
+            if (!MD || !MD->hasBody()) continue;
+            bool IsColdWiringInit =
+                MD->isInstanceMethod() &&
+                hasEffectiveCallableAnnotation(MD, "objc_cold") &&
+                (isCollaboratorWiringInitSelector(MD->getSelector()) ||
+                 bodyTouchesRequiredSelfIvar(MD->getBody()));
+
+            if (IsColdWiringInit) {
+                ++NumColdWiringInits;
+                verifyCollaboratorInitMethodCFG(ID, MD, ReqIvars);
+            } else {
+                llvm::StringRef Sign = MD->isInstanceMethod() ? "-" : "+";
+                std::string MethodLabel =
+                    (Sign + "[" + ID->getName() + " " + MD->getSelector().getAsString() + "]").str();
+                std::function<void(const Stmt *)> auditNonInitStmt = [&](const Stmt *N) {
+                    if (!N) return;
+                    if (const auto *UO = dyn_cast<UnaryOperator>(N); UO && UO->getOpcode() == UO_AddrOf) {
+                        if (const auto *IVR = dyn_cast<ObjCIvarRefExpr>(UO->getSubExpr()->IgnoreParenCasts())) {
+                            if (isSelfReceiverExpr(IVR->getBase()) &&
+                                ReqSet.contains(IVR->getDecl()->getCanonicalDecl())) {
+                                SourceLocation Loc = SM.getFileLoc(UO->getOperatorLoc());
+                                unsigned Line = SM.getSpellingLineNumber(Loc);
+                                unsigned Col  = SM.getSpellingColumnNumber(Loc);
+                                VERIOBJC_REPORT_CHECK(
+                                    "VOBJC-MEM-036",
+                                    Loc,
+                                    "VeriObjC Violation: Collaborator wiring invariant violated: unanalyzed indirect address-of '&self->%0' in non-initializer '%1' at %2:%3 fails closed (surfaced in '--opaque-report')."
+                                ) << IVR->getDecl()->getName() << MethodLabel << Line << Col;
+                                return;
+                            }
+                        }
+                    }
+                    if (const auto *BO = dyn_cast<BinaryOperator>(N); BO && BO->getOpcode() == BO_Assign) {
+                        if (const auto *IVR = dyn_cast<ObjCIvarRefExpr>(BO->getLHS()->IgnoreParenCasts())) {
+                            if (isSelfReceiverExpr(IVR->getBase()) &&
+                                ReqSet.contains(IVR->getDecl()->getCanonicalDecl()) &&
+                                (BO->getRHS()->isNullPointerConstant(*Context, Expr::NPC_ValueDependentIsNull) != Expr::NPCK_NotNull ||
+                                 BO->getRHS()->IgnoreParenCasts()->isNullPointerConstant(*Context, Expr::NPC_ValueDependentIsNull) != Expr::NPCK_NotNull)) {
+                                SourceLocation Loc = SM.getFileLoc(BO->getOperatorLoc());
+                                unsigned Line = SM.getSpellingLineNumber(Loc);
+                                unsigned Col  = SM.getSpellingColumnNumber(Loc);
+                                VERIOBJC_REPORT_CHECK(
+                                    "VOBJC-MEM-036",
+                                    Loc,
+                                    "VeriObjC Violation: Collaborator wiring invariant violated: non-initializer '%0' overwrites non-nullable @private collaborator ivar 'self->%1' with NULL at %2:%3."
+                                ) << MethodLabel << IVR->getDecl()->getName() << Line << Col;
+                                return;
+                            }
+                        }
+                    }
+                    for (const Stmt *C : N->children()) {
+                        auditNonInitStmt(C);
+                    }
+                };
+                auditNonInitStmt(MD->getBody());
+            }
+        }
+
+        if (NumColdWiringInits == 0u) {
+            SourceLocation Loc = SM.getFileLoc(ImplD->getLocation());
+            unsigned Line = SM.getSpellingLineNumber(Loc);
+            unsigned Col  = SM.getSpellingColumnNumber(Loc);
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-MEM-036",
+                Loc,
+                "VeriObjC Violation: Collaborator wiring invariant violated: '@implementation %0' at %1:%2 declares non-nullable @private collaborator ivar '%3' without any 'veriObjC(cold)' initializer method."
+            ) << ID->getName() << Line << Col << ReqIvars.front()->getName();
+        }
+    }
+}
+
+void VeriObjCVisitor::verifyUnwiredAllocDominanceCFG(Stmt *Body, DeclContext *DC) {
+    if (!Body || !DC) return;
+    auto *OwnerDecl = dyn_cast<Decl>(DC);
+    if (!OwnerDecl || OwnerDecl->isInvalidDecl() || isInRuntimeHeader(OwnerDecl->getLocation())) return;
+    const SourceManager &SM = Context->getSourceManager();
+
+    auto isNullPtrConstOrCast = [&](const Expr *E) -> bool {
+        if (!E) return false;
+        if (E->isNullPointerConstant(*Context, Expr::NPC_ValueDependentIsNull) != Expr::NPCK_NotNull) {
+            return true;
+        }
+        QualType ET = E->getType();
+        const Expr *Inner = E->IgnoreParenCasts();
+        if (Inner && !ET.isNull() && (ET->isPointerType() || ET->isObjCObjectPointerType()) &&
+            Inner->isNullPointerConstant(*Context, Expr::NPC_ValueDependentIsNull) != Expr::NPCK_NotNull) {
+            return true;
+        }
+        return false;
+    };
+
+    auto classRequiresCollaboratorWiring = [&](const ObjCInterfaceDecl *ID) -> bool {
+        if (!ID) return false;
+        llvm::SmallVector<const ObjCIvarDecl *, 4> Req;
+        collectRequiredCollaboratorIvars(ID, Req);
+        return !Req.empty();
+    };
+
+    auto extractSealedAllocInterface = [&](const Expr *E) -> const ObjCInterfaceDecl * {
+        if (!E) return nullptr;
+        QualType ET = E->getType();
+        if (ET.isNull()) return nullptr;
+        const auto *OPT = ET->getAs<ObjCObjectPointerType>();
+        const ObjCInterfaceDecl *ID = OPT ? OPT->getInterfaceDecl() : nullptr;
+        if (!ID) return nullptr;
+        const auto *CE = dyn_cast<CallExpr>(E->IgnoreParenCasts());
+        const FunctionDecl *Callee = CE ? CE->getDirectCallee() : nullptr;
+        if (!Callee || Callee->getName() != "veriobjc_sealed_alloc") return nullptr;
+        return classRequiresCollaboratorWiring(ID) ? ID : nullptr;
+    };
+
+    auto isWiringInitSend = [&](const ObjCMessageExpr *OME) -> bool {
+        if (!OME || !OME->isInstanceMessage()) return false;
+        const ObjCInterfaceDecl *RecvCls = OME->getReceiverInterface();
+        if (!RecvCls || !classRequiresCollaboratorWiring(RecvCls)) return false;
+        const ObjCMethodDecl *DeclMD = findDeclaredMethodOnClassOrExtension(
+            RecvCls, OME->getSelector(), /*IsInstance=*/true
+        );
+        if (!DeclMD) DeclMD = OME->getMethodDecl();
+        if (!DeclMD) return false;
+        return hasEffectiveCallableAnnotation(DeclMD, "objc_cold") &&
+               isCollaboratorWiringInitSelector(OME->getSelector());
+    };
+
+    bool HasRelevantAlloc = false;
+    llvm::DenseSet<unsigned> ReportedNullArgLocs;
+    std::function<void(const Stmt *)> preScan = [&](const Stmt *N) {
+        if (!N) return;
+        if (const auto *E = dyn_cast<Expr>(N)) {
+            if (extractSealedAllocInterface(E)) {
+                HasRelevantAlloc = true;
+            }
+        }
+        if (const auto *OME = dyn_cast<ObjCMessageExpr>(N); OME && isWiringInitSend(OME)) {
+            const ObjCInterfaceDecl *RecvCls = OME->getReceiverInterface();
+            const ObjCMethodDecl *InitMD = findDeclaredMethodOnClassOrExtension(
+                RecvCls, OME->getSelector(), /*IsInstance=*/true
+            );
+            if (!InitMD) InitMD = OME->getMethodDecl();
+            if (InitMD) {
+                unsigned NumArgs = std::min<unsigned>(OME->getNumArgs(), InitMD->param_size());
+                for (unsigned i = 0u; i < NumArgs; ++i) {
+                    const ParmVarDecl *PVD = InitMD->parameters()[i];
+                    QualType PT = PVD->getType();
+                    if (PT.isNull() || !PT->isObjCObjectPointerType()) continue;
+                    auto NK = PT->getNullability();
+                    if (NK && *NK == NullabilityKind::Nullable) continue;
+                    const Expr *ArgE = OME->getArg(i);
+                    if (isNullPtrConstOrCast(ArgE)) {
+                        SourceLocation Loc = SM.getFileLoc(ArgE->getExprLoc());
+                        if (ReportedNullArgLocs.insert(Loc.getRawEncoding()).second) {
+                            unsigned Line = SM.getSpellingLineNumber(Loc);
+                            unsigned Col  = SM.getSpellingColumnNumber(Loc);
+                            std::string InitLabel =
+                                ("-[" + RecvCls->getName() + " " + OME->getSelector().getAsString() + "]").str();
+                            VERIOBJC_REPORT_CHECK(
+                                "VOBJC-MEM-036",
+                                Loc,
+                                "VeriObjC Violation: Collaborator wiring invariant violated: passing NULL argument to non-nullable collaborator parameter '%0' of '%1' at %2:%3 (mark parameter '_Nullable' if optional)."
+                            ) << PVD->getName() << InitLabel << Line << Col;
+                        }
+                    }
+                }
+            }
+        }
+        for (const Stmt *C : N->children()) {
+            preScan(C);
+        }
+    };
+    preScan(Body);
+
+    if (!HasRelevantAlloc) return;
+
+    CFG::BuildOptions CfgBuildOpts;
+    std::unique_ptr<CFG> Cfg = CFG::buildCFG(OwnerDecl, Body, Context, CfgBuildOpts);
+    if (!Cfg) return;
+
+    auto formatSlotName = [](const AllocSlot &S) -> std::string {
+        if (!S.first) return "<alloc>";
+        if (!S.second) return S.first->getNameAsString();
+        return (S.first->getName() + "." + S.second->getName()).str();
+    };
+
+    auto getSlotClassName = [](const AllocSlot &S) -> std::string {
+        QualType T = S.second ? S.second->getType() : (S.first ? S.first->getType() : QualType());
+        if (!T.isNull()) {
+            if (const auto *OPT = T->getAs<ObjCObjectPointerType>()) {
+                if (const ObjCInterfaceDecl *ID = OPT->getInterfaceDecl()) {
+                    return ID->getNameAsString();
+                }
+            }
+        }
+        return "<sealed-class>";
+    };
+
+    auto collectWiredSlotsFromInitCall = [&](const ObjCMessageExpr *OME,
+                                             std::set<AllocSlot> &OutSlots) -> bool {
+        if (!OME || !isWiringInitSend(OME)) return false;
+        AllocSlot RecvSlot{nullptr, nullptr};
+        if (!extractNonNullTarget(OME->getInstanceReceiver(), RecvSlot)) return false;
+        OutSlots.insert(RecvSlot);
+        if (RecvSlot.second != nullptr) {
+            for (unsigned i = 0u; i < OME->getNumArgs(); ++i) {
+                const Expr *Arg = OME->getArg(i)->IgnoreParenCasts();
+                if (const auto *DRE = dyn_cast<DeclRefExpr>(Arg)) {
+                    if (DRE->getDecl() == RecvSlot.first && !RecvSlot.first->getType().isNull()) {
+                        if (const auto *RT = RecvSlot.first->getType()->getAs<RecordType>()) {
+                            if (const RecordDecl *RD = RT->getDecl()->getDefinition()) {
+                                for (const FieldDecl *FD : RD->fields()) {
+                                    OutSlots.insert({RecvSlot.first, FD});
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return true;
+    };
+
+    std::function<bool(const Expr *, const UnwiredAllocState &, std::set<AllocSlot> &, bool &)>
+        extractInitSuccessPolarity = [&](const Expr *Cond,
+                                         const UnwiredAllocState &St,
+                                         std::set<AllocSlot> &OutWired,
+                                         bool &OutSuccessWhenTrue) -> bool {
+            if (!Cond) return false;
+            Cond = Cond->IgnoreParenImpCasts();
+
+            if (const auto *OME = dyn_cast<ObjCMessageExpr>(Cond)) {
+                if (collectWiredSlotsFromInitCall(OME, OutWired)) {
+                    OutSuccessWhenTrue = true;
+                    return true;
+                }
+            }
+            if (const VarDecl *VResVD = extractVResultIsOkVar(Cond)) {
+                auto It = St.PendingInitVars.find(VResVD);
+                if (It != St.PendingInitVars.end()) {
+                    OutWired = It->second;
+                    OutSuccessWhenTrue = true;
+                    return true;
+                }
+            }
+            if (const auto *DRE = dyn_cast<DeclRefExpr>(Cond)) {
+                if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl())) {
+                    auto It = St.PendingInitVars.find(VD);
+                    if (It != St.PendingInitVars.end()) {
+                        OutWired = It->second;
+                        OutSuccessWhenTrue = true;
+                        return true;
+                    }
+                }
+            }
+            if (const auto *UO = dyn_cast<UnaryOperator>(Cond); UO && UO->getOpcode() == UO_LNot) {
+                bool SubPol = true;
+                if (extractInitSuccessPolarity(UO->getSubExpr(), St, OutWired, SubPol)) {
+                    OutSuccessWhenTrue = !SubPol;
+                    return true;
+                }
+                return false;
+            }
+            if (const auto *BO = dyn_cast<BinaryOperator>(Cond);
+                BO && (BO->getOpcode() == BO_EQ || BO->getOpcode() == BO_NE)) {
+                auto trySide = [&](const Expr *ProbeSide, const Expr *ConstSide) -> bool {
+                    if (!ProbeSide || !ConstSide || ConstSide->isValueDependent()) return false;
+                    bool ConstZero = false;
+                    if (isNullPtrConstOrCast(ConstSide)) {
+                        ConstZero = true;
+                    } else {
+                        Expr::EvalResult Eval;
+                        if (!ConstSide->EvaluateAsInt(Eval, *Context)) return false;
+                        ConstZero = (Eval.Val.getInt() == 0);
+                    }
+                    bool SubPol = true;
+                    if (!extractInitSuccessPolarity(ProbeSide, St, OutWired, SubPol)) return false;
+                    bool KeepPol = (BO->getOpcode() == BO_EQ) ? !ConstZero : ConstZero;
+                    OutSuccessWhenTrue = KeepPol ? SubPol : !SubPol;
+                    return true;
+                };
+                if (trySide(BO->getLHS(), BO->getRHS())) return true;
+                if (trySide(BO->getRHS(), BO->getLHS())) return true;
+            }
+            return false;
+        };
+
+    std::string CallerName;
+    if (const auto *FD = dyn_cast<FunctionDecl>(OwnerDecl)) {
+        CallerName = FD->getNameAsString();
+    } else if (const auto *MD = dyn_cast<ObjCMethodDecl>(OwnerDecl)) {
+        const ObjCInterfaceDecl *ID = MD->getClassInterface();
+        CallerName = ((MD->isInstanceMethod() ? "-[" : "+[") +
+                      (ID ? ID->getName() : llvm::StringRef("<cls>")) + " " +
+                      MD->getSelector().getAsString() + "]").str();
+    }
+
+    llvm::DenseSet<unsigned> ReportedUnwiredLocs;
+
+    auto recordVarOrStructAllocInit = [&](const VarDecl *VD, const Expr *Init, UnwiredAllocState &St) {
+        if (!VD || !Init) return;
+        const Expr *Clean = Init->IgnoreParenCasts();
+        if (extractSealedAllocInterface(Init)) {
+            St.UnwiredSlots.insert({VD, nullptr});
+            return;
+        }
+        AllocSlot SrcSlot{nullptr, nullptr};
+        if (extractNonNullTarget(Init, SrcSlot) && St.UnwiredSlots.count(SrcSlot) > 0u) {
+            St.UnwiredSlots.insert({VD, nullptr});
+            return;
+        }
+        if (const auto *OME = dyn_cast<ObjCMessageExpr>(Clean)) {
+            std::set<AllocSlot> Wired;
+            if (collectWiredSlotsFromInitCall(OME, Wired)) {
+                St.PendingInitVars[VD] = std::move(Wired);
+                return;
+            }
+        }
+        if (const auto *CLE = dyn_cast<CompoundLiteralExpr>(Clean)) {
+            Clean = CLE->getInitializer()->IgnoreParenCasts();
+        }
+        if (const auto *ILE = dyn_cast<InitListExpr>(Clean)) {
+            QualType VT = VD->getType();
+            if (!VT.isNull()) {
+                if (const auto *RT = VT->getAs<RecordType>()) {
+                    if (const RecordDecl *RD = RT->getDecl()->getDefinition()) {
+                        unsigned Idx = 0u;
+                        for (const FieldDecl *FD : RD->fields()) {
+                            if (Idx < ILE->getNumInits() && extractSealedAllocInterface(ILE->getInit(Idx))) {
+                                St.UnwiredSlots.insert({VD, FD});
+                            }
+                            ++Idx;
+                        }
+                    }
+                }
+            }
+        }
+    };
+
+    auto transferUnwiredStmt = [&](auto &self,
+                                   const Stmt *S,
+                                   bool IsTopCfgElem,
+                                   UnwiredAllocState &St,
+                                   llvm::DenseSet<const Stmt *> &Visited) -> void {
+        if (!S) return;
+        if (!IsTopCfgElem) {
+            if (isa<AbstractConditionalOperator>(S) ||
+                isa<IfStmt>(S) || isa<WhileStmt>(S) || isa<ForStmt>(S) ||
+                isa<DoStmt>(S) || isa<SwitchStmt>(S) || isa<CompoundStmt>(S)) {
+                return;
+            }
+            if (const auto *BO = dyn_cast<BinaryOperator>(S);
+                BO && (BO->getOpcode() == BO_LAnd || BO->getOpcode() == BO_LOr)) {
+                return;
+            }
+        }
+        if (!Visited.insert(S).second) return;
+
+        if (const auto *DS = dyn_cast<DeclStmt>(S)) {
+            for (const Decl *D : DS->decls()) {
+                if (const auto *VD = dyn_cast<VarDecl>(D)) {
+                    St.PendingInitVars.erase(VD);
+                    if (const Expr *Init = VD->getInit()) {
+                        self(self, Init, /*IsTopCfgElem=*/false, St, Visited);
+                        recordVarOrStructAllocInit(VD, Init, St);
+                    }
+                }
+            }
+            return;
+        }
+
+        if (const auto *BO = dyn_cast<BinaryOperator>(S)) {
+            if (BO->getOpcode() == BO_LAnd || BO->getOpcode() == BO_LOr) {
+                return;
+            }
+            if (BO->getOpcode() == BO_Assign) {
+                self(self, BO->getRHS(), /*IsTopCfgElem=*/false, St, Visited);
+                AllocSlot LhsSlot{nullptr, nullptr};
+                if (extractNonNullTarget(BO->getLHS(), LhsSlot) && !LhsSlot.first->hasGlobalStorage()) {
+                    if (LhsSlot.second == nullptr) {
+                        St.PendingInitVars.erase(LhsSlot.first);
+                    }
+                    if (extractSealedAllocInterface(BO->getRHS())) {
+                        St.UnwiredSlots.insert(LhsSlot);
+                    } else {
+                        AllocSlot RhsSlot{nullptr, nullptr};
+                        if (extractNonNullTarget(BO->getRHS(), RhsSlot) && St.UnwiredSlots.count(RhsSlot) > 0u) {
+                            St.UnwiredSlots.insert(LhsSlot);
+                        } else {
+                            St.UnwiredSlots.erase(LhsSlot);
+                            if (LhsSlot.second == nullptr) {
+                                if (const auto *OME = dyn_cast<ObjCMessageExpr>(BO->getRHS()->IgnoreParenCasts())) {
+                                    std::set<AllocSlot> Wired;
+                                    if (collectWiredSlotsFromInitCall(OME, Wired)) {
+                                        St.PendingInitVars[LhsSlot.first] = std::move(Wired);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    return;
+                }
+                AllocSlot RhsSlot{nullptr, nullptr};
+                if (extractNonNullTarget(BO->getRHS(), RhsSlot) && St.UnwiredSlots.count(RhsSlot) > 0u) {
+                    SourceLocation Loc = SM.getFileLoc(BO->getOperatorLoc());
+                    if (ReportedUnwiredLocs.insert(Loc.getRawEncoding()).second) {
+                        unsigned Line = SM.getSpellingLineNumber(Loc);
+                        unsigned Col  = SM.getSpellingColumnNumber(Loc);
+                        VERIOBJC_REPORT_CHECK(
+                            "VOBJC-MEM-036",
+                            Loc,
+                            "VeriObjC Violation: Collaborator wiring invariant violated: storing unwired '%0' allocation '%1' at %2:%3 before its 'veriObjC(cold)' initializer succeeds."
+                        ) << getSlotClassName(RhsSlot) << formatSlotName(RhsSlot) << Line << Col;
+                    }
+                }
+                return;
+            }
+        }
+
+        if (const auto *OME = dyn_cast<ObjCMessageExpr>(S)) {
+            if (const Expr *Recv = OME->getInstanceReceiver()) {
+                self(self, Recv, /*IsTopCfgElem=*/false, St, Visited);
+            }
+            for (unsigned i = 0u; i < OME->getNumArgs(); ++i) {
+                self(self, OME->getArg(i), /*IsTopCfgElem=*/false, St, Visited);
+            }
+
+            std::set<AllocSlot> WiredByVoidOrBoot;
+            bool IsInit = collectWiredSlotsFromInitCall(OME, WiredByVoidOrBoot);
+            if (IsInit) {
+                if (!OME->getType().isNull() && OME->getType()->isVoidType()) {
+                    for (const AllocSlot &W : WiredByVoidOrBoot) {
+                        St.UnwiredSlots.erase(W);
+                    }
+                }
+            } else if (OME->isInstanceMessage()) {
+                AllocSlot RecvSlot{nullptr, nullptr};
+                if (extractNonNullTarget(OME->getInstanceReceiver(), RecvSlot) &&
+                    St.UnwiredSlots.count(RecvSlot) > 0u) {
+                    SourceLocation Loc = SM.getFileLoc(OME->getExprLoc());
+                    if (ReportedUnwiredLocs.insert(Loc.getRawEncoding()).second) {
+                        unsigned Line = SM.getSpellingLineNumber(Loc);
+                        unsigned Col  = SM.getSpellingColumnNumber(Loc);
+                        VERIOBJC_REPORT_CHECK(
+                            "VOBJC-MEM-036",
+                            Loc,
+                            "VeriObjC Violation: Collaborator wiring invariant violated: message '-%0' sent to unwired '%1' allocation '%2' at %3:%4 before a dominating 'veriObjC(cold)' initializer check."
+                        ) << OME->getSelector().getAsString() << getSlotClassName(RecvSlot)
+                          << formatSlotName(RecvSlot) << Line << Col;
+                    }
+                }
+            }
+
+            for (unsigned i = 0u; i < OME->getNumArgs(); ++i) {
+                AllocSlot ArgSlot{nullptr, nullptr};
+                if (extractNonNullTarget(OME->getArg(i), ArgSlot) &&
+                    St.UnwiredSlots.count(ArgSlot) > 0u &&
+                    WiredByVoidOrBoot.count(ArgSlot) == 0u) {
+                    SourceLocation Loc = SM.getFileLoc(OME->getArg(i)->getExprLoc());
+                    if (ReportedUnwiredLocs.insert(Loc.getRawEncoding()).second) {
+                        unsigned Line = SM.getSpellingLineNumber(Loc);
+                        unsigned Col  = SM.getSpellingColumnNumber(Loc);
+                        VERIOBJC_REPORT_CHECK(
+                            "VOBJC-MEM-036",
+                            Loc,
+                            "VeriObjC Violation: Collaborator wiring invariant violated: passing unwired '%0' allocation '%1' as argument at %2:%3 before its 'veriObjC(cold)' initializer succeeds."
+                        ) << getSlotClassName(ArgSlot) << formatSlotName(ArgSlot) << Line << Col;
+                    }
+                }
+            }
+            return;
+        }
+
+        if (const auto *CE = dyn_cast<CallExpr>(S)) {
+            for (const Expr *Arg : CE->arguments()) {
+                self(self, Arg, /*IsTopCfgElem=*/false, St, Visited);
+                AllocSlot ArgSlot{nullptr, nullptr};
+                if (extractNonNullTarget(Arg, ArgSlot) && St.UnwiredSlots.count(ArgSlot) > 0u) {
+                    SourceLocation Loc = SM.getFileLoc(Arg->getExprLoc());
+                    if (ReportedUnwiredLocs.insert(Loc.getRawEncoding()).second) {
+                        unsigned Line = SM.getSpellingLineNumber(Loc);
+                        unsigned Col  = SM.getSpellingColumnNumber(Loc);
+                        VERIOBJC_REPORT_CHECK(
+                            "VOBJC-MEM-036",
+                            Loc,
+                            "VeriObjC Violation: Collaborator wiring invariant violated: passing unwired '%0' allocation '%1' to function call at %2:%3 before its 'veriObjC(cold)' initializer succeeds."
+                        ) << getSlotClassName(ArgSlot) << formatSlotName(ArgSlot) << Line << Col;
+                    }
+                }
+            }
+            return;
+        }
+
+        if (const auto *RS = dyn_cast<ReturnStmt>(S)) {
+            if (const Expr *RetE = RS->getRetValue()) {
+                self(self, RetE, /*IsTopCfgElem=*/false, St, Visited);
+                AllocSlot RetSlot{nullptr, nullptr};
+                bool ReturningRawUnwired = extractSealedAllocInterface(RetE) != nullptr;
+                if (!ReturningRawUnwired &&
+                    extractNonNullTarget(RetE, RetSlot) &&
+                    St.UnwiredSlots.count(RetSlot) > 0u) {
+                    ReturningRawUnwired = true;
+                }
+                if (ReturningRawUnwired) {
+                    SourceLocation Loc = SM.getFileLoc(RS->getReturnLoc());
+                    if (ReportedUnwiredLocs.insert(Loc.getRawEncoding()).second) {
+                        unsigned Line = SM.getSpellingLineNumber(Loc);
+                        unsigned Col  = SM.getSpellingColumnNumber(Loc);
+                        std::string ClsStr = RetSlot.first
+                            ? getSlotClassName(RetSlot)
+                            : extractSealedAllocInterface(RetE)->getNameAsString();
+                        std::string SlotStr = RetSlot.first ? formatSlotName(RetSlot) : std::string("veriobjc_alloc_sealed");
+                        VERIOBJC_REPORT_CHECK(
+                            "VOBJC-MEM-036",
+                            Loc,
+                            "VeriObjC Violation: Collaborator wiring invariant violated: returning unwired '%0' allocation '%1' from '%2' at %3:%4 before a dominating 'veriObjC(cold)' initializer check."
+                        ) << ClsStr << SlotStr << CallerName << Line << Col;
+                    }
+                }
+            }
+            return;
+        }
+
+        if (isa<AbstractConditionalOperator>(S) ||
+            isa<IfStmt>(S) || isa<WhileStmt>(S) || isa<ForStmt>(S) ||
+            isa<DoStmt>(S) || isa<SwitchStmt>(S) || isa<CompoundStmt>(S)) {
+            return;
+        }
+
+        for (const Stmt *Child : S->children()) {
+            self(self, Child, /*IsTopCfgElem=*/false, St, Visited);
+        }
+    };
+
+    unsigned NumBlocks = Cfg->getNumBlockIDs();
+    std::vector<UnwiredAllocState> InStates(NumBlocks);
+    unsigned EntryID = Cfg->getEntry().getBlockID();
+    InStates[EntryID].Initialized = true;
+
+    std::deque<const CFGBlock *> Worklist;
+    std::vector<uint8_t> InQueue(NumBlocks, 0u);
+    Worklist.push_back(&Cfg->getEntry());
+    InQueue[EntryID] = 1u;
+
+    while (!Worklist.empty()) {
+        const CFGBlock *B = Worklist.front();
+        Worklist.pop_front();
+        unsigned BID = B->getBlockID();
+        InQueue[BID] = 0u;
+
+        UnwiredAllocState Cur = InStates[BID];
+        if (!Cur.Initialized) continue;
+
+        llvm::DenseSet<const Stmt *> VisitedInBlock;
+        for (const CFGElement &Elem : *B) {
+            if (auto CS = Elem.getAs<CFGStmt>()) {
+                transferUnwiredStmt(transferUnwiredStmt, CS->getStmt(), /*IsTopCfgElem=*/true, Cur, VisitedInBlock);
+            }
+        }
+
+        std::set<AllocSlot> CondWiredSlots;
+        bool HasCondWired = false;
+        bool SuccessWhenTrue = true;
+        if (B->succ_size() == 2u) {
+            HasCondWired = extractInitSuccessPolarity(B->getLastCondition(), Cur, CondWiredSlots, SuccessWhenTrue);
+        }
+
+        unsigned SuccIdx = 0u;
+        for (auto SuccIt = B->succ_begin(); SuccIt != B->succ_end(); ++SuccIt, ++SuccIdx) {
+            const CFGBlock *Succ = *SuccIt;
+            if (!Succ) continue;
+            UnwiredAllocState EdgeState = Cur;
+            if (HasCondWired) {
+                bool EdgeProvesWired = (SuccIdx == 0u) ? SuccessWhenTrue : !SuccessWhenTrue;
+                if (EdgeProvesWired) {
+                    for (const AllocSlot &W : CondWiredSlots) {
+                        EdgeState.UnwiredSlots.erase(W);
+                    }
+                }
+            }
+            unsigned SuccID = Succ->getBlockID();
+            if (joinUnwiredAllocState(InStates[SuccID], EdgeState) && !InQueue[SuccID]) {
                 Worklist.push_back(Succ);
                 InQueue[SuccID] = 1u;
             }

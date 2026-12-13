@@ -456,6 +456,26 @@ private:
                (D && D->hasAttr<clang::ObjCSubclassingRestrictedAttr>());
     }
 
+    static bool isRequiredCollaboratorIvar(const clang::ObjCIvarDecl *Ivar) {
+        if (!Ivar || Ivar->getAccessControl() != clang::ObjCIvarDecl::Private) {
+            return false;
+        }
+        clang::QualType T = Ivar->getType();
+        if (!T->isObjCObjectPointerType()) {
+            return false;
+        }
+        auto NK = T->getNullability();
+        return !(NK && *NK == clang::NullabilityKind::Nullable);
+    }
+
+    static bool isCollaboratorWiringInitSelector(clang::Selector Sel) {
+        std::string Full = Sel.getAsString();
+        llvm::StringRef Slot0(Full);
+        return Slot0.starts_with("init") ||
+               Slot0.starts_with("boot") ||
+               Slot0.starts_with("wire");
+    }
+
     static bool isAbstractMethod(const clang::ObjCMethodDecl *MD) {
         return MD && hasExplicitVeriObjCAnnotation(MD, "objc_abstract");
     }
@@ -640,6 +660,17 @@ private:
     void checkFlatPayloadType(clang::QualType T, llvm::StringRef TypeName, clang::SourceLocation Loc);
     static const clang::VarDecl *extractVResultIsOkVar(const clang::Expr *Cond);
     void verifyVResultDominanceCFG(clang::Stmt *Body, clang::DeclContext *DC);
+    void collectRequiredCollaboratorIvars(
+        const clang::ObjCInterfaceDecl *RawID,
+        llvm::SmallVectorImpl<const clang::ObjCIvarDecl *> &OutIvars
+    ) const;
+    void verifyCollaboratorInitMethodCFG(
+        const clang::ObjCInterfaceDecl *OwnerID,
+        const clang::ObjCMethodDecl *MD,
+        llvm::ArrayRef<const clang::ObjCIvarDecl *> ReqIvars
+    );
+    void verifyAllCollaboratorClassImplementations();
+    void verifyUnwiredAllocDominanceCFG(clang::Stmt *Body, clang::DeclContext *DC);
     static bool containsVAsyncReadyCall(const clang::Stmt *S);
     static bool isRawSimdIntrinsicName(llvm::StringRef Name);
     void analyzeVResultAndStackArrays(
