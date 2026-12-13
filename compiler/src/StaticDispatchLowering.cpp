@@ -539,11 +539,15 @@ public:
                         }
 
                         llvm::Function *TargetCallee = nullptr;
-                        if (UniqueSyms.size() == 1u) {
+                        std::string BaseDefaultSym = IsFinalRecv
+                            ? std::string()
+                            : resolveMethodSym(StaticClass, SelStr, IsInstance);
+                        if (UniqueSyms.size() == 1u && (IsFinalRecv || !BaseDefaultSym.empty())) {
                             TargetCallee = getOrDeclareMethodFn(
                                 *UniqueSyms.begin(), MsgCB->getFunctionType(), CallCC, CallAttrs
                             );
-                        } else if (UniqueSyms.size() >= 2u) {
+                        } else if (UniqueSyms.size() >= 2u ||
+                                   (UniqueSyms.size() == 1u && !IsFinalRecv && BaseDefaultSym.empty())) {
                             TargetCallee = getOrBuildSealedDispatchFn(
                                 StaticClass, SelStr, IsInstance, MsgCB->getFunctionType(),
                                 HasSRet, CallCC, CallAttrs
@@ -798,7 +802,7 @@ bool VeriObjCVisitor::VisitObjCInterfaceDecl(ObjCInterfaceDecl *D) {
     Rec.IsFinal = Rec.IsFinal || isFinalClass(D);
     Rec.TypeTag = computeVeriObjCTypeTag(D->getName());
     for (const ObjCMethodDecl *MD : D->methods()) {
-        if (!MD || MD->isImplicit()) continue;
+        if (!MD || MD->isImplicit() || isAbstractMethod(MD)) continue;
         std::string IRMethodSym = (MD->isInstanceMethod() ? "_i_" : "_c_") +
                                   D->getNameAsString() + "__" +
                                   mangleSelectorForSymbol(MD->getSelector());
@@ -1299,6 +1303,7 @@ void VeriObjCVisitor::finalizeTranslationUnitAudits() {
 
     verifyAllClassExtensions();
     verifyAllSameFileSealedHierarchies();
+    verifyAllAbstractSealedContracts();
     verifyAllObjCMethodOverrideContracts();
     verifyAllVConstexprCalls();
     verifyAllFnEffectConversions();

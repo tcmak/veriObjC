@@ -273,4 +273,48 @@ fi
 rm -rf "$TMP_LG016_DIR"
 echo "[PASS] Task 7f.6b multi-TU @sealed/@final reproducer verified (2-TU -O2 compile + link without -lobjc + polymorphic override exit 0)."
 
+# 9. Task 7u.8.2 (LG-014 + VOBJC-META-017): Multi-TU veriObjC(abstract) @sealed ODR Dispatch & Disassembly Audit
+TMP_ABS_E2E_DIR=$(mktemp -d /tmp/veriobjc_abs_e2e_XXXXXX)
+echo "[RUN] LG-014 Multi-TU veriObjC(abstract) @sealed ODR Dispatch & llvm-objdump Audit (Task 7u.8.2)"
+for opt_lvl in O0 O2; do
+    clang-23 -std=gnu23 -"$opt_lvl" -Wall -Wextra -Werror -fblocks \
+             -Xclang -load -Xclang "$PLUGIN_PATH" \
+             -Xclang -add-plugin -Xclang veriobjc-check \
+             -fpass-plugin="$PLUGIN_PATH" \
+             -I"$REPO_ROOT/rt/include" -I"$REPO_ROOT/vstd/include" \
+             -c "$REPO_ROOT/examples/multi_tu/abstract_sealed_leaves.m" \
+             -o "$TMP_ABS_E2E_DIR/leaves_${opt_lvl}.o"
+    clang-23 -std=gnu23 -"$opt_lvl" -Wall -Wextra -Werror -fblocks \
+             -Xclang -load -Xclang "$PLUGIN_PATH" \
+             -Xclang -add-plugin -Xclang veriobjc-check \
+             -fpass-plugin="$PLUGIN_PATH" \
+             -I"$REPO_ROOT/rt/include" -I"$REPO_ROOT/vstd/include" \
+             -c "$REPO_ROOT/examples/abstract_sealed_dispatch.m" \
+             -o "$TMP_ABS_E2E_DIR/caller_${opt_lvl}.o"
+done
+if ! nm "$TMP_ABS_E2E_DIR/caller_O0.o" | grep -E "[[:space:]]W[[:space:]]+__veriobjc_dispatch_AbstractPacketPolicy__scorePayload_len_" >/dev/null; then
+    echo "[FAIL] Task 7u.8.2: expected LinkOnceODR ('W') __veriobjc_dispatch_AbstractPacketPolicy__scorePayload_len_ in caller_O0.o!"
+    nm "$TMP_ABS_E2E_DIR/caller_O0.o"
+    rm -rf "$TMP_ABS_E2E_DIR"
+    exit 1
+fi
+ABS_DISASM=$(llvm-objdump -d "$TMP_ABS_E2E_DIR/caller_O0.o")
+if echo "$ABS_DISASM" | grep -q "_i_AbstractPacketPolicy__"; then
+    echo "[FAIL] Task 7u.8.2: abstract dispatch switch referenced nonexistent _i_AbstractPacketPolicy__* symbol!"
+    echo "$ABS_DISASM"
+    rm -rf "$TMP_ABS_E2E_DIR"
+    exit 1
+fi
+if ! echo "$ABS_DISASM" | grep -q "_i_SumThresholdPolicy__scorePayload_len_" && \
+   ! nm "$TMP_ABS_E2E_DIR/caller_O0.o" | grep -q "U _i_SumThresholdPolicy__scorePayload_len_"; then
+    echo "[FAIL] Task 7u.8.2: abstract dispatch switch missing concrete leaf _i_SumThresholdPolicy__scorePayload_len_!"
+    nm "$TMP_ABS_E2E_DIR/caller_O0.o"
+    rm -rf "$TMP_ABS_E2E_DIR"
+    exit 1
+fi
+clang-23 "$TMP_ABS_E2E_DIR/leaves_O2.o" "$TMP_ABS_E2E_DIR/caller_O2.o" "$RT_ARCHIVE" -o "$TMP_ABS_E2E_DIR/abs_o2_bin"
+"$TMP_ABS_E2E_DIR/abs_o2_bin"
+rm -rf "$TMP_ABS_E2E_DIR"
+echo "[PASS] Task 7u.8.2 multi-TU veriObjC(abstract) ODR dispatch & llvm-objdump audit verified (0 base stub symbols, exit 0)."
+
 echo "=== All Freestanding @sealed Polymorphism Checks Passed! ==="

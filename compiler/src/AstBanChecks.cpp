@@ -21,6 +21,7 @@ bool isKnownVeriObjCAnnotation(llvm::StringRef Ann) {
     static constexpr llvm::StringRef kExactAllowed[] = {
         "objc_sealed",
         "objc_final",
+        "objc_abstract",
         "objc_consumed",
         "objc_flat",
         "objc_vconstexpr",
@@ -133,6 +134,7 @@ llvm::StringRef suggestCanonicalVeriObjCAnnotation(llvm::StringRef Raw, bool IsT
     if (Raw.contains_insensitive("shared")) return "veriObjC(effect_shared_retain)";
     if (Raw.contains_insensitive("seal")) return "veriObjC(sealed)";
     if (Raw.contains_insensitive("final")) return "veriObjC(final)";
+    if (Raw.contains_insensitive("abstract")) return "veriObjC(abstract)";
     if (Raw.contains_insensitive("flat")) return "veriObjC(flat)";
     if (Raw.contains_insensitive("consumed")) return "veriObjC(consumed)";
     if (Raw.contains_insensitive("vtrait")) return "vtrait";
@@ -247,6 +249,61 @@ bool VeriObjCVisitor::VisitDecl(Decl *D) {
             continue;
         }
         verifyAnnotationSurface(A->getLocation(), A->getAnnotation(), /*IsTypeAttr=*/false);
+    }
+
+    // Task 7u.8.2 (VOBJC-DYN-021 / LG-014): Validate veriObjC(abstract) placement
+    if (hasExplicitVeriObjCAnnotation(D, "objc_abstract")) {
+        SourceLocation AbsLoc = SM.getExpansionLoc(D->getLocation());
+        if (AbsLoc.isValid() && !isInRuntimeHeader(AbsLoc) && !SM.isInSystemHeader(AbsLoc)) {
+            unsigned Line = SM.getSpellingLineNumber(AbsLoc);
+            unsigned Col  = SM.getSpellingColumnNumber(AbsLoc);
+            if (const auto *MD = dyn_cast<ObjCMethodDecl>(D)) {
+                llvm::StringRef Sign = MD->isInstanceMethod() ? "-" : "+";
+                std::string SelStr = MD->getSelector().getAsString();
+                const DeclContext *DC = MD->getDeclContext();
+                if (const auto *ImplDC = dyn_cast_or_null<ObjCImplementationDecl>(DC)) {
+                    llvm::StringRef Cls = ImplDC->getClassInterface() ? ImplDC->getClassInterface()->getName() : "<unknown>";
+                    VERIOBJC_REPORT_CHECK(
+                        "VOBJC-DYN-021",
+                        AbsLoc,
+                        "VeriObjC Violation: Abstract @sealed contract violated: 'veriObjC(abstract)' cannot be placed on '@implementation' method definition '%0[%1 %2]' at %3:%4."
+                    ) << Sign << Cls << SelStr << Line << Col;
+                } else if (const auto *CatDC = dyn_cast_or_null<ObjCCategoryDecl>(DC)) {
+                    llvm::StringRef Cls = CatDC->getClassInterface() ? CatDC->getClassInterface()->getName() : "<unknown>";
+                    VERIOBJC_REPORT_CHECK(
+                        "VOBJC-DYN-021",
+                        AbsLoc,
+                        "VeriObjC Violation: Abstract @sealed contract violated: 'veriObjC(abstract)' cannot be placed on private class-extension method '%0[%1 %2]' at %3:%4."
+                    ) << Sign << Cls << SelStr << Line << Col;
+                } else if (const auto *OwnerID = dyn_cast_or_null<ObjCInterfaceDecl>(DC)) {
+                    if (isFinalClass(OwnerID)) {
+                        VERIOBJC_REPORT_CHECK(
+                            "VOBJC-DYN-021",
+                            AbsLoc,
+                            "VeriObjC Violation: Abstract @sealed contract violated: 'veriObjC(abstract)' method '%0[%1 %2]' at %3:%4 is illegal on 'veriObjC(final)' class '%1' because final classes cannot be subclassed."
+                        ) << Sign << OwnerID->getName() << SelStr << Line << Col;
+                    } else if (!isSealedClass(OwnerID)) {
+                        VERIOBJC_REPORT_CHECK(
+                            "VOBJC-DYN-021",
+                            AbsLoc,
+                            "VeriObjC Violation: Abstract @sealed contract violated: 'veriObjC(abstract)' method '%0[%1 %2]' at %3:%4 requires enclosing '@interface %1' to carry 'veriObjC(sealed)'."
+                        ) << Sign << OwnerID->getName() << SelStr << Line << Col;
+                    }
+                } else {
+                    VERIOBJC_REPORT_CHECK(
+                        "VOBJC-DYN-021",
+                        AbsLoc,
+                        "VeriObjC Violation: Abstract @sealed contract violated: 'veriObjC(abstract)' on '%0' at %1:%2 is only permitted on primary '@interface' methods of a non-final 'veriObjC(sealed)' base class."
+                    ) << SelStr << Line << Col;
+                }
+            } else {
+                VERIOBJC_REPORT_CHECK(
+                    "VOBJC-DYN-021",
+                    AbsLoc,
+                    "VeriObjC Violation: Abstract @sealed contract violated: 'veriObjC(abstract)' on '%0' at %1:%2 is only permitted on primary '@interface' methods of a non-final 'veriObjC(sealed)' base class."
+                ) << getDeclName() << Line << Col;
+            }
+        }
     }
 
     // Task 7c.2: Collect per-FileID steady-region markers, user global-storage VarDecls,
@@ -1597,7 +1654,8 @@ void VeriObjCVisitor::inspectMessageSendEffects(const ObjCMessageExpr *OME, cons
         }
 
         if (!Tgt.ImplMD || !Tgt.ImplMD->hasBody()) {
-            if (!hasEffectiveCallableAnnotation(PrimaryMD, "objc_nolatency") &&
+            if (!isAbstractMethod(Tgt.IfaceMD) &&
+                !hasEffectiveCallableAnnotation(PrimaryMD, "objc_nolatency") &&
                 !hasEffectiveCallableAnnotation(PrimaryMD, "objc_pure")) {
                 addHazard("@unannotated-extern", TargetDisp);
             }
@@ -1666,7 +1724,8 @@ void VeriObjCVisitor::inspectMessageSendEffects(const ObjCMessageExpr *OME, cons
                         if (Visited.insert(IT.ImplMD->getCanonicalDecl()).second) {
                             walkTransitiveStmt(IT.ImplMD->getBody());
                         }
-                    } else if (!hasEffectiveCallableAnnotation(IP, "objc_nolatency") &&
+                    } else if (!isAbstractMethod(IT.IfaceMD) &&
+                               !hasEffectiveCallableAnnotation(IP, "objc_nolatency") &&
                                !hasEffectiveCallableAnnotation(IP, "objc_pure")) {
                         addHazard("@unannotated-extern", IDisp);
                     }
@@ -1836,6 +1895,7 @@ void VeriObjCVisitor::walkCallableOpaqueConstructs(const Stmt *S, std::vector<st
                             IfaceMD != nullptr &&
                             hasAnyCallableEffectOrGuaranteeAnnotation(IfaceMD);
                         if (Primary && !isInRuntimeHeader(Primary->getLocation()) &&
+                            !hasVeriObjCAnnotation(Primary, "objc_abstract") &&
                             (!ImplMD || !ImplMD->hasBody()) && !HasClosedSealedContract) {
                             std::string Disp = (IsInst ? "-[" : "+[") + Def->getNameAsString() +
                                                " " + Sel.getAsString() + "]";
@@ -2502,7 +2562,8 @@ void VeriObjCVisitor::verifyAllSteadyRegions() {
                             if (VisitedBodies.insert(TargetMD->getCanonicalDecl()).second) {
                                 walkSteadyBody(TargetMD->getBody(), Site, /*IsRootBody=*/false);
                             }
-                        } else if (!hasEffectiveCallableAnnotation(TargetMD, "objc_nolatency") &&
+                        } else if (!hasVeriObjCAnnotation(TargetMD, "objc_abstract") &&
+                                   !hasEffectiveCallableAnnotation(TargetMD, "objc_nolatency") &&
                                    !hasEffectiveCallableAnnotation(TargetMD, "objc_pure")) {
                             emitCallHazard(Site, "@unannotated-extern", TgtDisp);
                         }
@@ -3002,6 +3063,178 @@ bool VeriObjCVisitor::VisitFunctionDecl(FunctionDecl *D) {
     return true;
 }
 
+bool VeriObjCVisitor::isAbstractSealedClass(const ObjCInterfaceDecl *RawID) const {
+    if (!RawID) return false;
+    llvm::SmallVector<const ObjCInterfaceDecl *, 8> Chain;
+    for (const ObjCInterfaceDecl *Cur = RawID; Cur; Cur = Cur->getSuperClass()) {
+        const ObjCInterfaceDecl *Def = Cur->getDefinition() ? Cur->getDefinition() : Cur;
+        Chain.push_back(Def);
+    }
+    std::reverse(Chain.begin(), Chain.end());
+
+    std::set<std::pair<std::string, bool>> ActiveAbstractSels;
+    for (const ObjCInterfaceDecl *Cur : Chain) {
+        const ObjCImplementationDecl *ImplD = KnownImplementations.lookup(Cur->getCanonicalDecl());
+        for (auto It = ActiveAbstractSels.begin(); It != ActiveAbstractSels.end(); ) {
+            bool Satisfied = false;
+            if (Cur->hasDefinition()) {
+                for (const ObjCMethodDecl *M : Cur->methods()) {
+                    if (!M || M->isImplicit()) continue;
+                    if (M->isInstanceMethod() == It->second &&
+                        M->getSelector().getAsString() == It->first &&
+                        !isAbstractMethod(M)) {
+                        Satisfied = true;
+                        break;
+                    }
+                }
+            }
+            if (!Satisfied && ImplD) {
+                for (const ObjCMethodDecl *M : ImplD->methods()) {
+                    if (!M || M->isImplicit() || !M->hasBody()) continue;
+                    if (M->isInstanceMethod() == It->second &&
+                        M->getSelector().getAsString() == It->first) {
+                        Satisfied = true;
+                        break;
+                    }
+                }
+            }
+            if (Satisfied) {
+                It = ActiveAbstractSels.erase(It);
+            } else {
+                ++It;
+            }
+        }
+
+        if (Cur->hasDefinition()) {
+            for (const ObjCMethodDecl *M : Cur->methods()) {
+                if (M && !M->isImplicit() && isAbstractMethod(M)) {
+                    ActiveAbstractSels.insert({M->getSelector().getAsString(), M->isInstanceMethod()});
+                }
+            }
+        }
+    }
+    return !ActiveAbstractSels.empty();
+}
+
+void VeriObjCVisitor::verifyAllAbstractSealedContracts() {
+    const SourceManager &SM = Context->getSourceManager();
+
+    struct InheritedAbstractObligation {
+        const ObjCInterfaceDecl *Owner = nullptr;
+        const ObjCMethodDecl *Method = nullptr;
+    };
+
+    auto collectAncestralAbstractObligations = [&](
+        const ObjCInterfaceDecl *TargetID,
+        std::map<std::pair<std::string, bool>, InheritedAbstractObligation> &Out
+    ) {
+        llvm::SmallVector<const ObjCInterfaceDecl *, 8> Ancestors;
+        for (const ObjCInterfaceDecl *Sup = TargetID->getSuperClass(); Sup; Sup = Sup->getSuperClass()) {
+            const ObjCInterfaceDecl *Def = Sup->getDefinition() ? Sup->getDefinition() : Sup;
+            Ancestors.push_back(Def);
+        }
+        std::reverse(Ancestors.begin(), Ancestors.end());
+
+        for (const ObjCInterfaceDecl *Cur : Ancestors) {
+            const ObjCImplementationDecl *ImplD = KnownImplementations.lookup(Cur->getCanonicalDecl());
+            for (auto It = Out.begin(); It != Out.end(); ) {
+                Selector Sel = It->second.Method->getSelector();
+                bool IsInst = It->second.Method->isInstanceMethod();
+                bool Satisfied = false;
+                if (Cur->hasDefinition()) {
+                    if (const ObjCMethodDecl *IfaceMD = Cur->getMethod(Sel, IsInst);
+                        IfaceMD && !isAbstractMethod(IfaceMD)) {
+                        Satisfied = true;
+                    }
+                }
+                if (!Satisfied && ImplD) {
+                    if (const ObjCMethodDecl *ImplMD = ImplD->getMethod(Sel, IsInst);
+                        ImplMD && ImplMD->hasBody()) {
+                        Satisfied = true;
+                    }
+                }
+                if (Satisfied) {
+                    It = Out.erase(It);
+                } else {
+                    ++It;
+                }
+            }
+            if (Cur->hasDefinition() && isSealedClass(Cur) && !isFinalClass(Cur)) {
+                for (const ObjCMethodDecl *M : Cur->methods()) {
+                    if (M && !M->isImplicit() && isAbstractMethod(M)) {
+                        Out[{M->getSelector().getAsString(), M->isInstanceMethod()}] = {Cur, M};
+                    }
+                }
+            }
+        }
+    };
+
+    for (const ObjCInterfaceDecl *RawID : KnownInterfaces) {
+        const ObjCInterfaceDecl *ID = RawID->getDefinition() ? RawID->getDefinition() : RawID;
+        if (!ID || isInRuntimeHeader(ID->getLocation()) || SM.isInSystemHeader(ID->getLocation())) {
+            continue;
+        }
+        const ObjCImplementationDecl *ImplD = KnownImplementations.lookup(ID->getCanonicalDecl());
+
+        // 1. Base @implementation must not define a body for any own veriObjC(abstract) method
+        if (ImplD && ID->hasDefinition()) {
+            for (const ObjCMethodDecl *M : ID->methods()) {
+                if (!M || M->isImplicit() || !isAbstractMethod(M)) continue;
+                const ObjCMethodDecl *ImplMD = ImplD->getMethod(M->getSelector(), M->isInstanceMethod());
+                if (ImplMD && ImplMD->hasBody()) {
+                    SourceLocation Loc = ImplMD->getLocation();
+                    unsigned Line = SM.getSpellingLineNumber(Loc);
+                    unsigned Col  = SM.getSpellingColumnNumber(Loc);
+                    llvm::StringRef Sign = M->isInstanceMethod() ? "-" : "+";
+                    VERIOBJC_REPORT_CHECK(
+                        "VOBJC-DYN-021",
+                        Loc,
+                        "VeriObjC Violation: Abstract @sealed contract violated: '@implementation %0' defines a body for 'veriObjC(abstract)' method '%1[%0 %2]' at %3:%4; remove the base method body or drop 'veriObjC(abstract)'."
+                    ) << ID->getName() << Sign << M->getSelector().getAsString() << Line << Col;
+                }
+            }
+        }
+
+        if (!ID->getSuperClass()) continue;
+
+        std::map<std::pair<std::string, bool>, InheritedAbstractObligation> Obligations;
+        collectAncestralAbstractObligations(ID, Obligations);
+        if (Obligations.empty()) continue;
+
+        for (const auto &[Key, Ob] : Obligations) {
+            Selector Sel = Ob.Method->getSelector();
+            bool IsInst = Ob.Method->isInstanceMethod();
+            llvm::StringRef Sign = IsInst ? "-" : "+";
+            std::string SelStr = Sel.getAsString();
+
+            const ObjCMethodDecl *OwnIfaceMD = ID->hasDefinition() ? ID->getMethod(Sel, IsInst) : nullptr;
+            const ObjCMethodDecl *OwnImplMD  = ImplD ? ImplD->getMethod(Sel, IsInst) : nullptr;
+            bool HasConcreteIfaceDecl = OwnIfaceMD && !isAbstractMethod(OwnIfaceMD);
+            bool HasImplBody = OwnImplMD && OwnImplMD->hasBody();
+
+            if (isFinalClass(ID) && !HasConcreteIfaceDecl && !HasImplBody) {
+                SourceLocation Loc = SM.getExpansionLoc(ID->getLocation());
+                unsigned Line = SM.getSpellingLineNumber(Loc);
+                unsigned Col  = SM.getSpellingColumnNumber(Loc);
+                VERIOBJC_REPORT_CHECK(
+                    "VOBJC-DYN-021",
+                    Loc,
+                    "VeriObjC Violation: Abstract @sealed contract violated: concrete final class '%0' at %1:%2 does not implement inherited 'veriObjC(abstract)' method '%3[%4 %5]'."
+                ) << ID->getName() << Line << Col << Sign << Ob.Owner->getName() << SelStr;
+            } else if (ImplD && HasConcreteIfaceDecl && !HasImplBody) {
+                SourceLocation Loc = SM.getExpansionLoc(ImplD->getLocation());
+                unsigned Line = SM.getSpellingLineNumber(Loc);
+                unsigned Col  = SM.getSpellingColumnNumber(Loc);
+                VERIOBJC_REPORT_CHECK(
+                    "VOBJC-DYN-021",
+                    Loc,
+                    "VeriObjC Violation: Abstract @sealed contract violated: '@implementation %0' at %1:%2 omits the method body for inherited 'veriObjC(abstract)' method '%3[%4 %5]'."
+                ) << ID->getName() << Line << Col << Sign << Ob.Owner->getName() << SelStr;
+            }
+        }
+    }
+}
+
 void VeriObjCVisitor::verifyAllClassExtensions() {
     const SourceManager &SM = Context->getSourceManager();
 
@@ -3398,6 +3631,15 @@ bool VeriObjCVisitor::VisitCastExpr(CastExpr *CE) {
             }
 
             if (SizeMatchesClass && TagMatchesClass) {
+                if (isAbstractSealedClass(DstID)) {
+                    unsigned Line = SM.getSpellingLineNumber(ExpLoc);
+                    unsigned Col = SM.getSpellingColumnNumber(ExpLoc);
+                    VERIOBJC_REPORT_CHECK(
+                        "VOBJC-DYN-021",
+                        ExpLoc,
+                        "VeriObjC Violation: Abstract @sealed contract violated: cannot instantiate abstract class '%0' via 'veriobjc_alloc_sealed(%0, ...)' at %1:%2; allocate a concrete 'veriObjC(sealed, final)' subclass that implements all 'veriObjC(abstract)' methods."
+                    ) << DstID->getName() << Line << Col;
+                }
                 return true;
             }
         }

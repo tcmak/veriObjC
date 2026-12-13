@@ -456,6 +456,10 @@ private:
                (D && D->hasAttr<clang::ObjCSubclassingRestrictedAttr>());
     }
 
+    static bool isAbstractMethod(const clang::ObjCMethodDecl *MD) {
+        return MD && hasExplicitVeriObjCAnnotation(MD, "objc_abstract");
+    }
+
     static bool isInferredSignatureType(clang::QualType T) {
         if (T.isNull()) return false;
         if (T->getAs<clang::AutoType>() != nullptr) return true;
@@ -681,6 +685,8 @@ public:
 
     void finalizeTranslationUnitAudits();
     void verifyAllClassExtensions();
+    bool isAbstractSealedClass(const clang::ObjCInterfaceDecl *ID) const;
+    void verifyAllAbstractSealedContracts();
     void lowerTopLevelDecl(clang::Decl *D);
 
     bool TraverseDecl(clang::Decl *D) {

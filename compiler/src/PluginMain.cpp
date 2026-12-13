@@ -148,6 +148,7 @@ struct VeriObjCAnnotateAttrInfo : public ParsedAttrInfo {
 
 inline constexpr char kAttrSealed[]             = "objc_sealed";
 inline constexpr char kAttrFinal[]              = "objc_final";
+inline constexpr char kAttrAbstract[]           = "objc_abstract";
 inline constexpr char kAttrConsumed[]           = "objc_consumed";
 inline constexpr char kAttrFlat[]               = "objc_flat";
 inline constexpr char kAttrVConstexpr[]         = "objc_vconstexpr";
@@ -178,6 +179,9 @@ static ParsedAttrInfoRegistry::Add<VeriObjCAnnotateAttrInfo<veriobjc::kAttrSeale
 );
 static ParsedAttrInfoRegistry::Add<VeriObjCAnnotateAttrInfo<veriobjc::kAttrFinal>> AttrFinal(
     "objc_final", "Mark VeriObjC class as final (disallow subclassing)"
+);
+static ParsedAttrInfoRegistry::Add<VeriObjCAnnotateAttrInfo<veriobjc::kAttrAbstract>> AttrAbstract(
+    "objc_abstract", "Mark @sealed Objective-C base method as compile-time abstract"
 );
 static ParsedAttrInfoRegistry::Add<VeriObjCAnnotateAttrInfo<veriobjc::kAttrConsumed>> AttrConsumed(
     "objc_consumed", "Mark VeriObjC parameter as consuming linear ownership"
