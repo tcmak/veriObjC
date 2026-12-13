@@ -258,6 +258,9 @@ for corpus_file in "$REPO_ROOT"/examples/banned/valid_objc_*.m; do
         valid_objc_abstract_sealed_violation.m)
             EXPECTED_DIAG="VeriObjC Violation: Abstract @sealed contract violated"
             ;;
+        valid_objc_unwired_collaborator_send.m)
+            EXPECTED_DIAG="VeriObjC Violation: Collaborator wiring invariant violated"
+            ;;
         *)
             echo "[FAIL] Unmapped corpus file $base_name in Ban Registry!"
             exit 1

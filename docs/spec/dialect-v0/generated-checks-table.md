@@ -8,11 +8,11 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Tasks `7d.3` & `7u
 
 ## Summary Metrics
 
-- **Registered Check Descriptors:** `77`
-- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `134`
-- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `76`
-- **Bound Passing Examples (`examples/*`):** `44`
-- **Checks by Enforcement Stage:** `SEMA`: 6, `AST`: 60, `CFG`: 10, `SMT`: 1
+- **Registered Check Descriptors:** `78`
+- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `136`
+- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `77`
+- **Bound Passing Examples (`examples/*`):** `45`
+- **Checks by Enforcement Stage:** `SEMA`: 6, `AST`: 60, `CFG`: 11, `SMT`: 1
 
 ---
 
@@ -44,7 +44,7 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Tasks `7d.3` & `7u
 
 ---
 
-## B. Memory, Linear Ownership, Effects & Containers (`VOBJC-MEM-*`) (35 checks)
+## B. Memory, Linear Ownership, Effects & Containers (`VOBJC-MEM-*`) (36 checks)
 
 | Check ID | Stage | Source | Normative Rule Summary | Diagnostic Substring | Negative Tests | Corpus Tests | Passing Examples | Approved Replacement |
 | :--- | :---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -83,6 +83,7 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Tasks `7d.3` & `7u
 | `VOBJC-MEM-033` | `SEMA` | `AstBanChecks.cpp` | Enforce per-FileID veriObjC(steady_begin) / veriObjC(steady_end) phase-gated regions: reject malformed/unclosed/nested region bounds, any steady-region callable declaring or transitively/indirectly performing @cold/@io/@blocking/@alloc/@shared-retain/unannotated-extern/unqualified-fnptr work, and any non-capability non-deeply-const static or reference to an out-of-region mutable global (Task 7c.2 / LG-004). | `"VeriObjC Violation: Steady-region phase barrier violated"` | `test_banned_steady_region_cold_def.m`, `test_banned_steady_region_indirect_blocking.m`, `test_banned_steady_region_malformed_bounds.m`, `test_banned_steady_region_static_leak.m` | `valid_objc_steady_region_static_global_leak.m`, `valid_objc_steady_region_unannotated_cold_call.m` | `steady_phase_barrier.m` | Close veriObjC(steady_begin) with veriObjC(steady_end) in the same file, move @cold/@io/@blocking work to boot/cold regions, and pass mutable state via parameters/ivars or sealed capabilities |
 | `VOBJC-MEM-034` | `CFG` | `CfgDataflowChecks.cpp` | Reject passing scope-rooted data-stack references (VERIOBJC_SCOPED_STACK allocations, local arrays/addresses, vspan views, @sealed stack objects, or branch-joined stack pointers) into indirect function-pointer calls (Task 7f.5 / 7f.6 #4). | `"cannot be passed to indirect function-pointer call"` | `test_banned_escape_via_indirect_call.m` | `valid_objc_escape_via_indirect_call.m` | `indirect_call_escape_quarantine.m` | Copy reduced results into veriObjC(flat) value structs, use veriobjc_gen_pool handles, or pass outer/static (Depth 0) storage across callbacks |
 | `VOBJC-MEM-035` | `AST` | `AstBanChecks.cpp` | Reject direct or indirect effectful calls (veriObjC(effect_io), veriObjC(effect_fence), veriObjC(effect_alloc), veriObjC(effect_blocking), veriObjC(effect_shared_retain)) inside a veriObjC(pure) callable. | `"is not permitted in a @pure context"` | `test_banned_effectful_call_in_pure.m` | `valid_objc_effectful_call_in_pure.m` | `canonical_veriobjc_annotations.m`, `fn_effect_kit_callbacks.m` | Keep veriObjC(pure) functions strictly side-effect-free or move effectful calls to callers declaring the required veriObjC(effect_*) permission |
+| `VOBJC-MEM-036` | `CFG` | `ContainerChecks.cpp` | Enforce syntactic/CFG definite-assignment of non-nullable @private Objective-C collaborator ivars on every success return path of veriObjC(cold) initializers (bool true, vresult_ok, non-NULL pointer, or void normal exit), forbid null/indirect (&self->ivar) collaborator writes (surfacing @opaque-ivar-addr in --opaque-report), and reject messaging or returning unwired veriobjc_alloc_sealed allocations before a dominating initializer succeeds. Scope boundary: collaborator pointer wiring belongs to VOBJC-MEM-036 (7u.8.3); value-predicate class invariants (e.g. capacity > 0) belong to Phase 8 Block 8.2 refinements. | `"VeriObjC Violation: Collaborator wiring invariant violated"` | `test_banned_collaborator_unwired_init_paths.m`, `test_banned_unwired_alloc_steady_send.m` | `valid_objc_unwired_collaborator_send.m` | `collaborator_wiring_invariant.m` | Assign every non-nullable @private collaborator ivar a proven non-null object on every success return path of a veriObjC(cold) init/boot/wire method (mark optional collaborators '_Nullable'), and dominate steady calls or factory returns with a checked initializer call |
 
 ---
 

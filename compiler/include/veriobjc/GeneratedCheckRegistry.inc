@@ -12,7 +12,7 @@ struct RegisteredCheckEntry {
     std::string_view Replacement;
 };
 
-inline constexpr RegisteredCheckEntry kRegisteredChecks[77] = {
+inline constexpr RegisteredCheckEntry kRegisteredChecks[78] = {
     {"VOBJC-DYN-001", "Concrete nominal class pointers or veriObjC(sealed) protocols"},
     {"VOBJC-DYN-002", "Freestanding veriObjC(sealed) or veriObjC(sealed, final) root classes"},
     {"VOBJC-DYN-003", "Closed-world nominal receiver types"},
@@ -73,6 +73,7 @@ inline constexpr RegisteredCheckEntry kRegisteredChecks[77] = {
     {"VOBJC-MEM-033", "Close veriObjC(steady_begin) with veriObjC(steady_end) in the same file, move @cold/@io/@blocking work to boot/cold regions, and pass mutable state via parameters/ivars or sealed capabilities"},
     {"VOBJC-MEM-034", "Copy reduced results into veriObjC(flat) value structs, use veriobjc_gen_pool handles, or pass outer/static (Depth 0) storage across callbacks"},
     {"VOBJC-MEM-035", "Keep veriObjC(pure) functions strictly side-effect-free or move effectful calls to callers declaring the required veriObjC(effect_*) permission"},
+    {"VOBJC-MEM-036", "Assign every non-nullable @private collaborator ivar a proven non-null object on every success return path of a veriObjC(cold) init/boot/wire method (mark optional collaborators '_Nullable'), and dominate steady calls or factory returns with a checked initializer call"},
     {"VOBJC-META-001", "Declare explicit veriObjC(sealed) upper bounds (<T : SealedBound *>)"},
     {"VOBJC-META-002", "Annotate concrete type arguments with veriObjC(sealed)"},
     {"VOBJC-META-003", "Definition-site constrained vgeneric or closed vtrait tables"},

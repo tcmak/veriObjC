@@ -454,6 +454,8 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="VeriObjC Violation: Invalid anonymous class extension"
     elif [[ "$base_name" == test_banned_abstract_sealed_violations* ]] || [[ "$base_name" == test_banned_abstract_interaction_meta017_mem031* ]]; then
         EXPECTED_MSG="VeriObjC Violation: Abstract @sealed contract violated"
+    elif [[ "$base_name" == test_banned_collaborator_unwired_init_paths* ]] || [[ "$base_name" == test_banned_unwired_alloc_steady_send* ]]; then
+        EXPECTED_MSG="VeriObjC Violation: Collaborator wiring invariant violated"
     else
         echo "[FAIL] Unmapped negative test $base_name in run_plugin_tests.sh!"
         exit 1
@@ -462,6 +464,8 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
     EXTRA_PLUGIN_ARGS=()
     if [[ "$base_name" == test_banned_smt_z3_counterexample* ]]; then
         EXTRA_PLUGIN_ARGS=(-Xclang -plugin-arg-veriobjc-check -Xclang --smt-verify)
+    elif [[ "$base_name" == test_banned_collaborator_unwired_init_paths* ]]; then
+        EXTRA_PLUGIN_ARGS=(-Xclang -plugin-arg-veriobjc-check -Xclang --opaque-report)
     fi
 
     if COMP_OK_OUT=$(clang-23 -std=gnu23 -fblocks -fobjc-exceptions \
@@ -788,6 +792,24 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
             for req_tok in "VOBJC-META-017" "RogueOutOfHeaderAbstractSub" "VOBJC-DYN-021" "InteractionAbstractRoot" "VOBJC-MEM-031" "InteractionBlockingLeaf"; do
                 if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
                     echo "[FAIL] Missing expected composed abstract interaction token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_collaborator_unwired_init_paths* ]]; then
+            for req_tok in "PartialBranchBoolOwner" "NullOnVResultOkOwner" "EarlyReturnVoidOwner" "MissingSecondPtrInitOwner" "ZeroInitCollabOwner" "PostInitNullClobberOwner" "OpaqueIndirectInitOwner" "@opaque-ivar-addr (&self->book)"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing expected VOBJC-MEM-036 / --opaque-report token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_unwired_alloc_steady_send* ]]; then
+            for req_tok in "raw_owner" "unchecked_owner" "fallthrough_owner" "null_arg_owner" "leaked_unwired"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing expected VOBJC-MEM-036 unwired-allocation token '$req_tok' in $base_name!"
                     echo "$OUTPUT"
                     exit 1
                 fi

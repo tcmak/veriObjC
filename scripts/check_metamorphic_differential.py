@@ -692,6 +692,7 @@ SEALED_AND_LOWERED_DIFF_FAMILY: list[str] = [
     "examples/abstract_sealed_dispatch.m",
     "examples/capability_boot_to_steady.m",
     "examples/clock_domain_calibration.m",
+    "examples/collaborator_wiring_invariant.m",
     "examples/lowlatency/model_product_static_dispatch.m",
     "examples/lowlatency/pipeline_batch_drain.m",
     "examples/lowlatency/pipeline_checkpoint_replay.m",

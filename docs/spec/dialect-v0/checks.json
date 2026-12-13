@@ -1066,6 +1066,25 @@
       "replacement": "Keep veriObjC(pure) functions strictly side-effect-free or move effectful calls to callers declaring the required veriObjC(effect_*) permission"
     },
     {
+      "id": "VOBJC-MEM-036",
+      "category": "memory_ownership",
+      "stage": "CFG",
+      "source_file": "compiler/src/ContainerChecks.cpp",
+      "summary": "Enforce syntactic/CFG definite-assignment of non-nullable @private Objective-C collaborator ivars on every success return path of veriObjC(cold) initializers (bool true, vresult_ok, non-NULL pointer, or void normal exit), forbid null/indirect (&self->ivar) collaborator writes (surfacing @opaque-ivar-addr in --opaque-report), and reject messaging or returning unwired veriobjc_alloc_sealed allocations before a dominating initializer succeeds. Scope boundary: collaborator pointer wiring belongs to VOBJC-MEM-036 (7u.8.3); value-predicate class invariants (e.g. capacity > 0) belong to Phase 8 Block 8.2 refinements.",
+      "diagnostic_substring": "VeriObjC Violation: Collaborator wiring invariant violated",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_collaborator_unwired_init_paths.m",
+        "tests/plugin/negative/test_banned_unwired_alloc_steady_send.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_unwired_collaborator_send.m"
+      ],
+      "replacement": "Assign every non-nullable @private collaborator ivar a proven non-null object on every success return path of a veriObjC(cold) init/boot/wire method (mark optional collaborators '_Nullable'), and dominate steady calls or factory returns with a checked initializer call",
+      "positive_examples": [
+        "examples/collaborator_wiring_invariant.m"
+      ]
+    },
+    {
       "id": "VOBJC-META-001",
       "category": "metaprogramming_contracts",
       "stage": "AST",
