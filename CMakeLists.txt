@@ -461,3 +461,8 @@ add_test(NAME valid_mutants_tests
 add_test(NAME metamorphic_differential_tests
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_metamorphic_differential.sh ${CMAKE_BINARY_DIR}/libVeriObjCPlugin.so ${CMAKE_CURRENT_SOURCE_DIR}
 )
+
+# Test target for Deterministic Hot-Loop Instruction & Zero-Indirect-Call Budget Gate (Task 7f.7)
+add_test(NAME hotloop_insn_budget_tests
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_hotloop_insn_budget.sh ${CMAKE_BINARY_DIR}/libVeriObjCPlugin.so ${CMAKE_CURRENT_SOURCE_DIR}
+)

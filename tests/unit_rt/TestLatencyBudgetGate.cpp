@@ -92,3 +92,68 @@ TEST(LatencyBudgetGateGroup, LatencyGatePassesWithinNoiseBandAndFailsClosedOnReg
     null_id_budget.bench_id = nullptr;
     LONGS_EQUAL(RT_LATENCY_GATE_INVALID_ARG, rt_latency_gate_check(&null_id_budget, &rec, "9585644", &rep));
 }
+
+TEST(LatencyBudgetGateGroup, Task7f7MeasurementDerivedBudgetRejectsUngroundedCeilingsAndCatchesRegressions) {
+    struct rt_bench_cpu_record baseline = {
+        .bench_id       = "lowlatency_7b_false_sharing_padded_64b_v1",
+        .lane_count     = 4u,
+        .work_units     = 512u,
+        .cited_baseline = "unpadded_4lane_u64",
+        .sample_count   = RT_BENCH_MIN_SAMPLES_P999,
+        .has_p999       = true,
+        .stats          = {
+            .min_cycles      = 32000ULL,
+            .p50_cycles      = 38000ULL,
+            .p99_cycles      = 52000ULL,
+            .p999_cycles     = 64000ULL,
+            .max_cycles      = 75000ULL,
+            .teardown_cycles = 20ULL
+        }
+    };
+
+    struct rt_latency_cpu_budget derived = {};
+    // Derive budget from measured baseline + 25% stated noise band (+ 32-cycle teardown floor)
+    LONGS_EQUAL(1, rt_latency_derive_cpu_budget(&baseline, 25u, 32ULL, &derived));
+    UNSIGNED_LONGS_EQUAL(47500ULL, derived.max_p50_cycles);
+    UNSIGNED_LONGS_EQUAL(65000ULL, derived.max_p99_cycles);
+    UNSIGNED_LONGS_EQUAL(80000ULL, derived.max_p999_cycles);
+
+    // Reject ungrounded >300% noise bands or 0% / invalid baseline
+    LONGS_EQUAL(0, rt_latency_derive_cpu_budget(&baseline, 0u, 32ULL, &derived));
+    LONGS_EQUAL(0, rt_latency_derive_cpu_budget(&baseline, 500u, 32ULL, &derived));
+    LONGS_EQUAL(0, rt_latency_derive_cpu_budget(nullptr, 25u, 32ULL, &derived));
+    LONGS_EQUAL(0, rt_latency_derive_cpu_budget(&baseline, 25u, 32ULL, nullptr));
+
+    LONGS_EQUAL(1, rt_latency_derive_cpu_budget(&baseline, 25u, 32ULL, &derived));
+    struct rt_latency_gate_report rep = {};
+    struct rt_bench_cpu_record within_band = baseline;
+    within_band.stats.p50_cycles = 46000ULL;
+    within_band.stats.p99_cycles = 64000ULL;
+    within_band.stats.p999_cycles = 79000ULL;
+    LONGS_EQUAL(RT_LATENCY_GATE_OK, rt_latency_gate_check_cpu(&derived, &within_band, "7f.7-green", &rep));
+
+    // Injected regressions MUST fail closed
+    struct rt_bench_cpu_record reg_p50 = within_band;
+    reg_p50.stats.p50_cycles = 48000ULL;
+    LONGS_EQUAL(RT_LATENCY_GATE_P50_EXCEEDED, rt_latency_gate_check_cpu(&derived, &reg_p50, "7f.7-reg50", &rep));
+
+    struct rt_bench_cpu_record reg_p99 = within_band;
+    reg_p99.stats.p99_cycles = 66000ULL;
+    LONGS_EQUAL(RT_LATENCY_GATE_P99_EXCEEDED, rt_latency_gate_check_cpu(&derived, &reg_p99, "7f.7-reg99", &rep));
+
+    struct rt_bench_cpu_record reg_p999 = within_band;
+    reg_p999.stats.p999_cycles = 81000ULL;
+    LONGS_EQUAL(RT_LATENCY_GATE_P999_EXCEEDED, rt_latency_gate_check_cpu(&derived, &reg_p999, "7f.7-reg999", &rep));
+
+    // Forged ungrounded 50,000,000-cycle ceiling on a 38,000-cycle baseline MUST fail closed!
+    struct rt_latency_cpu_budget ungrounded = derived;
+    ungrounded.max_p50_cycles = 50000000ULL;
+    LONGS_EQUAL(RT_LATENCY_GATE_UNGROUNDED_BUDGET,
+                rt_latency_gate_check_cpu(&ungrounded, &within_band, "7f.7-fake50m", &rep));
+
+    // Undersampled candidate record (16 trials) MUST fail closed!
+    struct rt_bench_cpu_record undersampled = within_band;
+    undersampled.sample_count = 16u;
+    LONGS_EQUAL(RT_LATENCY_GATE_INSUFFICIENT_SAMPLES,
+                rt_latency_gate_check_cpu(&derived, &undersampled, "7f.7-16trials", &rep));
+}
