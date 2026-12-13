@@ -6,16 +6,30 @@ extern "C" {
 #endif
 
 // ---------------------------------------------------------------------------
-// <vstd/hash.h> — Open-Addressing Flat Hash Table (vhash_flat<K, V, CapPow2>)
-// Layer: vstd (depends on: rt)
+// @vstd-header: <vstd/hash.h>
+// @vstd-purpose: Open-addressing inline power-of-two flat hash table (`vhash_flat_def`) with a compile-time 75% load-factor ceiling (`VOBJC-MEM-018`).
+// @vstd-tier: Stable
+// @vstd-errors: Tier 1 (total primitives): `vhash_flat_insert_u64` returns `bool` (`false` if 75% load ceiling reached); `vhash_flat_find_u64` returns `_Nullable` `int32_t *` (`NULL` if absent).
+// @vstd-example-begin
+// #include <veriobjc_runtime.h>
+// #include <vstd/hash.h>
 //
-// Invariants:
-//   1. Capacity is a power of two <= 64 (occupancy tracked in a 64-bit bitmap).
-//   2. Load-factor ceiling is 75% ((CapPow2 * 3) / 4); exceeding the ceiling
-//      is rejected at compile time by VeriObjCPlugin and returns false at
-//      runtime without ever reallocating or rehashing on the heap.
+// vhash_flat_def(OrderLookup8, uint64_t, int32_t, 8);
+//
+// veriObjC(nolatency)
+// static int32_t lookup_order_qty(uint64_t order_id) {
+//     OrderLookup8 tbl;
+//     vhash_flat_init(&tbl);
+//     if (!vhash_flat_insert_u64(&tbl, 1001ULL, 50)) {
+//         return 0;
+//     }
+//     int32_t *qty = vhash_flat_find_u64(&tbl, order_id);
+//     return qty ? *qty : 0;
+// }
+// @vstd-example-end
 // ---------------------------------------------------------------------------
 
+/// Defines a flat open-addressing hash table with power-of-two capacity `CapPow2 <= 64` and 75% static load ceiling (`VOBJC-MEM-018`).
 #define vhash_flat_def(HashName, KeyType, ValType, CapPow2) \
     typedef struct __attribute__((annotate("objc_vhash_flat:" #CapPow2), annotate("objc_flat"))) { \
         uint64_t occupied_mask; \
@@ -103,6 +117,7 @@ static inline int32_t *__vhash_flat_find_u64_i32(
     }
 }
 
+/// Clears `map_ptr`'s 64-bit occupancy bitmap and initializes its static power-of-two capacity.
 #define vhash_flat_init(map_ptr) \
     __vhash_flat_init_raw( \
         (map_ptr), \
@@ -111,6 +126,7 @@ static inline int32_t *__vhash_flat_find_u64_i32(
         (map_ptr) ? &(map_ptr)->cap : (uint32_t *)NULL, \
         (uint32_t)(sizeof((map_ptr)->keys) / sizeof((map_ptr)->keys[0])))
 
+/// Inserts or updates `(key_val, val_item)` via linear probing, returning `false` if the 75% load ceiling would be exceeded.
 #define vhash_flat_insert_u64(map_ptr, key_val, val_item) \
     __vhash_flat_insert_u64_i32( \
         (map_ptr), \
@@ -122,6 +138,7 @@ static inline int32_t *__vhash_flat_find_u64_i32(
         (uint64_t)(key_val), \
         (int32_t)(val_item))
 
+/// Looks up `key_val` in `map_ptr`, returning a `_Nullable` `int32_t *` to its value slot or `NULL` if missing.
 #define vhash_flat_find_u64(map_ptr, key_val) \
     __vhash_flat_find_u64_i32( \
         (map_ptr), \

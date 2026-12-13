@@ -6,16 +6,25 @@ extern "C" {
 #endif
 
 // ---------------------------------------------------------------------------
-// <vstd/ternary.h> — Packed 2-Bit Ternary Weights & Multiplier-Free ML Blocks
-// Layer: vstd (depends on: rt)
+// @vstd-header: <vstd/ternary.h>
+// @vstd-purpose: Packed 2-bit ternary (`{-1, 0, +1}`) weight codecs and zero-DSP round-half-up software fallback kernels (`VOBJC-HW-003`).
+// @vstd-tier: Experimental
+// @vstd-errors: Tier 1 (total math kernels + boolean tape validator): arithmetic kernels are total `0`-DSP functions; `vternary_verify_weights_from_bytes` returns `bool` (`false` on bad frame or `0b11` weight code).
+// @vstd-example-begin
+// #include <veriobjc_runtime.h>
+// #include <vstd/ternary.h>
 //
-// Encoding (4 weights per byte, 2 bits per weight):
-//   0b00 =  0 (VTERNARY_ZERO)
-//   0b01 = +1 (VTERNARY_POS_ONE)
-//   0b10 = -1 (VTERNARY_NEG_ONE)
-//   0b11 = reserved/invalid (VTERNARY_INVALID — rejected by from_bytes loader)
+// veriObjC(hw_kernel)
+// static int32_t eval_four_lane_ternary(void) {
+//     const int32_t acts[4] = { 12, 8, 5, 4 };
+//     uint8_t packed = vternary_pack4(VTERNARY_POS_ONE, VTERNARY_NEG_ONE, VTERNARY_ZERO, VTERNARY_POS_ONE);
+//     int32_t dot = vternary_dot_packed(acts, &packed, 1u);
+//     return vternary_rmsnorm_shift(vternary_glu_mux_gate(dot, 1), 1u);
+// }
+// @vstd-example-end
 // ---------------------------------------------------------------------------
 
+/// 2-bit ternary weight encoding (`0b00=0`, `0b01=+1`, `0b10=-1`, `0b11=invalid`).
 enum vternary_code {
     VTERNARY_ZERO    = 0x0u,
     VTERNARY_POS_ONE = 0x1u,
@@ -23,6 +32,7 @@ enum vternary_code {
     VTERNARY_INVALID = 0x3u
 };
 
+/// Packs four 2-bit ternary weight codes (`w0`..`w3`) into a single byte (`w0` in bits `[1:0]`).
 static inline uint8_t vternary_pack4(uint8_t w0, uint8_t w1, uint8_t w2, uint8_t w3) {
     return (uint8_t)(((w0 & 0x3u) << 0u) |
                      ((w1 & 0x3u) << 2u) |
@@ -30,11 +40,13 @@ static inline uint8_t vternary_pack4(uint8_t w0, uint8_t w1, uint8_t w2, uint8_t
                      ((w3 & 0x3u) << 6u));
 }
 
+/// Extracts 2-bit ternary lane `lane & 3` from `packed_byte`.
 static inline uint8_t vternary_unpack_at(uint8_t packed_byte, uint32_t lane) {
     uint32_t shift = (lane & 0x3u) << 1u;
     return (uint8_t)((packed_byte >> shift) & 0x3u);
 }
 
+/// Selects `+act`, `-act`, or `0` from 2-bit ternary `code` without hardware multipliers (`0` DSPs).
 static inline int32_t vternary_select(int32_t act, uint8_t code) {
     if (code == VTERNARY_POS_ONE) {
         return act;
@@ -45,6 +57,7 @@ static inline int32_t vternary_select(int32_t act, uint8_t code) {
     return 0;
 }
 
+/// Computes a multiplier-free dot product over `4 * num_packed_bytes` activations and packed 2-bit weights.
 static inline int32_t vternary_dot_packed(
     const int32_t *activations,
     const uint8_t *packed_weights,
@@ -65,6 +78,7 @@ static inline int32_t vternary_dot_packed(
     return acc;
 }
 
+/// Validates a `VOBJ v1` weight snapshot frame and rejects any `0b11` (`VTERNARY_INVALID`) 2-bit code.
 static inline bool vternary_verify_weights_from_bytes(
     const void *tape_buf,
     size_t tape_len,
@@ -94,14 +108,12 @@ static inline bool vternary_verify_weights_from_bytes(
     return true;
 }
 
-//Combinational (0-cycle) GLU mux gate: selects main_val when gate_sign > 0
+/// Combinational 0-DSP GLU sign-mux gate returning `main_val` when `gate_sign > 0`, else `0`.
 static inline int32_t vternary_glu_mux_gate(int32_t main_val, int32_t gate_sign) {
     return (gate_sign > 0) ? main_val : 0;
 }
 
-// Round-half-up arithmetic right shift 
-//   shift == 0 -> val
-//   shift > 0  -> (val + (1 << (shift - 1))) >> shift
+/// Performs deterministic round-half-up arithmetic right shift by `shift & 31` bits (`0` DSPs).
 static inline int32_t vternary_round_shift_right(int64_t val, uint32_t shift) {
     uint32_t sh = shift & 31u;
     if (sh == 0u) {
@@ -111,13 +123,12 @@ static inline int32_t vternary_round_shift_right(int64_t val, uint32_t shift) {
     return (int32_t)((val + bias) >> sh);
 }
 
-// Shift-only power-of-two RMSNorm scaling with round-half-up (zero multipliers)
+/// Shift-only power-of-two RMSNorm scaling using round-half-up arithmetic right shift (`0` DSPs).
 static inline int32_t vternary_rmsnorm_shift(int32_t val, uint32_t shift_bits) {
     return vternary_round_shift_right((int64_t)val, shift_bits);
 }
 
-// Pure CPU software fallback 512-lane ternary dot product with round-half-up right shift.
-// Note: Hardware RTL/CSR definitions and co-simulation oracles.
+/// Pure-CPU 512-lane (`128` packed bytes) multiplier-free ternary dot product with round-half-up shift.
 static inline int32_t veriobjc_ternary_dot_512(
     const int8_t *activations,
     const uint8_t *packed_weights_128,

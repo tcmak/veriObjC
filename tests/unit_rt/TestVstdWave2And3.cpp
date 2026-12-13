@@ -12,6 +12,7 @@
 VVector_decl(int32_t, 4);
 VVector_decl(int32_t, 8);
 VVector_decl(int32_t, 16);
+vvector_def(CanonicalLotVec3, int32_t, 3);
 using IntVec4 = VVector(int32_t, 4);
 using IntVec8 = VVector(int32_t, 8);
 using IntVec16 = VVector(int32_t, 16);
@@ -94,6 +95,16 @@ TEST(VstdWave2And3Group, InplaceVectorOperationsAndBounds) {
 
     const char *literal_probe = "vvector<int, 4>";
     STRCMP_EQUAL("vvector<int, 4>", literal_probe);
+
+    CanonicalLotVec3 cvec;
+    vvector_init(&cvec);
+    LONGS_EQUAL(3u, vvector_cap(&cvec));
+    CHECK_TRUE(vvector_push(&cvec, 7));
+    CHECK_TRUE(vvector_push(&cvec, 11));
+    CHECK_TRUE(vvector_push(&cvec, 13));
+    CHECK_FALSE(vvector_push(&cvec, 17));
+    LONGS_EQUAL(3u, vvector_len(&cvec));
+    LONGS_EQUAL(11, *vvector_at(&cvec, 1u));
 }
 
 #ifdef __OBJC__

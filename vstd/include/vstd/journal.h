@@ -4,50 +4,49 @@
 #include <vstd/io.h>
 
 // ---------------------------------------------------------------------------
-// <vstd/journal.h> — Content-Addressed Ring Traffic Journal (Task 7a.5)
-// Layer: vstd (depends on: rt, <vstd/channel.h>, <vstd/io.h>;
-//        zero sys0, hw, or host imports)
+// @vstd-header: <vstd/journal.h>
+// @vstd-purpose: Cache-line-sized (64-byte) append-only FNV-1a hash-chained traffic journal (`vjournal_def`) with `VOBJ v1` snapshot & checkpoint serialization.
+// @vstd-tier: Stable
+// @vstd-errors: Tier 2 (multi-failure subsystem): append, send/submit, checkpoint, serialize, and wire validation return `vjournal_status_t` covering capacity, payload bound, clock regression, and chain-hash failures.
+// @vstd-example-begin
+// #include <veriobjc_runtime.h>
+// #include <vstd/journal.h>
 //
-// Design:
-//   Fixed-capacity, cache-line-sized (64-byte) append-only journal recording
-//   SPSC flat-value channel (`vspsc_channel`) and non-blocking DMA ring
-//   (`vdma_ring`) traffic with a chained 32-bit FNV-1a integrity hash and
-//   `VOBJ v1` (`veriobjc_tape_header`) snapshot serialization.
+// vjournal_def(AuditJournal4, 4);
 //
-// Self-Declared Overhead Contract (Task 7a.5):
-//   - Per-record footprint (`VJOURNAL_RECORD_BYTES`):   64 bytes (1 cache line)
-//   - Per-record metadata (`VJOURNAL_RECORD_META_BYTES`): 32 bytes
-//       (`seq` 8B + `tick_raw` 8B + `source_kind` 2B + `source_id` 2B +
-//        `payload_len` 4B + `prev_chain_hash` 4B + `chain_hash` 4B)
-//   - Per-record inline payload (`VJOURNAL_RECORD_PAYLOAD_CAP`): 32 bytes
-//   - Per-snapshot outer header (`VJOURNAL_TAPE_HEADER_BYTES`):  24 bytes
-//       (`struct veriobjc_tape_header`, `magic="VOBJ"`, `version=1`,
-//        `type_tag=0x4A4E ("JN")`, `elem_size=64`)
-//   - Dynamic heap allocations: 0 bytes.
-//
-// Contract Scorecard (Phase 7a Discipline):
-//   - [CHECKED BY COMPILER / PLUGIN TODAY]:
-//       * Flat payload safety on SPSC channels (`objc_flat`) and static
-//         capacity/record layout invariants (`_Static_assert`).
-//       * `@cold @io @blocking` quarantine on hosted file loading so steady
-//         `@nolatency` paths never touch the OS filesystem.
-//   - [TESTED CONVENTION / RUNTIME FAIL-CLOSED IN 7a]:
-//       * Bit-exact replay determinism is verified by `fixtures/journal_v1/`
-//         golden comparison in `<host/journal_replay.h>` (compiler-attested
-//         determinism is deferred to Candidate 7c.4, gated on Block 7b).
+// veriObjC(nolatency)
+// static bool append_and_verify_journal(AuditJournal4 *jnl) {
+//     uint32_t msg = 0x1234u, count = 0u, hash = 0u;
+//     uint8_t frame[512] = { 0u };
+//     size_t written = 0u;
+//     vjournal_init(jnl, (vticks){ .raw = 10ULL });
+//     if (vjournal_append_raw(jnl, (vticks){ .raw = 11ULL }, VJOURNAL_SRC_SPSC, 1u, &msg, sizeof(msg)) != VJOURNAL_OK) {
+//         return false;
+//     }
+//     if (vjournal_to_bytes(jnl, frame, sizeof(frame), &written) != VJOURNAL_OK) { return false; }
+//     return vjournal_validate_bytes(frame, written, &count, &hash) == VJOURNAL_OK && count == 1u;
+// }
+// @vstd-example-end
 // ---------------------------------------------------------------------------
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+/// Fixed byte size (`64` bytes = 1 cache line) of each `struct veriobjc_journal_record_v1` entry.
 #define VJOURNAL_RECORD_BYTES       64u
+/// Fixed metadata header size (`32` bytes) inside each 64-byte `Journal v1` record.
 #define VJOURNAL_RECORD_META_BYTES  32u
+/// Maximum inline payload byte capacity (`32` bytes) per `Journal v1` record.
 #define VJOURNAL_RECORD_PAYLOAD_CAP VERIOBJC_JOURNAL_PAYLOAD_CAP
+/// Outer `VOBJ v1` (`struct veriobjc_tape_header`) frame header byte length (`24` bytes).
 #define VJOURNAL_TAPE_HEADER_BYTES  ((uint32_t)sizeof(struct veriobjc_tape_header))
 
+/// Source-kind tag (`1`) identifying a journaled `vspsc_channel` message.
 #define VJOURNAL_SRC_SPSC       1u
+/// Source-kind tag (`2`) identifying a journaled `vdma_ring` frame submission.
 #define VJOURNAL_SRC_DMA_RING   2u
+/// Source-kind tag identifying a `VOBJ v1` state checkpoint descriptor bound into the hash chain.
 #define VJOURNAL_SRC_CHECKPOINT VERIOBJC_JOURNAL_SRC_CHECKPOINT
 
 #ifdef __cplusplus
@@ -63,6 +62,7 @@ VJOURNAL_STATIC_ASSERT(
     sizeof(struct veriobjc_journal_checkpoint_v1) == VJOURNAL_RECORD_PAYLOAD_CAP,
     "veriobjc_journal_checkpoint_v1 must be 32 bytes with zero implicit padding");
 
+/// Named status codes for journal appending, coupled ring writes, `VOBJ v1` framing, and hash-chain verification.
 typedef enum
 #ifdef __cplusplus
     : uint32_t
@@ -80,6 +80,7 @@ typedef enum
     VJOURNAL_ERR_SEQ_GAP           = 9u
 } vjournal_status_t;
 
+/// Header metadata tracking monotonic `last_tick`, record `count`, `capacity`, and rolling `head_hash`.
 struct vjournal_core {
     vticks   last_tick;
     uint32_t count;
@@ -88,6 +89,7 @@ struct vjournal_core {
     uint32_t _pad;
 };
 
+/// Defines a fixed-capacity inline journal struct holding `Capacity` 64-byte `Journal v1` records.
 #define vjournal_def(Name, Capacity) \
     VJOURNAL_STATIC_ASSERT((Capacity) >= 1, #Name ": Capacity must be >= 1"); \
     typedef struct { \
@@ -116,6 +118,7 @@ static inline void vjournal_init_raw_(
     __builtin_memset(records, 0, (size_t)capacity * sizeof(struct veriobjc_journal_record_v1));
 }
 
+/// Resets `jnl_ptr` to genesis FNV-1a hash, zero records, and monotonic floor `start_ticks`.
 #define vjournal_init(jnl_ptr, start_ticks) \
     vjournal_init_raw_( \
         (void *)(jnl_ptr), \
@@ -175,6 +178,7 @@ static inline vjournal_status_t vjournal_append_raw_(
     return VJOURNAL_OK;
 }
 
+/// Appends a raw `<= 32`-byte record at `now`, failing closed on clock regression or full capacity.
 #define vjournal_append_raw(jnl_ptr, now, source_kind, source_id, payload_ptr, payload_len) \
     vjournal_append_raw_( \
         (void *)(jnl_ptr), \
@@ -220,6 +224,7 @@ static inline vjournal_status_t vjournal_send_spsc_raw_(
         VJOURNAL_SRC_SPSC, source_id, val_ptr, (uint32_t)elem_size);
 }
 
+/// Atomically verifies journal room, sends `val` on `chan_ptr`, and records `VJOURNAL_SRC_SPSC` at `now`.
 #define vjournal_send_spsc(jnl_ptr, now, source_id, chan_ptr, val) \
     ((void)sizeof(uint8_t[(sizeof((chan_ptr)->slots[0]) <= VJOURNAL_RECORD_PAYLOAD_CAP) ? 1 : -1]), \
      vjournal_send_spsc_raw_( \
@@ -279,6 +284,7 @@ static inline vjournal_status_t vjournal_submit_dma_raw_(
         VJOURNAL_SRC_DMA_RING, source_id, payload, payload_len);
 }
 
+/// Atomically verifies journal room, submits `(payload_ptr, payload_len)` to `ring_ptr`, and records `VJOURNAL_SRC_DMA_RING`.
 #define vjournal_submit_dma(jnl_ptr, now, source_id, ring_ptr, payload_ptr, payload_len) \
     vjournal_submit_dma_raw_( \
         (void *)(jnl_ptr), \
@@ -352,6 +358,7 @@ static inline vjournal_status_t vjournal_mark_checkpoint_raw_(
     return VJOURNAL_OK;
 }
 
+/// Serializes `state_ptr` as a `VOBJ v1` frame and appends a `VJOURNAL_SRC_CHECKPOINT` record binding its checksum.
 #define vjournal_mark_checkpoint(jnl_ptr, now, source_id, state_ptr, elem_size, elem_count, state_tag, out_vobj_buf, out_cap, out_written_ptr, out_desc_ptr) \
     vjournal_mark_checkpoint_raw_( \
         (void *)(jnl_ptr), \
@@ -391,13 +398,14 @@ static inline vjournal_status_t vjournal_to_bytes_raw_(
     return VJOURNAL_OK;
 }
 
+/// Serializes all populated records of `jnl_ptr` into a `VOBJ v1` (`0x4A4E`) byte buffer.
 #define vjournal_to_bytes(jnl_ptr, out_buf, out_cap, out_written_ptr) \
     vjournal_to_bytes_raw_( \
         (const void *)(jnl_ptr), \
         __builtin_offsetof(__typeof__(*(jnl_ptr)), records), \
         (out_buf), (out_cap), (out_written_ptr))
 
-// Validate a VOBJ v1 journal frame AND its FNV-1a checksum chain + invariants
+/// Validates a `VOBJ v1` journal byte buffer's header checksum, contiguous sequence IDs, monotonic ticks, and FNV-1a chain.
 static inline vjournal_status_t vjournal_validate_bytes(
     const void *in_buf,
     size_t in_len,

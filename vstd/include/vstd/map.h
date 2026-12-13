@@ -6,15 +6,28 @@ extern "C" {
 #endif
 
 // ---------------------------------------------------------------------------
-// <vstd/map.h> — Cache-Aligned Sorted Flat Map (vflat_map<K, V, N>)
-// Layer: vstd (depends on: rt)
+// @vstd-header: <vstd/map.h>
+// @vstd-purpose: Cache-aligned sorted parallel-array flat map (`vflat_map_def`) with deterministic binary-search lookup and zero pointer chasing.
+// @vstd-tier: Stable
+// @vstd-errors: Tier 1 (total primitives): `vflat_map_insert_u64` returns `bool` (`false` when full); `vflat_map_find_u64` returns `_Nullable` `int32_t *` (`NULL` if absent).
+// @vstd-example-begin
+// #include <veriobjc_runtime.h>
+// #include <vstd/map.h>
 //
-// Invariants:
-//   1. Keys and values sit in two parallel inline arrays (zero pointer chasing).
-//   2. Keys are kept strictly sorted in ascending order for deterministic
-//      iteration and branch-predictable binary search.
+// vflat_map_def(PriceLevelMap8, uint64_t, int32_t, 8);
+//
+// veriObjC(nolatency)
+// static int32_t query_price_level(uint64_t price_ticks) {
+//     PriceLevelMap8 levels;
+//     vflat_map_init(&levels);
+//     (void)vflat_map_insert_u64(&levels, 100ULL, 12);
+//     int32_t *lots = vflat_map_find_u64(&levels, price_ticks);
+//     return lots ? *lots : 0;
+// }
+// @vstd-example-end
 // ---------------------------------------------------------------------------
 
+/// Defines a flat sorted associative map type storing up to `Cap` parallel `KeyType` and `ValType` entries inline.
 #define vflat_map_def(MapName, KeyType, ValType, Cap) \
     typedef struct __attribute__((annotate("objc_vflat_map:" #Cap), annotate("objc_flat"))) { \
         uint32_t count; \
@@ -92,6 +105,7 @@ static inline int32_t *__vflat_map_find_u64_i32(
     return NULL;
 }
 
+/// Resets `map_ptr` entry `count` to `0` and records its static capacity.
 #define vflat_map_init(map_ptr) \
     __vflat_map_init_raw( \
         (map_ptr), \
@@ -99,6 +113,7 @@ static inline int32_t *__vflat_map_find_u64_i32(
         (map_ptr) ? &(map_ptr)->cap : (uint32_t *)NULL, \
         (uint32_t)(sizeof((map_ptr)->keys) / sizeof((map_ptr)->keys[0])))
 
+/// Inserts or updates `(key_val, val_item)` in ascending key order, returning `false` when capacity is exhausted.
 #define vflat_map_insert_u64(map_ptr, key_val, val_item) \
     __vflat_map_insert_u64_i32( \
         (map_ptr), \
@@ -109,6 +124,7 @@ static inline int32_t *__vflat_map_find_u64_i32(
         (uint64_t)(key_val), \
         (int32_t)(val_item))
 
+/// Binary-searches `map_ptr` for `key_val`, returning a `_Nullable` `int32_t *` to its value slot or `NULL` if absent.
 #define vflat_map_find_u64(map_ptr, key_val) \
     __vflat_map_find_u64_i32( \
         (map_ptr), \

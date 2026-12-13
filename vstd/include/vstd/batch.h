@@ -7,16 +7,40 @@ extern "C" {
 #endif
 
 // ---------------------------------------------------------------------------
-// <vstd/batch.h> — Steady-to-Cold Lock-Free Batch Exchange (Task 7e.4)
-// Layer: vstd (depends on: rt, <vstd/channel.h> ONLY — 100% freestanding,
-//        zero POSIX/libc headers so bare-metal -ffreestanding -nostdlibinc holds)
+// @vstd-header: <vstd/batch.h>
+// @vstd-purpose: Paired lock-free SPSC request/response batch exchange (`vbatch_exchange_def`) bridging `@nolatency` steady paths and `@cold @io @blocking` workers.
+// @vstd-tier: Stable
+// @vstd-errors: Tier 2 (multi-failure subsystem): operations return `vbatch_status_t` (`VBATCH_OK`, `VBATCH_ERR_INVALID_ARG`, `VBATCH_ERR_QUEUE_FULL`, `VBATCH_ERR_HANDLER_FAILED`).
+// @vstd-example-begin
+// #include <veriobjc_runtime.h>
+// #include <vstd/batch.h>
+//
+// vbatch_exchange_def(AckExchange4, uint32_t, uint32_t, 4);
+//
+// veriObjC(cold, effect_io, effect_blocking)
+// static bool echo_ack_cold(const void *req, void *resp, void *ctx) {
+//     (void)ctx;
+//     *(uint32_t *)resp = *(const uint32_t *)req + 100u;
+//     return true;
+// }
+//
+// veriObjC(cold, effect_io, effect_blocking)
+// static uint32_t run_batch_roundtrip(AckExchange4 *ex) {
+//     uint32_t processed = 0u, out_ack = 0u, drained = 0u;
+//     (void)vbatch_exchange_init(ex);
+//     (void)vbatch_submit_steady(ex, 7u);
+//     (void)vbatch_cold_drain_batch(ex, 4u, echo_ack_cold, NULL, NULL, NULL, &processed);
+//     (void)vbatch_poll_completions_steady(ex, &out_ack, 1u, &drained);
+//     return (drained == 1u) ? out_ack : 0u;
+// }
+// @vstd-example-end
 //
 // Topology:
+//   - Layer: vstd (depends on: rt, <vstd/channel.h> ONLY — 100% freestanding).
 //   - Steady `@nolatency` side calls `vbatch_submit_steady` and
 //     `vbatch_poll_completions_steady` (non-blocking, bounded SPSC ring ops).
-//   - Cold worker side calls `vbatch_cold_drain_batch` (annotated
-//     `@cold @io @blocking` so VeriObjCPlugin statically rejects any invocation
-//     outside `@cold` quarantine).
+//   - Cold worker side calls `vbatch_cold_drain_batch` (`@cold @io @blocking`,
+//     statically rejected outside `@cold` quarantine by `VOBJC-MEM-006`).
 // ---------------------------------------------------------------------------
 
 #ifdef __cplusplus
@@ -25,6 +49,7 @@ extern "C" {
 #define VBATCH_STATIC_ASSERT(cond, msg) _Static_assert((cond), msg)
 #endif
 
+/// Named status codes for steady submission, completion polling, and cold batch draining.
 typedef enum : uint32_t {
     VBATCH_OK                 = 0u,
     VBATCH_ERR_INVALID_ARG    = 1u,
@@ -32,9 +57,12 @@ typedef enum : uint32_t {
     VBATCH_ERR_HANDLER_FAILED = 3u
 } vbatch_status_t;
 
+/// Effect-typed (`veriObjC(fn_effect(cold, effect_io, effect_blocking))`) handler callback transforming one request into a response.
 typedef bool (*vbatch_handler_fn)(const void *req_ptr, void *out_resp_ptr, void *ctx) veriObjC(fn_effect(cold, effect_io, effect_blocking));
+/// Effect-typed (`veriObjC(fn_effect(cold, effect_io, effect_blocking))`) idle-wait callback invoked when `0` requests were ready.
 typedef void (*vbatch_cold_wait_fn)(void *wait_ctx) veriObjC(fn_effect(cold, effect_io, effect_blocking));
 
+/// Defines a flat paired request/response SPSC exchange struct with power-of-two ring capacity `CapPow2 >= 2`.
 #define vbatch_exchange_def(Name, ReqType, RespType, CapPow2) \
     VBATCH_STATIC_ASSERT((CapPow2) >= 2u && (((CapPow2) & ((CapPow2) - 1u)) == 0u), \
                          #Name ": CapPow2 must be a power of two >= 2"); \
@@ -48,16 +76,8 @@ typedef void (*vbatch_cold_wait_fn)(void *wait_ctx) veriObjC(fn_effect(cold, eff
     } Name
 
 static inline vbatch_status_t vbatch_exchange_init_raw_(
-    void *ex_raw,
-    size_t req_off,
-    size_t req_head_off,
-    size_t req_tail_off,
-    size_t req_cap_off,
-    size_t resp_off,
-    size_t resp_head_off,
-    size_t resp_tail_off,
-    size_t resp_cap_off,
-    uint32_t cap_val)
+    void *ex_raw, size_t req_off, size_t req_head_off, size_t req_tail_off, size_t req_cap_off,
+    size_t resp_off, size_t resp_head_off, size_t resp_tail_off, size_t resp_cap_off, uint32_t cap_val)
 {
     if (!ex_raw) {
         return VBATCH_ERR_INVALID_ARG;
@@ -80,6 +100,7 @@ static inline vbatch_status_t vbatch_exchange_init_raw_(
     return VBATCH_OK;
 }
 
+/// Initializes both request and response SPSC channels of `ex_ptr`, returning `vbatch_status_t`.
 #define vbatch_exchange_init(ex_ptr) \
     vbatch_exchange_init_raw_( \
         (void *)(ex_ptr), \
@@ -94,14 +115,8 @@ static inline vbatch_status_t vbatch_exchange_init_raw_(
         (uint32_t)(sizeof((ex_ptr)->req_chan.slots) / sizeof((ex_ptr)->req_chan.slots[0])))
 
 static inline vbatch_status_t vbatch_submit_steady_raw_(
-    void *ex_raw,
-    size_t req_off,
-    size_t head_off,
-    size_t tail_off,
-    size_t cap_off,
-    size_t slots_off,
-    size_t elem_size,
-    const void *val_ptr)
+    void *ex_raw, size_t req_off, size_t head_off, size_t tail_off,
+    size_t cap_off, size_t slots_off, size_t elem_size, const void *val_ptr)
 {
     if (!ex_raw) {
         return VBATCH_ERR_INVALID_ARG;
@@ -118,6 +133,7 @@ static inline vbatch_status_t vbatch_submit_steady_raw_(
     return ok ? VBATCH_OK : VBATCH_ERR_QUEUE_FULL;
 }
 
+/// Enqueues `req_val` from a `@nolatency` steady path without blocking (`VBATCH_ERR_QUEUE_FULL` if full).
 #define vbatch_submit_steady(ex_ptr, req_val) \
     vbatch_submit_steady_raw_( \
         (void *)(ex_ptr), \
@@ -130,16 +146,8 @@ static inline vbatch_status_t vbatch_submit_steady_raw_(
         __vspsc_val_ptr(__typeof__((ex_ptr)->req_chan.slots[0]), (req_val)))
 
 static inline vbatch_status_t vbatch_poll_completions_steady_raw_(
-    void *ex_raw,
-    size_t resp_off,
-    size_t head_off,
-    size_t tail_off,
-    size_t cap_off,
-    size_t slots_off,
-    size_t elem_size,
-    void *out_resps,
-    uint32_t max_items,
-    uint32_t *out_drained)
+    void *ex_raw, size_t resp_off, size_t head_off, size_t tail_off, size_t cap_off,
+    size_t slots_off, size_t elem_size, void *out_resps, uint32_t max_items, uint32_t *out_drained)
 {
     if (!ex_raw || !out_resps || max_items == 0u) {
         return VBATCH_ERR_INVALID_ARG;
@@ -166,6 +174,7 @@ static inline vbatch_status_t vbatch_poll_completions_steady_raw_(
     return VBATCH_OK;
 }
 
+/// Drains up to `max_items` completed responses on the `@nolatency` steady path into `out_resps_ptr`.
 #define vbatch_poll_completions_steady(ex_ptr, out_resps_ptr, max_items, out_drained_ptr) \
     vbatch_poll_completions_steady_raw_( \
         (void *)(ex_ptr), \
@@ -179,21 +188,11 @@ static inline vbatch_status_t vbatch_poll_completions_steady_raw_(
 
 veriObjC(cold, effect_io, effect_blocking)
 static inline vbatch_status_t vbatch_cold_drain_batch_raw_(
-    void *ex_raw,
-    size_t req_off,
-    size_t req_head_off,
-    size_t req_tail_off,
-    size_t req_cap_off,
-    size_t req_slots_off,
-    size_t req_elem_size,
-    size_t resp_off,
-    size_t resp_head_off,
-    size_t resp_tail_off,
-    size_t resp_cap_off,
-    size_t resp_slots_off,
-    size_t resp_elem_size,
-    size_t req_scratch_off,
-    size_t resp_scratch_off,
+    void *ex_raw, size_t req_off, size_t req_head_off, size_t req_tail_off,
+    size_t req_cap_off, size_t req_slots_off, size_t req_elem_size,
+    size_t resp_off, size_t resp_head_off, size_t resp_tail_off,
+    size_t resp_cap_off, size_t resp_slots_off, size_t resp_elem_size,
+    size_t req_scratch_off, size_t resp_scratch_off,
     uint32_t max_batch,
     vbatch_handler_fn handler_fn,
     void *handler_ctx,
@@ -257,6 +256,7 @@ static inline vbatch_status_t vbatch_cold_drain_batch_raw_(
     return VBATCH_OK;
 }
 
+/// Drains up to `max_batch` requests inside `@cold` quarantine via `handler_fn` (`VOBJC-MEM-006` forbids steady calls).
 #define vbatch_cold_drain_batch(ex_ptr, max_batch, handler_fn, handler_ctx, wait_fn, wait_ctx, out_processed_ptr) \
     vbatch_cold_drain_batch_raw_( \
         (void *)(ex_ptr), \

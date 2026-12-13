@@ -6,16 +6,28 @@ extern "C" {
 #endif
 
 // ---------------------------------------------------------------------------
-// <vstd/channel.h> — Lock-Free SPSC Flat-Value Ring Channels (vspsc_channel)
-// Layer: vstd (depends on: rt)
+// @vstd-header: <vstd/channel.h>
+// @vstd-purpose: Lock-free single-producer/single-consumer (`SPSC`) power-of-two ring channels for flat value payloads (`VOBJC-MEM-003`, `VOBJC-MEM-019`).
+// @vstd-tier: Stable
+// @vstd-errors: Tier 1 (total primitives): `vspsc_channel_send` returns `bool` (`false` when ring is full); `vspsc_channel_recv` returns `bool` (`false` when ring is empty).
+// @vstd-example-begin
+// #include <veriobjc_runtime.h>
+// #include <vstd/channel.h>
 //
-// Invariants:
-//   1. Payloads crossing a channel must be flat values (crossing = byte copy).
-//   2. Single-Producer / Single-Consumer: VeriObjCPlugin rejects multiple
-//      distinct producer functions writing to the same SPSC channel.
-//   3. Acquire/Release memory ordering guarantees lock-free publication.
+// vspsc_channel_def(TickChan4, uint32_t, 4);
+//
+// veriObjC(nolatency)
+// static bool roundtrip_tick(TickChan4 *ch, uint32_t tick_in, uint32_t *tick_out) {
+//     vspsc_channel_init(ch);
+//     if (!vspsc_channel_send(ch, tick_in)) {
+//         return false;
+//     }
+//     return vspsc_channel_recv(ch, tick_out);
+// }
+// @vstd-example-end
 // ---------------------------------------------------------------------------
 
+/// Defines a flat power-of-two lock-free SPSC ring channel type (`VOBJC-MEM-003` checks payload flatness, `VOBJC-MEM-019` enforces single producer).
 #define vspsc_channel_def(ChanName, ElemType, CapPow2) \
     typedef struct __attribute__((annotate("objc_spsc_channel:" #CapPow2), annotate("objc_flat"))) { \
         uint32_t head; \
@@ -99,6 +111,7 @@ static inline bool __vspsc_channel_recv_raw(
 #define __vspsc_val_ptr(ElemType, val) ((const void *)(const ElemType[1]){ (val) })
 #endif
 
+/// Initializes `chan_ptr` head/tail cursors to `0` and binds its static ring capacity.
 #define vspsc_channel_init(chan_ptr) \
     __vspsc_channel_init_raw( \
         (chan_ptr), \
@@ -107,6 +120,7 @@ static inline bool __vspsc_channel_recv_raw(
         (chan_ptr) ? &(chan_ptr)->cap : (uint32_t *)NULL, \
         (uint32_t)(sizeof((chan_ptr)->slots) / sizeof((chan_ptr)->slots[0])))
 
+/// Publishes `val` into `chan_ptr` with release ordering, returning `false` without blocking if the ring is full.
 #define vspsc_channel_send(chan_ptr, val) \
     __vspsc_channel_send_raw( \
         (chan_ptr), \
@@ -117,6 +131,7 @@ static inline bool __vspsc_channel_recv_raw(
         sizeof((chan_ptr)->slots[0]), \
         __vspsc_val_ptr(__typeof__((chan_ptr)->slots[0]), (val)))
 
+/// Pops the oldest element from `chan_ptr` into `*out_ptr` with acquire ordering, returning `false` if empty.
 #define vspsc_channel_recv(chan_ptr, out_ptr) \
     __vspsc_channel_recv_raw( \
         (chan_ptr), \

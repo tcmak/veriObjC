@@ -6,20 +6,40 @@
 #include <vstd/runloop.h>
 
 // ---------------------------------------------------------------------------
-// <vstd/runloop_sealed.h> — Closed-World `@sealed` Object Runloop (Experimental)
-// Layer: vstd (depends on: rt, <vstd/result.h>, <vstd/span.h>, <vstd/runloop.h>)
+// @vstd-header: <vstd/runloop_sealed.h>
+// @vstd-purpose: Closed-world `@sealed` object runloop generator (`vrunloop_sealed_def`) dispatching `-[BaseClass poll:budget:]` via static 16-bit `type_tag` switches with zero `void *ctx` callbacks.
+// @vstd-tier: Experimental
+// @vstd-errors: Tier 2 (multi-failure `vresult` subsystem): `poll:budget:` returns `vrunloop_poll_result_t` and `stepAt:trace:` returns `vrunloop_sealed_step_result_t` checked by `VOBJC-MEM-014`.
+// @vstd-example-begin
+// #include <veriobjc_runtime.h>
+// #include <vstd/runloop_sealed.h>
 //
-// Provides `vrunloop_sealed_def(Name, BaseClass, N)` generating a `@final`
-// deterministic busy-poll runloop over a `@sealed` pollable base class exposing:
-//   `- (vrunloop_poll_result_t)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency);`
-// Leaves `Stable` `<vstd/runloop.h>` untouched.
+// __attribute__((objc_root_class))
+// veriObjC(sealed)
+// @interface DemoPollable
+// - (vrunloop_poll_result_t)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency);
+// @end
+// @implementation DemoPollable
+// - (vrunloop_poll_result_t)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency) {
+//     (void)now;
+//     return vresult_ok(vrunloop_poll_result_t, (budget > 0u) ? 1u : 0u);
+// }
+// @end
+//
+// vrunloop_sealed_def(DemoSealedLoop2, DemoPollable, 2)
+// @vstd-example-end
 // ---------------------------------------------------------------------------
 
+/// Error code (`1`) returned in `vrunloop_sealed_step_result_t` when runloop state is invalid.
 #define VRUNLOOP_SEALED_ERR_INVALID_STATE    1u
+/// Error code (`3`) returned in `vrunloop_sealed_step_result_t` when `now < last_step_tick`.
 #define VRUNLOOP_SEALED_ERR_CLOCK_REGRESSION 3u
+/// Error code (`4`) returned in `vrunloop_sealed_step_result_t` when a pollable reports `work > budget`.
 #define VRUNLOOP_SEALED_ERR_BUDGET_EXCEEDED  4u
 
+/// `vresult` type (`uint32_t` work count or `uint32_t` error code) returned by `-[BaseClass poll:budget:]`.
 vresult_def(vrunloop_poll_result_t, uint32_t, uint32_t);
+/// `vresult` type (`uint32_t` total work or `VRUNLOOP_SEALED_ERR_*` code) returned by `-[Name stepAt:trace:]`.
 vresult_def(vrunloop_sealed_step_result_t, uint32_t, uint32_t);
 
 #ifdef __OBJC__
@@ -30,6 +50,7 @@ vresult_def(vrunloop_sealed_step_result_t, uint32_t, uint32_t);
 #define __VRUNLOOP_SEALED_STATIC_ASSERT(cond, msg) _Static_assert((cond), msg)
 #endif
 
+/// Declares the `@interface` of a `@sealed, final` object runloop `Name` over `BaseClass` with capacity `N` (header half for multi-TU builds).
 #define vrunloop_sealed_decl(Name, BaseClass, N) \
     __VRUNLOOP_SEALED_STATIC_ASSERT( \
         (N) >= 1u && (N) <= VRUNLOOP_MAX_POLLABLES_TRACE, \
@@ -51,6 +72,7 @@ vresult_def(vrunloop_sealed_step_result_t, uint32_t, uint32_t);
                                       trace:(struct vrunloop_step_result *)out_trace veriObjC(nolatency); \
     @end
 
+/// Emits the `@implementation` of a `@sealed, final` object runloop `Name` declared by `vrunloop_sealed_decl` (`.m` half for multi-TU builds).
 #define vrunloop_sealed_impl(Name, BaseClass, N) \
     @implementation Name \
     - (bool)initAtTick:(vticks)start_tick veriObjC(cold) { \
@@ -109,6 +131,7 @@ vresult_def(vrunloop_sealed_step_result_t, uint32_t, uint32_t);
     } \
     @end
 
+/// Single-TU convenience macro emitting both `vrunloop_sealed_decl(Name, BaseClass, N)` and `vrunloop_sealed_impl(Name, BaseClass, N)`.
 #define vrunloop_sealed_def(Name, BaseClass, N) \
     vrunloop_sealed_decl(Name, BaseClass, N) \
     vrunloop_sealed_impl(Name, BaseClass, N)

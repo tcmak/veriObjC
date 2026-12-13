@@ -6,15 +6,31 @@ extern "C" {
 #endif
 
 // ---------------------------------------------------------------------------
-// <vstd/stack.h> — Grow-Only Data-Stack Arrays (vstack_array<T>)
-// Layer: vstd (depends on: rt)
+// @vstd-header: <vstd/stack.h>
+// @vstd-purpose: Grow-only contiguous arena arrays (`vstack_array_def`) bumping directly on a `veriobjc_stack` (`VOBJC-MEM-015` enforces one active array per arena).
+// @vstd-tier: Stable
+// @vstd-errors: Tier 1 (total primitives): `vstack_array_push` and `vstack_array_at` return `_Nullable` element pointers (`NULL` on arena exhaustion or out-of-bounds index).
+// @vstd-example-begin
+// #include <veriobjc_runtime.h>
+// #include <vstd/stack.h>
 //
-// Invariants:
-//   1. At most ONE growable vstack_array is live on top of a data stack.
-//   2. Growth advances stack->top and NEVER moves existing elements.
-//   3. Scope exit resets stack->top in a single store (VERIOBJC_SCOPED_STACK).
+// vstack_array_def(ScratchInts, int32_t);
+//
+// static int32_t sum_arena_ints(struct veriobjc_stack *arena) {
+//     VERIOBJC_SCOPED_STACK(arena);
+//     ScratchInts xs;
+//     vstack_array_init(&xs, arena);
+//     if (!vstack_array_push(&xs, 15) || !vstack_array_push(&xs, 27)) {
+//         return 0;
+//     }
+//     int32_t *a = vstack_array_at(&xs, 0u);
+//     int32_t *b = vstack_array_at(&xs, 1u);
+//     return (a && b) ? (*a + *b) : 0;
+// }
+// @vstd-example-end
 // ---------------------------------------------------------------------------
 
+/// Defines a grow-only arena-backed array handle type (`VOBJC-MEM-015` forbids two concurrent arrays on one stack).
 #define vstack_array_def(ArrayName, ElemType) \
     typedef struct { \
         struct veriobjc_stack *backing; \
@@ -79,6 +95,7 @@ static inline void *__vstack_array_at_raw(
 #define __vstack_val_ptr(ElemType, val) ((const void *)(const ElemType[1]){ (val) })
 #endif
 
+/// Binds `arr_ptr` to the current top of `stack_ptr` with `count = 0`.
 #define vstack_array_init(arr_ptr, stack_ptr) \
     __vstack_array_init_raw( \
         (arr_ptr), \
@@ -87,6 +104,7 @@ static inline void *__vstack_array_at_raw(
         (arr_ptr) ? &(arr_ptr)->count : (uint32_t *)NULL, \
         (stack_ptr))
 
+/// Bumps `stack_ptr->top` to append `val` without moving prior elements, returning a `_Nullable` slot pointer (`NULL` on OOM).
 #define vstack_array_push(arr_ptr, val) \
     ((__typeof__((arr_ptr)->base_elems))__vstack_array_push_raw( \
         (arr_ptr), \
@@ -95,6 +113,7 @@ static inline void *__vstack_array_at_raw(
         sizeof(*(arr_ptr)->base_elems), \
         __vstack_val_ptr(__typeof__(*(arr_ptr)->base_elems), (val))))
 
+/// Returns a `_Nullable` pointer to element `idx` in `arr_ptr`, or `NULL` when `idx >= count`.
 #define vstack_array_at(arr_ptr, idx) \
     ((__typeof__((arr_ptr)->base_elems))__vstack_array_at_raw( \
         (arr_ptr), \

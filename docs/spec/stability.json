@@ -217,7 +217,9 @@
       "path": "vstd/include/vstd/vector.h",
       "layer": "vstd",
       "default_tier": "Stable",
-      "symbol_tiers": {}
+      "symbol_tiers": {
+        "vvector_def": "Experimental"
+      }
     },
     {
       "path": "sys0/include/sys0/boot.h",

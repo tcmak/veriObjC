@@ -4,17 +4,32 @@
 #include <vstd/timer.h>
 
 // ---------------------------------------------------------------------------
-// <vstd/clock_sealed.h> — Closed-World `@sealed` Clock Hierarchy (Experimental)
-// Layer: vstd (depends on: rt, <vstd/timer.h> — no sys0, hw, or host)
+// @vstd-header: <vstd/clock_sealed.h>
+// @vstd-purpose: Closed-world `@sealed` clock hierarchy (`VClock`, `VVirtualClock`, `VHardwareClock`, `VStepClock`) for zero-indirect-call `vticks` queries and bounded deadline spins.
+// @vstd-tier: Experimental
+// @vstd-errors: Tier 2 (multi-failure deadline helper): `-[VClock now]` is a total `vticks` query; `vtimer_spin_until_clock` returns `vtimer_status_t` (`VTIMER_OK`, `VTIMER_ERR_INVALID_ARG`, `VTIMER_ERR_SPIN_BUDGET_EXHAUSTED`).
+// @vstd-example-begin
+// #include <veriobjc_runtime.h>
+// #include <vstd/clock_sealed.h>
 //
-// Replaces `void *ctx` tick-source function pointers with a closed-world
-// `@sealed` `VClock` hierarchy so `-[VClock now]` lowers to static 16-bit
-// `type_tag` dispatch (0 indirect function-pointer calls) and participates in
-// `VOBJC-MEM-031` / `VOBJC-DYN-019` effect checking.
+// veriObjC(cold)
+// static uint64_t sample_virtual_clock(struct veriobjc_stack *arena) {
+//     VERIOBJC_SCOPED_STACK(arena);
+//     VVirtualClock *clk = veriobjc_alloc_sealed(VVirtualClock, arena);
+//     if (!clk) {
+//         return 0ULL;
+//     }
+//     [clk initAtTicks:100ULL];
+//     [clk advanceBy:25ULL];
+//     VClock *base = clk;
+//     return [base now].raw;
+// }
+// @vstd-example-end
 // ---------------------------------------------------------------------------
 
 #ifdef __OBJC__
 
+/// Sealed base clock interface exposing `-[VClock now]` (`veriObjC(nolatency)`) for static `type_tag` dispatch.
 __attribute__((objc_root_class))
 veriObjC(sealed)
 @interface VClock
@@ -27,6 +42,7 @@ veriObjC(sealed)
 }
 @end
 
+/// Deterministic test/replay clock advancing only on explicit `@cold` `initAtTicks:` / `advanceBy:` calls.
 veriObjC(sealed, final)
 @interface VVirtualClock : VClock {
 @private
@@ -49,6 +65,7 @@ veriObjC(sealed, final)
 }
 @end
 
+/// Hardware cycle-counter clock (`lfence; rdtsc` on x86, `cntvct_el0` on AArch64).
 veriObjC(sealed, final)
 @interface VHardwareClock : VClock
 - (vticks)now veriObjC(nolatency);
@@ -73,6 +90,7 @@ veriObjC(sealed, final)
 }
 @end
 
+/// Deterministic auto-stepping clock incrementing by `step_ticks` on each `-[VStepClock now]` read.
 veriObjC(sealed, final)
 @interface VStepClock : VClock {
 @private
@@ -99,6 +117,7 @@ veriObjC(sealed, final)
 }
 @end
 
+/// Polls `[clock now]` up to `max_polls` times until `dl` expires or returns `VTIMER_ERR_SPIN_BUDGET_EXHAUSTED`.
 veriObjC(nolatency)
 static inline vtimer_status_t vtimer_spin_until_clock(
     vdeadline dl,

@@ -6,18 +6,28 @@ extern "C" {
 #endif
 
 // ---------------------------------------------------------------------------
-// <vstd/io.h> — Non-Blocking DMA Descriptor Rings & In-Process Loopback I/O
-// Layer: vstd (depends on: rt)
+// @vstd-header: <vstd/io.h>
+// @vstd-purpose: Non-blocking fixed-line DMA descriptor rings (`vdma_ring_def`) and in-process loopback I/O with compile-time burst checking (`VOBJC-MEM-021`).
+// @vstd-tier: Stable
+// @vstd-errors: Tier 1 (total primitives): `vdma_ring_submit`, `vdma_ring_poll`, and `vio_loopback_roundtrip` return `bool` (`false` on full ring, empty ring, or oversized frame).
+// @vstd-example-begin
+// #include <veriobjc_runtime.h>
+// #include <vstd/io.h>
 //
-// Invariants:
-//   1. All operations are strictly non-blocking (zero POSIX read/write calls).
-//   2. Fixed-size DMA lines are pre-registered in a power-of-two ring; ring
-//      overflow is rejected at compile time by VeriObjCPlugin and returns
-//      false at runtime (never drops silently).
-//   3. vio_loopback_roundtrip implements the identical ring API for local
-//      simulation before bare-metal flashing.
+// vdma_ring_def(PacketRing4, 64, 4);
+//
+// veriObjC(nolatency)
+// static uint32_t loopback_four_bytes(PacketRing4 *ring) {
+//     const uint8_t tx[4] = { 0x10u, 0x20u, 0x30u, 0x40u };
+//     uint8_t rx[64] = { 0u };
+//     uint32_t rx_len = 0u;
+//     vdma_ring_init(ring);
+//     return vio_loopback_roundtrip(ring, tx, 4u, rx, sizeof(rx), &rx_len) ? rx_len : 0u;
+// }
+// @vstd-example-end
 // ---------------------------------------------------------------------------
 
+/// Defines a flat non-blocking DMA descriptor ring with `RingCap` slots of `LineSize` bytes (`VOBJC-MEM-021`).
 #define vdma_ring_def(RingName, LineSize, RingCap) \
     typedef struct __attribute__((annotate("objc_vdma_ring:" #RingCap), annotate("objc_flat"))) { \
         uint32_t head; \
@@ -99,6 +109,7 @@ static inline bool __vdma_ring_poll_raw(
     return true;
 }
 
+/// Resets `ring_ptr` head/tail cursors and binds static `ring_cap` and `line_size` metadata.
 #define vdma_ring_init(ring_ptr) \
     __vdma_ring_init_raw( \
         (ring_ptr), \
@@ -109,6 +120,7 @@ static inline bool __vdma_ring_poll_raw(
         (uint32_t)(sizeof((ring_ptr)->lines) / sizeof((ring_ptr)->lines[0])), \
         (uint32_t)(sizeof((ring_ptr)->lines[0]) / sizeof((ring_ptr)->lines[0][0])))
 
+/// Copies `payload_len` bytes from `payload_ptr` into the next free DMA slot, returning `false` if full or oversized.
 #define vdma_ring_submit(ring_ptr, payload_ptr, payload_len) \
     __vdma_ring_submit_raw( \
         (ring_ptr), \
@@ -121,6 +133,7 @@ static inline bool __vdma_ring_poll_raw(
         (const uint8_t *)(payload_ptr), \
         (uint32_t)(payload_len))
 
+/// Dequeues the oldest DMA frame into `out_buf` (`<= out_cap`) and stores its byte length in `*out_len_ptr`.
 #define vdma_ring_poll(ring_ptr, out_buf, out_cap, out_len_ptr) \
     __vdma_ring_poll_raw( \
         (ring_ptr), \
@@ -134,6 +147,7 @@ static inline bool __vdma_ring_poll_raw(
         (uint32_t)(out_cap), \
         (out_len_ptr))
 
+/// Submits `tx_buf` and immediately polls it back into `rx_buf` for deterministic in-process loopback testing.
 #define vio_loopback_roundtrip(ring_ptr, tx_buf, tx_len, rx_buf, rx_cap, out_rx_len_ptr) \
     (vdma_ring_submit((ring_ptr), (tx_buf), (tx_len)) && \
      vdma_ring_poll((ring_ptr), (rx_buf), (rx_cap), (out_rx_len_ptr)))

@@ -5,54 +5,42 @@
 #include <vstd/timer.h>
 
 // ---------------------------------------------------------------------------
-// <vstd/runloop.h> — Step-Based Runloop & Bounded Pollables (Task 7a.4)
-// Layer: vstd (depends on: rt, <vstd/channel.h>, <vstd/io.h>, <vstd/timer.h>;
-//        zero sys0, hw, or host imports)
+// @vstd-header: <vstd/runloop.h>
+// @vstd-purpose: Deterministic step-based event loop (`vrunloop_def`) with `veriObjC(fn_effect(nolatency))` pollable callbacks (`VOBJC-META-015`) and direct SPSC/DMA/timer drain adapters.
+// @vstd-tier: Stable
+// @vstd-errors: Tier 2 (multi-failure subsystem): registration, stepping, and drain adapters return `vrunloop_status_t` enforcing capacity, non-zero budget ceilings, and clock monotonicity.
+// @vstd-example-begin
+// #include <veriobjc_runtime.h>
+// #include <vstd/runloop.h>
 //
-// Design:
-//   Busy-poll deterministic event-loop engine composing shipped SPSC flat-value
-//   channels (Task 3.8), non-blocking DMA descriptor rings (Task 3.11), and
-//   hierarchical timing wheels (Task 7a.3) into a bounded `step()` loop over
-//   virtual or calibrated `vticks`.
+// vrunloop_def(SteadyLoop2, 2, 16);
 //
-// Contract Scorecard (Phase 7a Convention vs. Checked-Property Discipline):
-//   - [CHECKED BY COMPILER / PLUGIN TODAY]:
-//       * Static runloop geometry (`MaxPollables` in [1, 32],
-//         `MaxWorkPerPollable` in [1, 4096]) enforced at compile time via
-//         `_Static_assert` / `static_assert`.
-//       * `@blocking` / `@io` / `@alloc` / `@cold` calls inside any
-//         `veriObjC(nolatency)` step function or `veriObjC(nolatency)` pollable
-//         callback are rejected at compile time by the shipped Task 2.8.1
-//         effect gate (`AstBanChecks.cpp`).
-//       * SPSC single-producer invariant (`vspsc_channel`) and static ring
-//         capacity (`vdma_ring`) are enforced by `ContainerChecks.cpp`.
-//       * Indirect `vrunloop_poll_fn` callbacks registered into `vrunloop_def`
-//         carry `veriObjC(fn_effect(nolatency))` (Task 7c.1, `VOBJC-META-014` /
-//         `VOBJC-META-015`, closing `LG-002` & `LG-003`): registering an
-//         unannotated, `@cold`, `@io`, `@blocking`, or `@alloc` function fails
-//         at compile time at the `vrunloop_register` site with zero runtime
-//         representation overhead.
-//   - [DOCUMENTED CONVENTION / RUNTIME FAIL-CLOSED IN 7a]:
-//       * Per-step work bound (`lmax` convention, `1 <= budget <= MaxWorkPerPollable`
-//         and `<= VRUNLOOP_LMAX_CAP`): `vrunloop_register` and the direct drain
-//         adapters reject `budget == 0` (`VRUNLOOP_ERR_BUDGET_ZERO`) and
-//         unbounded / over-ceiling budgets (`VRUNLOOP_ERR_BUDGET_EXCEEDED`),
-//         and `vrunloop_step` fails closed if a pollable reports `work > budget`.
-//         Static AST/CFG loop-trip (`lmax`) discharge on arbitrary user loops
-//         is deferred to Block 7c (Candidate 7c.3, gated on Block 7b evidence).
+// veriObjC(nolatency)
+// static uint32_t poll_one_unit(void *ctx, vticks now, uint32_t budget) {
+//     (void)ctx; (void)now;
+//     return (budget > 0u) ? 1u : 0u;
+// }
 //
-// Virtual Clock Rule (7a):
-//   Time enters `vrunloop_step` and `vrunloop_poll_timers` strictly as an
-//   explicit `vticks` value. Zero wall-clock or `rdtsc` reads appear here.
+// static uint32_t run_single_step(SteadyLoop2 *loop) {
+//     struct vrunloop_step_result trace;
+//     vrunloop_init(loop, (vticks){ .raw = 100ULL });
+//     if (vrunloop_register(loop, poll_one_unit, NULL, 4u, NULL) != VRUNLOOP_OK) { return 0u; }
+//     if (vrunloop_step(loop, (vticks){ .raw = 101ULL }, &trace) != VRUNLOOP_OK) { return 0u; }
+//     return trace.total_work;
+// }
+// @vstd-example-end
 // ---------------------------------------------------------------------------
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+/// Maximum number of pollable slots (`32`) supported by `vrunloop_def` and `vrunloop_step_result` traces.
 #define VRUNLOOP_MAX_POLLABLES_TRACE 32u
+/// Upper ceiling (`4096`) on per-pollable work budget per `vrunloop_step` invocation.
 #define VRUNLOOP_LMAX_CAP            4096u
 
+/// Named status codes for runloop registration, stepping, budget validation, and monotonic clock checks.
 typedef enum
 #ifdef __cplusplus
     : uint32_t
@@ -114,6 +102,7 @@ static inline vrunloop_status_t vrunloop_drain_spsc_raw_(
     return VRUNLOOP_OK;
 }
 
+/// Drains up to `max_items` (`1..VRUNLOOP_LMAX_CAP`) from SPSC channel `chan_ptr` without function-pointer indirection.
 #define vrunloop_drain_spsc(chan_ptr, out_items_ptr, max_items, out_drained_ptr) \
     vrunloop_drain_spsc_raw_( \
         (void *)(chan_ptr), \
@@ -177,6 +166,7 @@ static inline vrunloop_status_t vrunloop_drain_dma_ring_raw_(
     return VRUNLOOP_OK;
 }
 
+/// Drains up to `max_frames` (`1..VRUNLOOP_LMAX_CAP`) from DMA ring `ring_ptr` into strided buffer `out_frames_ptr`.
 #define vrunloop_drain_dma_ring(ring_ptr, out_frames_ptr, frame_stride, max_frames, out_lens_ptr, out_drained_ptr) \
     vrunloop_drain_dma_ring_raw_( \
         (void *)(ring_ptr), \
@@ -220,6 +210,7 @@ static inline vrunloop_status_t vrunloop_poll_timers_raw_(
     return VRUNLOOP_OK;
 }
 
+/// Advances timing wheel `wheel_ptr` to `now` and collects up to `max_expired` fired timer slot IDs.
 #define vrunloop_poll_timers(wheel_ptr, now, out_expired_ids, max_expired, out_fired_ptr) \
     vrunloop_poll_timers_raw_( \
         (void *)(wheel_ptr), \
@@ -234,18 +225,18 @@ static inline vrunloop_status_t vrunloop_poll_timers_raw_(
 // 2. Composable Step-Based Runloop Engine (vrunloop_def)
 // ---------------------------------------------------------------------------
 
-// Pollable callback contract: enforced at compile time via
-// `veriObjC(fn_effect(nolatency))` (Task 7c.1, closing LG-002/LG-003); must
-// process at most `budget` items and return the count processed (`<= budget`).
+/// Effect-qualified (`veriObjC(fn_effect(nolatency))`) pollable callback signature checked by `VOBJC-META-015`.
 typedef uint32_t (*vrunloop_poll_fn)(void *ctx, vticks now, uint32_t budget)
     veriObjC(fn_effect(nolatency));
 
+/// Registered pollable descriptor pairing `poll_fn`, opaque `ctx`, and per-step `budget`.
 struct vrunloop_pollable {
     vrunloop_poll_fn poll_fn;
     void            *ctx;
     uint32_t         budget;
 };
 
+/// Runloop header state tracking monotonic `now`, `step_seq`, and static pollable/work bounds.
 struct vrunloop_core {
     vticks   now;
     uint64_t step_seq;
@@ -254,6 +245,7 @@ struct vrunloop_core {
     uint32_t max_work_per_pollable;
 };
 
+/// Per-step telemetry snapshot recording `tick`, `step_seq`, `total_work`, and `per_pollable_work[]`.
 struct vrunloop_step_result {
     vticks   tick;
     uint64_t step_seq;
@@ -274,6 +266,7 @@ VRUNLOOP_STATIC_ASSERT(
             VRUNLOOP_MAX_POLLABLES_TRACE * sizeof(uint32_t),
     "vrunloop_step_result must have zero implicit padding bytes");
 
+/// Defines a fixed-capacity runloop engine type supporting up to `MaxPollables` (`<= 32`) and `MaxWorkPerPollable` (`<= 4096`).
 #define vrunloop_def(Name, MaxPollables, MaxWorkPerPollable) \
     VRUNLOOP_STATIC_ASSERT((MaxPollables) >= 1 && (MaxPollables) <= VRUNLOOP_MAX_POLLABLES_TRACE, \
         #Name ": MaxPollables must be in [1, 32]"); \
@@ -312,6 +305,7 @@ static inline void vrunloop_init_raw_(
     }
 }
 
+/// Initializes `loop_ptr` at monotonic floor `start_ticks` with zero registered pollables.
 #define vrunloop_init(loop_ptr, start_ticks) \
     vrunloop_init_raw_( \
         (void *)(loop_ptr), \
@@ -357,6 +351,7 @@ static inline vrunloop_status_t vrunloop_register_raw_(
     return VRUNLOOP_OK;
 }
 
+/// Appends `@nolatency` callback `poll_fn` with per-step `budget` into `loop_ptr`, returning `vrunloop_status_t`.
 #define vrunloop_register(loop_ptr, poll_fn, ctx, budget, out_poll_id) \
     vrunloop_register_raw_( \
         (void *)(loop_ptr), \
@@ -404,6 +399,7 @@ static inline vrunloop_status_t vrunloop_step_raw_(
     return VRUNLOOP_OK;
 }
 
+/// Executes one bounded deterministic poll cycle across all registered pollables at `now` and writes `*out_trace_ptr`.
 #define vrunloop_step(loop_ptr, now, out_trace_ptr) \
     vrunloop_step_raw_( \
         (void *)(loop_ptr), \

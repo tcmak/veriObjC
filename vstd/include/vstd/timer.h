@@ -2,48 +2,37 @@
 #include "veriobjc_runtime.h"
 
 // ---------------------------------------------------------------------------
-// <vstd/timer.h> — Hierarchical Timing Wheel & Deadlines (Task 7a.3)
-// Layer: vstd (depends on: rt ONLY — no sys0, hw, or host)
+// @vstd-header: <vstd/timer.h>
+// @vstd-purpose: Power-of-two radix hierarchical timing wheels (`vtimer_wheel_def`), `vticks` deadlines, and bounded `@nolatency` spin waits (`vtimer_spin_until`).
+// @vstd-tier: Stable
+// @vstd-errors: Tier 2 (multi-failure subsystem): schedule, advance, cancel, and spin return `vtimer_status_t` (`VTIMER_OK`, `VTIMER_OK_PARTIAL`, `VTIMER_ERR_*`); `vdeadline_*` value helpers are total.
+// @vstd-example-begin
+// #include <veriobjc_runtime.h>
+// #include <vstd/timer.h>
 //
-// Design:
-//   Constant-bounds radix-2^B hierarchical timing wheel over vticks strong
-//   types (hoisted into rt/veriobjc_runtime.h so vstd never imports sys0).
-//   Power-of-two slots per level => branchless bit-shift/mask indexing
-//   (zero /, %, or * on schedule, advance, and cancel hot paths).
-//   Deadline objects consumable by the runloop (7a.4) and vtimer_spin_until
-//   bounded waits. Overflow/underflow fail closed with named vtimer_status_t
-//   diagnostics.
+// vtimer_wheel_def(OrderTtlWheel, 4, 2, 8);
 //
-// Contract Scorecard (Phase 7a Discipline):
-//   - [CHECKED BY COMPILER / PLUGIN TODAY]:
-//       * Cross-clock-domain mixing (vticks vs vns) rejected as nominal C
-//         struct type error.
-//       * Static wheel geometry invariants (BitsPerLevel in [1, 16],
-//         NumLevels in [1, 8], MaxTimers >= 1, BitsPerLevel * NumLevels <= 63)
-//         enforced at compile time via _Static_assert / static_assert.
-//       * Blocking OS sleep/I/O calls inside @nolatency deadline waits
-//         rejected by the shipped Task 2.8.1 effect gate.
-//   - [DOCUMENTED CONVENTION / RUNTIME FAIL-CLOSED IN 7a]:
-//       * Schedule bounds (slot_id < MaxTimers, active uniqueness, future
-//         deadline > now, delta < horizon) and monotonic advance (new_now >= now)
-//         fail closed at runtime via vtimer_status_t.
-//       * Bounded spin trip count (max_polls) is caller-supplied and returns
-//         VTIMER_ERR_SPIN_BUDGET_EXHAUSTED on exhaustion (promotion to @spin /
-//         lmax check gated on Block 7b evidence in Candidate 7c.3).
-//
-// Virtual Clock Rule (7a):
-//   All unit tests run on an injected virtual tick source instead of wall time.
-//   Zero wall-clock or hardware rdtsc reads appear anywhere in this header.
+// veriObjC(nolatency)
+// static uint32_t schedule_and_fire_one(OrderTtlWheel *wheel) {
+//     uint32_t expired[4] = { 0u }, count = 0u;
+//     vticks t0 = { .raw = 100ULL };
+//     vtimer_wheel_init(wheel, t0);
+//     if (vtimer_wheel_schedule(wheel, 0u, vdeadline_after(t0, (vticks){ .raw = 5ULL })) != VTIMER_OK) {
+//         return 0u;
+//     }
+//     if (vtimer_wheel_advance(wheel, (vticks){ .raw = 105ULL }, expired, 4u, &count) != VTIMER_OK) {
+//         return 0u;
+//     }
+//     return count;
+// }
+// @vstd-example-end
 // ---------------------------------------------------------------------------
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-// ---------------------------------------------------------------------------
-// Status codes — every failure is named, never silent
-// ---------------------------------------------------------------------------
-
+/// Named status codes for timer wheel scheduling, cascading advance, cancellation, and bounded deadline spins.
 typedef enum
 #ifdef __cplusplus
     : uint32_t
@@ -59,14 +48,12 @@ typedef enum
     VTIMER_ERR_SPIN_BUDGET_EXHAUSTED = 7u
 } vtimer_status_t;
 
-// ---------------------------------------------------------------------------
-// vdeadline — a future expiry point in vticks
-// ---------------------------------------------------------------------------
-
+/// Nominal deadline value wrapping a future `vticks` expiry point.
 typedef struct {
     vticks expiry;
 } vdeadline;
 
+/// Computes saturating deadline `now + delta` in the `vticks` domain (`UINT64_MAX` on unsigned overflow).
 static inline vdeadline vdeadline_after(vticks now, vticks delta) {
     uint64_t sum = now.raw + delta.raw;
     if (sum < now.raw) {
@@ -75,16 +62,15 @@ static inline vdeadline vdeadline_after(vticks now, vticks delta) {
     return (vdeadline){ .expiry = { .raw = sum } };
 }
 
+/// Returns `true` when `now.raw >= d.expiry.raw`.
 static inline bool vdeadline_expired(vdeadline d, vticks now) {
     return now.raw >= d.expiry.raw;
 }
 
-// ---------------------------------------------------------------------------
-// Timer entry & core wheel metadata (100% pointer-free / flat layout)
-// ---------------------------------------------------------------------------
-
+/// Sentinel index (`UINT32_MAX`) marking the end of an intrusive timer-bucket chain.
 #define VTIMER_BUCKET_EMPTY UINT32_MAX
 
+/// Flat intrusive timer slot record storing `deadline`, `next_in_bucket`, `bucket_idx`, and `active` flag.
 struct vtimer_entry {
     vticks   deadline;
     uint32_t next_in_bucket;  // singly-linked list within bucket (VTIMER_BUCKET_EMPTY = end)
@@ -92,6 +78,7 @@ struct vtimer_entry {
     bool     active;
 };
 
+/// Flat timing-wheel header metadata storing current `now`, `active_count`, radix geometry, and tick `horizon`.
 struct vtimer_wheel_core {
     vticks   now;
     uint32_t active_count;
@@ -116,6 +103,7 @@ struct vtimer_wheel_core {
 #define VTIMER_STATIC_ASSERT(cond, msg) _Static_assert(cond, msg)
 #endif
 
+/// Defines a pointer-free radix-`2^BitsPerLevel` hierarchical timing wheel with `NumLevels` levels and `MaxTimers` slots.
 #define vtimer_wheel_def(Name, BitsPerLevel, NumLevels, MaxTimers) \
     VTIMER_STATIC_ASSERT((BitsPerLevel) >= 1 && (BitsPerLevel) <= 16, \
         #Name ": BitsPerLevel must be in [1, 16]"); \
@@ -230,6 +218,7 @@ static inline void vtimer_wheel_init_raw_(
     }
 }
 
+/// Initializes all buckets and `MaxTimers` entries of `wheel_ptr` at monotonic floor `start_ticks`.
 #define vtimer_wheel_init(wheel_ptr, start_ticks) \
     vtimer_wheel_init_raw_( \
         (void *)(wheel_ptr), \
@@ -281,6 +270,7 @@ static inline vtimer_status_t vtimer_wheel_schedule_raw_(
     return VTIMER_OK;
 }
 
+/// Schedules inactive timer `slot_id` at future deadline `dl` using branchless bit-shift/mask bucket selection.
 #define vtimer_wheel_schedule(wheel_ptr, slot_id, dl) \
     vtimer_wheel_schedule_raw_( \
         (void *)(wheel_ptr), \
@@ -369,6 +359,7 @@ static inline vtimer_status_t vtimer_wheel_advance_raw_(
     return VTIMER_OK;
 }
 
+/// Advances `wheel_ptr` monotonically to `new_now`, cascading higher levels and writing due slot IDs into `out_ids`.
 #define vtimer_wheel_advance(wheel_ptr, new_now, out_ids, out_cap, out_count) \
     vtimer_wheel_advance_raw_( \
         (void *)(wheel_ptr), \
@@ -410,6 +401,7 @@ static inline vtimer_status_t vtimer_wheel_cancel_raw_(
     return VTIMER_OK;
 }
 
+/// Cancels active timer `slot_id` in `wheel_ptr`, returning `VTIMER_ERR_INVALID_ARG` if out of range or inactive.
 #define vtimer_wheel_cancel(wheel_ptr, slot_id) \
     vtimer_wheel_cancel_raw_( \
         (void *)(wheel_ptr), \
@@ -421,8 +413,10 @@ static inline vtimer_status_t vtimer_wheel_cancel_raw_(
 // vtimer_spin_until — bounded busy-wait spin until deadline or budget
 // ---------------------------------------------------------------------------
 
+/// Effect-qualified (`veriObjC(fn_effect(nolatency))`) tick-source callback signature for `vtimer_spin_until`.
 typedef vticks (*vtimer_tick_source_fn)(void *ctx) veriObjC(fn_effect(nolatency));
 
+/// Spins up to `max_polls` reads of `poll_fn(poll_ctx)` until `dl` expires or returns `VTIMER_ERR_SPIN_BUDGET_EXHAUSTED`.
 static inline vtimer_status_t vtimer_spin_until(
     vdeadline dl,
     uint32_t max_polls,
