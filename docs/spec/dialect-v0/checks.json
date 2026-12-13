@@ -1074,6 +1074,21 @@
       "replacement": "Provide an in-TU or header-inline vconstexpr function definition"
     },
     {
+      "id": "VOBJC-META-017",
+      "category": "metaprogramming_contracts",
+      "stage": "SEMA",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Enforce header-closed same-FileID @sealed hierarchies: reject any @interface whose transitive superclass chain reaches a @sealed root declared in a different FileID (out-of-header subclass, TU-local .m subclass of a header @sealed base, or chained out-of-header @sealed subclass), exempting only compiler-derived zero-method marker hierarchies (Task 7f.6b / LG-016).",
+      "diagnostic_substring": "VeriObjC Violation: Out-of-file @sealed subclass",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_out_of_header_sealed_subclass.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_out_of_header_sealed_subclass.m"
+      ],
+      "replacement": "Declare every @interface in a @sealed hierarchy within the exact same FileID as its @sealed root @interface"
+    },
+    {
       "id": "VOBJC-HW-001",
       "category": "hardware_streams",
       "stage": "AST",

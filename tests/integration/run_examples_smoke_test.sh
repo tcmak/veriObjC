@@ -172,6 +172,44 @@ for standalone_ex in "sealed_synth_hierarchy.m" "sealed_mixed_scope.m" "sealed_p
     echo "[PASS] $standalone_ex linked without -lobjc and executed end-to-end cleanly."
 done
 
+# 3b. Task 7f.6b: Compile, nm-audit, link (without -lobjc), and execute 2-TU @sealed/@final example
+echo "[RUN] Multi-TU @sealed/@final Executable Example: multi_tu_sealed_dispatch.m + multi_tu/multi_tu_sealed_impl.m"
+TMP_MTU_DIR=$(mktemp -d /tmp/veriobjc_mtu_ex_XXXXXX)
+clang-23 -std=gnu23 -O2 -Werror -fblocks \
+         -Xclang -load -Xclang "$PLUGIN_PATH" \
+         -Xclang -add-plugin -Xclang veriobjc-check \
+         -fpass-plugin="$PLUGIN_PATH" \
+         -I"$REPO_ROOT/rt/include" \
+         -c "$REPO_ROOT/examples/multi_tu/multi_tu_sealed_impl.m" \
+         -o "$TMP_MTU_DIR/multi_tu_sealed_impl.o"
+clang-23 -std=gnu23 -O2 -Werror -fblocks \
+         -DVERIOBJC_EXAMPLE_MAIN=1 \
+         -Xclang -load -Xclang "$PLUGIN_PATH" \
+         -Xclang -add-plugin -Xclang veriobjc-check \
+         -fpass-plugin="$PLUGIN_PATH" \
+         -I"$REPO_ROOT/rt/include" \
+         -c "$REPO_ROOT/examples/multi_tu_sealed_dispatch.m" \
+         -o "$TMP_MTU_DIR/multi_tu_sealed_dispatch.o"
+for mtu_obj in "$TMP_MTU_DIR/multi_tu_sealed_impl.o" "$TMP_MTU_DIR/multi_tu_sealed_dispatch.o"; do
+    if nm "$mtu_obj" | grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|[[:space:]]U[[:space:]]+malloc|[[:space:]]U[[:space:]]+free"; then
+        echo "[FAIL] $(basename "$mtu_obj") emitted forbidden ObjC runtime or heap symbol!"
+        nm "$mtu_obj"
+        rm -rf "$TMP_MTU_DIR"
+        exit 1
+    fi
+done
+clang-23 "$TMP_MTU_DIR/multi_tu_sealed_impl.o" "$TMP_MTU_DIR/multi_tu_sealed_dispatch.o" "$RT_ARCHIVE" \
+         -o "$TMP_MTU_DIR/multi_tu_sealed_bin"
+if nm "$TMP_MTU_DIR/multi_tu_sealed_bin" | grep -qE "objc_msgSend|objc_msg_lookup|__objc_exec_class|_OBJC_CLASS_|_OBJC_METACLASS_|[[:space:]]U[[:space:]]+malloc|[[:space:]]U[[:space:]]+free"; then
+    echo "[FAIL] multi_tu_sealed_bin contains forbidden ObjC runtime or heap symbol!"
+    nm "$TMP_MTU_DIR/multi_tu_sealed_bin"
+    rm -rf "$TMP_MTU_DIR"
+    exit 1
+fi
+"$TMP_MTU_DIR/multi_tu_sealed_bin"
+rm -rf "$TMP_MTU_DIR"
+echo "[PASS] multi_tu_sealed_dispatch.m + multi_tu/multi_tu_sealed_impl.m compiled (-O2), linked without -lobjc, and exited 0."
+
 # 4. Verify real Z3 SMT contract proof on examples/vcontracts_bounds_proof.m
 echo "[RUN] Z3 SMT Contract Proof Example: vcontracts_bounds_proof.m"
 Z3_EX_OUT=$(clang-23 -std=gnu23 -O2 -Werror -fblocks \

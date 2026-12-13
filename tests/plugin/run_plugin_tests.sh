@@ -444,6 +444,8 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="VeriObjC Violation: Forged opaque capability aggregate initializer"
     elif [[ "$base_name" == test_banned_steady_region_* ]]; then
         EXPECTED_MSG="VeriObjC Violation: Steady-region phase barrier violated"
+    elif [[ "$base_name" == test_banned_out_of_header_sealed_subclass* ]]; then
+        EXPECTED_MSG="VeriObjC Violation: Out-of-file @sealed subclass"
     else
         echo "[FAIL] Unmapped negative test $base_name in run_plugin_tests.sh!"
         exit 1
@@ -731,6 +733,21 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
                     exit 1
                 fi
             done
+        fi
+        if [[ "$base_name" == test_banned_out_of_header_sealed_subclass* ]]; then
+            for req_tok in "RogueCrossHeaderLeaf" "ClosedHeaderRoot" "sealed_family_rogue_sub_7f6b.h" "sealed_family_root_7f6b.h" "RogueTuLocalLeaf" "test_banned_out_of_header_sealed_subclass.m" "RogueChainedLeaf" "ChainedHeaderRoot" "MethodBearingMarkerSub" "MarkerRoot7f6b"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing expected VOBJC-META-017 token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+            SEALED_OOF_CNT=$(echo "$OUTPUT" | grep -cF "VeriObjC Violation: Out-of-file @sealed subclass" || true)
+            if [[ "$SEALED_OOF_CNT" -ne 4 ]]; then
+                echo "[FAIL] Expected 4 VOBJC-META-017 diagnostics in $base_name, got $SEALED_OOF_CNT!"
+                echo "$OUTPUT"
+                exit 1
+            fi
         fi
         echo "[PASS] Successfully caught violation in $base_name"
     else

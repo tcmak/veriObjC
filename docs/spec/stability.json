@@ -369,6 +369,7 @@
     "VOBJC-HW-003": "Experimental",
     "VOBJC-HW-004": "Experimental",
     "VOBJC-META-016": "Experimental",
+    "VOBJC-META-017": "Experimental",
     "VOBJC-META-014": "Experimental",
     "VOBJC-META-015": "Experimental",
     "VOBJC-MEM-032": "Experimental",
@@ -559,7 +560,8 @@
           "VOBJC-DYN-018",
           "VOBJC-META-002",
           "VOBJC-META-012",
-          "VOBJC-META-013"
+          "VOBJC-META-013",
+          "VOBJC-META-017"
         ]
       },
       {

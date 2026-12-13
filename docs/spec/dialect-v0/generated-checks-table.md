@@ -8,10 +8,10 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 
 ## Summary Metrics
 
-- **Registered Check Descriptors:** `73`
-- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `128`
-- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `72`
-- **Checks by Enforcement Stage:** `SEMA`: 5, `AST`: 57, `CFG`: 10, `SMT`: 1
+- **Registered Check Descriptors:** `74`
+- **Bound Negative Plugin Tests (`tests/plugin/negative/*.m`):** `129`
+- **Bound Dual-Direction Corpus Files (`examples/banned/valid_objc_*.m`):** `73`
+- **Checks by Enforcement Stage:** `SEMA`: 6, `AST`: 57, `CFG`: 10, `SMT`: 1
 
 ---
 
@@ -82,7 +82,7 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 
 ---
 
-## C. Metaprogramming, Inference & SMT Contracts (`VOBJC-META-*`) (16 checks)
+## C. Metaprogramming, Inference & SMT Contracts (`VOBJC-META-*`) (17 checks)
 
 | Check ID | Stage | Source | Normative Rule Summary | Diagnostic Substring | Negative Tests | Corpus Tests | Approved Replacement |
 | :--- | :---: | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -102,6 +102,7 @@ Enforced in CI by `tests/integration/check_diag_registry.sh` (Task `7d.3`).
 | `VOBJC-META-014` | `SEMA` | `AstBanChecks.cpp` | Reject indirect calls through unqualified function-pointer types inside veriObjC(nolatency) or veriObjC(pure) contexts (Task 7c.1 / LG-002). | `"VeriObjC Violation: Unqualified indirect call via"` | `test_banned_fn_effect_unqualified_indirect_call.m` | `valid_objc_unqualified_indirect_call_in_nolatency.m` | Qualify function-pointer typedefs/parameters with veriObjC(fn_effect(nolatency)) or veriObjC(fn_effect(pure, nolatency)) |
 | `VOBJC-META-015` | `SEMA` | `AstBanChecks.cpp` | Enforce split-polarity function-pointer effect subtyping (permissions(F) <= permissions(T) and guarantees(F) >= guarantees(T), rejecting unannotated functions and unqualified pointers) across conversions, assignments, initializers, returns, and callback registrations (Task 7c.1 / LG-002 / LG-003). | `"VeriObjC Violation: Incompatible function-effect conversion"` | `test_banned_fn_effect_cold_to_nolatency.m`, `test_banned_fn_effect_guarantee_shortfall.m`, `test_banned_fn_effect_kit_registrations.m`, `test_banned_fn_effect_unannotated_to_qualified.m` | `valid_objc_runloop_cold_callback_registration.m` | Annotate callbacks explicitly with veriObjC(...) matching the target veriObjC(fn_effect(...)) guarantees and permissions |
 | `VOBJC-META-016` | `AST` | `AstBanChecks.cpp` | Reject calls to vconstexpr-annotated functions whose definition body is absent from the translation unit (whole-TU position-independent vconstexpr rule, Task 9.1.2c). | `"whole-TU vconstexpr evaluation requires a statically visible function definition"` | `test_banned_vconstexpr_missing_body.m` | — | Provide an in-TU or header-inline vconstexpr function definition |
+| `VOBJC-META-017` | `SEMA` | `AstBanChecks.cpp` | Enforce header-closed same-FileID @sealed hierarchies: reject any @interface whose transitive superclass chain reaches a @sealed root declared in a different FileID (out-of-header subclass, TU-local .m subclass of a header @sealed base, or chained out-of-header @sealed subclass), exempting only compiler-derived zero-method marker hierarchies (Task 7f.6b / LG-016). | `"VeriObjC Violation: Out-of-file @sealed subclass"` | `test_banned_out_of_header_sealed_subclass.m` | `valid_objc_out_of_header_sealed_subclass.m` | Declare every @interface in a @sealed hierarchy within the exact same FileID as its @sealed root @interface |
 
 ---
 

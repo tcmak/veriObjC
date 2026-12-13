@@ -246,6 +246,9 @@ for corpus_file in "$REPO_ROOT"/examples/banned/valid_objc_*.m; do
         valid_objc_spoofed_kit_def_macro.m)
             EXPECTED_DIAG="Non-canonical VeriObjC annotation spelling"
             ;;
+        valid_objc_out_of_header_sealed_subclass.m)
+            EXPECTED_DIAG="VeriObjC Violation: Out-of-file @sealed subclass"
+            ;;
         *)
             echo "[FAIL] Unmapped corpus file $base_name in Ban Registry!"
             exit 1
