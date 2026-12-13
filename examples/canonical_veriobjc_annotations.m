@@ -44,7 +44,6 @@ uint32_t canonical_apply_venue_spread(uint32_t px) {
 }
 
 // 5. @sealed / @final ObjC hierarchy using trailing method placement in @interface & @implementation
-__attribute__((objc_root_class))
 veriObjC(sealed)
 @interface CanonicalStageNode {
 @public

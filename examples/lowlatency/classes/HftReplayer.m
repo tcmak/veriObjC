@@ -1,14 +1,15 @@
 #include "../HftReplayer.h"
 
+@interface HftReplayer ()
+- (bool)bindJournalBounds:(const void *)journal_buf
+                      len:(size_t)journal_len veriObjC(cold);
+@end
+
 @implementation HftReplayer
 
-veriObjC(cold)
-static inline bool hft_replayer_bind_journal_bounds_(
-    HftReplayer *self,
-    const void *journal_buf,
-    size_t journal_len
-) {
-    if (!self || !journal_buf) {
+- (bool)bindJournalBounds:(const void *)journal_buf
+                      len:(size_t)journal_len veriObjC(cold) {
+    if (!journal_buf) {
         return false;
     }
     uint32_t rec_count = 0u;
@@ -48,7 +49,7 @@ static inline bool hft_replayer_bind_journal_bounds_(
 }
 
 - (bool)resetAtTick:(uint64_t)initial_ticks veriObjC(cold) {
-    if (!self->book || !self->replay_arena || !self->arena_mark) {
+    if (!self->replay_arena || !self->arena_mark) {
         return false;
     }
     veriobjc_stack_reset(self->replay_arena, self->arena_mark);
@@ -76,7 +77,7 @@ static inline bool hft_replayer_bind_journal_bounds_(
     __builtin_memset(out_state, 0, sizeof(*out_state));
     out_state->summary.last_tick = initial_ticks;
     self->working_state = out_state;
-    return hft_replayer_bind_journal_bounds_(self, journal_buf, journal_len);
+    return [self bindJournalBounds:journal_buf len:journal_len];
 }
 
 - (bool)prepareCheckpointJournal:(const void *)journal_buf
@@ -90,11 +91,11 @@ static inline bool hft_replayer_bind_journal_bounds_(
     // from the validated checkpoint VOBJ buffer prior to the first `applyRecord:` hydration.
     self->working_state              = io_working_state;
     self->hydrate_from_working_state = true;
-    return hft_replayer_bind_journal_bounds_(self, journal_buf, journal_len);
+    return [self bindJournalBounds:journal_buf len:journal_len];
 }
 
 - (bool)stepJournalRecord:(const struct veriobjc_journal_record_v1 *)rec veriObjC(cold) {
-    if (!rec || !self->book) {
+    if (!rec) {
         return false;
     }
     if (rec->source_kind == VJOURNAL_SRC_CHECKPOINT) {
@@ -152,7 +153,7 @@ static inline bool hft_replayer_bind_journal_bounds_(
 }
 
 - (bool)applyRecord:(const struct veriobjc_journal_record_v1 *)rec veriObjC(cold) {
-    if (!rec || !self->book) {
+    if (!rec) {
         return false;
     }
     if (self->hydrate_from_working_state) {
@@ -178,7 +179,7 @@ static inline bool hft_replayer_bind_journal_bounds_(
 }
 
 - (bool)buildFinalState:(struct hft_oo_persisted_state *)out_state veriObjC(cold) {
-    if (!out_state || !self->book) {
+    if (!out_state) {
         return false;
     }
     self->state_build_count++;

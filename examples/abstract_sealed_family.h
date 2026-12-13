@@ -10,7 +10,7 @@
 // ODR-identical LinkOnceODRLinkage __veriobjc_dispatch_AbstractPacketPolicy__scorePayload_len_
 // tag-switches with zero undefined _i_AbstractPacketPolicy__* symbol references.
 
-veriObjC(sealed) __attribute__((objc_root_class))
+veriObjC(sealed)
 @interface AbstractPacketPolicy
 - (uint32_t)scorePayload:(const uint8_t *)bytes
                      len:(uint32_t)len veriObjC(abstract, pure, nolatency);

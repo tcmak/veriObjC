@@ -17,7 +17,6 @@ veriObjC(sealed, final)
 @implementation OrderBatchItem
 @end
 
-__attribute__((objc_root_class))
 veriObjC(flat, sealed, final)
 @interface FlatOrderTag {
 @public

@@ -182,7 +182,6 @@ static inline uint32_t __vvector_u32_or_zero(const void *vec_obj, const uint32_t
 #define VVECTOR_GENERIC_CAPACITY 4u
 
 /// Sealed marker base class bounding `VVector<T : VVectorItem *>` type arguments (`VOBJC-META-002`); prefer `vvector_def` for general containers.
-__attribute__((objc_root_class))
 veriObjC(sealed)
 @interface VVectorItem {
 @public
@@ -191,7 +190,6 @@ veriObjC(sealed)
 @end
 
 /// Fixed-capacity-4 constrained `vgeneric` Objective-C class retained for `VG-001`..`VG-006` constraint coverage; use `vvector_def` for general containers.
-__attribute__((objc_root_class))
 veriObjC(sealed, final)
 __attribute__((annotate("objc_vvector:4")))
 @interface VVector<T : VVectorItem *> {

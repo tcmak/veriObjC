@@ -2,7 +2,6 @@
 // Valid stock Objective-C. Banned in VeriObjC: inheritance from NSObject.
 // Replacement: @owned freestanding classes.
 
-__attribute__((objc_root_class))
 @interface NSObject
 @end
 

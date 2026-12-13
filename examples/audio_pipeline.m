@@ -8,7 +8,6 @@ typedef struct {
 } AudioPacket;
 
 // Freestanding Objective-C root class protecting @private filter decay state
-__attribute__((objc_root_class))
 @interface AudioSynthesizer {
 @private
     float decay_factor;

@@ -86,6 +86,7 @@ FREESTANDING_CFLAGS=(
     -Wall
     -Wextra
     -Werror
+    -Wno-objc-root-class
 )
 
 PLUGIN_FLAGS=(
@@ -166,7 +167,6 @@ HFT_BAREMETAL_CLASS_SRCS=(
     "examples/lowlatency/classes/HftOrderBook.m"
     "examples/lowlatency/classes/HftLedger.m"
     "examples/lowlatency/classes/HftAuditChannel.m"
-    "examples/lowlatency/classes/HftPollable.m"
     "examples/lowlatency/classes/HftQuoteTimerPollable.m"
     "examples/lowlatency/classes/HftMarketDataRxPollable.m"
     "examples/lowlatency/classes/HftBatchAckPollable.m"

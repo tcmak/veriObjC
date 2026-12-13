@@ -30,6 +30,11 @@ public:
         CI.getDiagnostics().setSeverity(
             diag::warn_collection_expr_type, diag::Severity::Ignored, SourceLocation()
         );
+        // Task 7u.8.4: Root-ness is derived structurally from `!ID->getSuperClass()`
+        // without requiring ceremonial `__attribute__((objc_root_class))` annotations.
+        CI.getDiagnostics().setSeverity(
+            diag::warn_objc_root_class_missing, diag::Severity::Ignored, SourceLocation()
+        );
     }
 
     bool HandleTopLevelDecl(DeclGroupRef DG) override {

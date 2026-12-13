@@ -4,7 +4,6 @@
 #include "veriobjc_runtime.h"
 #include "rt/dispatch.h"
 
-__attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface CorpusSealedTarget {
 @public

@@ -1,5 +1,13 @@
 #include "../HftLedger.h"
 
+@interface HftLedger ()
+- (HftLedgerResult)appendSourceKind:(uint8_t)src_kind
+                           sourceId:(uint16_t)src_id
+                            payload:(const void *)payload
+                              bytes:(uint32_t)bytes
+                                 at:(vticks)now veriObjC(nolatency);
+@end
+
 @implementation HftLedger
 
 - (bool)initAtTick:(vticks)start_tick veriObjC(cold) {
@@ -23,17 +31,12 @@ veriObjC(steady_begin);
     return (self->journal.core.count + needed) <= self->journal.core.capacity;
 }
 
-// Private journal-append helper (hidden from `@interface HftLedger`; see LG-015).
-veriObjC(nolatency)
-static inline HftLedgerResult hft_ledger_append_source_(
-    HftLedger *self,
-    uint8_t src_kind,
-    uint16_t src_id,
-    const void *payload,
-    uint32_t bytes,
-    vticks now
-) {
-    if (!self || !payload) {
+- (HftLedgerResult)appendSourceKind:(uint8_t)src_kind
+                           sourceId:(uint16_t)src_id
+                            payload:(const void *)payload
+                              bytes:(uint32_t)bytes
+                                 at:(vticks)now veriObjC(nolatency) {
+    if (!payload) {
         return vresult_err(HftLedgerResult, HFT_LEDGER_ERR_INVALID_ARG);
     }
     if (vjournal_append_raw(&self->journal, now, src_kind, src_id, payload, bytes) != VJOURNAL_OK) {
@@ -49,8 +52,11 @@ static inline HftLedgerResult hft_ledger_append_source_(
     if (!raw_bytes || raw_len < HFT_WIRE_MIN_BYTES || raw_len > HFT_WIRE_MAX_BYTES) {
         return vresult_err(HftLedgerResult, HFT_LEDGER_ERR_INVALID_ARG);
     }
-    return hft_ledger_append_source_(
-        self, VJOURNAL_SRC_DMA_RING, HFT_JSRC_WIRE_RX, raw_bytes, raw_len, now);
+    return [self appendSourceKind:VJOURNAL_SRC_DMA_RING
+                         sourceId:HFT_JSRC_WIRE_RX
+                          payload:raw_bytes
+                            bytes:raw_len
+                               at:now];
 }
 
 - (HftLedgerResult)recordWireFrame:(const struct hft_wire_frame *)frame at:(vticks)now veriObjC(nolatency) {
@@ -63,14 +69,20 @@ static inline HftLedgerResult hft_ledger_append_source_(
 
 - (HftLedgerResult)recordTimerExpiry:(uint64_t)order_id at:(vticks)now veriObjC(nolatency) {
     struct hft_timer_expire_jrec jrec = { .order_id = order_id };
-    return hft_ledger_append_source_(
-        self, VJOURNAL_SRC_SPSC, HFT_JSRC_TIMER_EXPIRE, &jrec, (uint32_t)sizeof(jrec), now);
+    return [self appendSourceKind:VJOURNAL_SRC_SPSC
+                         sourceId:HFT_JSRC_TIMER_EXPIRE
+                          payload:&jrec
+                            bytes:(uint32_t)sizeof(jrec)
+                               at:now];
 }
 
 - (HftLedgerResult)recordBatchAcks:(uint32_t)ack_count at:(vticks)now veriObjC(nolatency) {
     struct hft_batch_ack_jrec jrec = { .ack_count = ack_count, ._pad = 0u };
-    HftLedgerResult res = hft_ledger_append_source_(
-        self, VJOURNAL_SRC_SPSC, HFT_JSRC_BATCH_ACK, &jrec, (uint32_t)sizeof(jrec), now);
+    HftLedgerResult res = [self appendSourceKind:VJOURNAL_SRC_SPSC
+                                        sourceId:HFT_JSRC_BATCH_ACK
+                                         payload:&jrec
+                                           bytes:(uint32_t)sizeof(jrec)
+                                              at:now];
     if (vresult_is_ok(res)) {
         // Satisfy linear vresult consumption (VOBJC-MEM-025); caller receives ack_count below.
         (void)vresult_unwrap_checked(res);

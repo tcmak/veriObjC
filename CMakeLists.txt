@@ -167,7 +167,6 @@ if(BUILD_TESTING)
         examples/lowlatency/classes/HftOrderBook.m
         examples/lowlatency/classes/HftLedger.m
         examples/lowlatency/classes/HftAuditChannel.m
-        examples/lowlatency/classes/HftPollable.m
         examples/lowlatency/classes/HftQuoteTimerPollable.m
         examples/lowlatency/classes/HftMarketDataRxPollable.m
         examples/lowlatency/classes/HftBatchAckPollable.m

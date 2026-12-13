@@ -1,6 +1,5 @@
 #include "veriobjc_runtime.h"
 
-__attribute__((objc_root_class))
 veriObjC(sealed)
 @interface MarketInstrument {
 @public
@@ -26,7 +25,6 @@ veriObjC(sealed, final)
 @implementation FuturesContract
 @end
 
-__attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface InstrumentVault<T : MarketInstrument *> {
 @private

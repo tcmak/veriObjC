@@ -16,7 +16,6 @@
 #include <sys0/time.h>
 #include <vstd/clock_sealed.h>
 
-__attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface LatencyProbe {
 @private

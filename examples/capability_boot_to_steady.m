@@ -25,7 +25,6 @@
 static uint8_t g_boot_arena_storage[1024] veriObjC(aligned(64));
 static uint8_t g_steady_scratch_storage[512] veriObjC(aligned(64));
 
-__attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface SteadyCapConsumer {
 @private

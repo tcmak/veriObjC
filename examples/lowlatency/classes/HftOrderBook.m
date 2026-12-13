@@ -27,15 +27,19 @@ static inline void hft_oo_accumulate_order_into_tob_(
 
 veriObjC(steady_end);
 
+@interface HftOrderBook ()
+- (struct hft_book_order *)slotAt:(uint32_t)idx veriObjC(nolatency);
+- (struct hft_book_order *)findActiveOrder:(uint64_t)order_id veriObjC(nolatency);
+- (struct hft_book_order *)findReclaimableSlot:(uint32_t *)out_idx veriObjC(nolatency);
+- (void)deactivateSlot:(struct hft_book_order *)ord veriObjC(nolatency);
+- (void)slideIdleTimerHorizon:(vticks)now veriObjC(nolatency);
+@end
+
 @implementation HftOrderBook
 
 veriObjC(steady_begin);
 
-veriObjC(nolatency)
-static inline struct hft_book_order *hft_book_slot_at_(
-    HftOrderBook *self,
-    uint32_t idx
-) {
+- (struct hft_book_order *)slotAt:(uint32_t)idx veriObjC(nolatency) {
     return (struct hft_book_order *)vblocklist_at(&self->orders, idx);
 }
 
@@ -51,15 +55,11 @@ struct hft_book_slot_cursor {
              .idx   = 0u, \
              .total = vblocklist_len(&(book_ptr)->orders) }; \
          cur_var.idx < cur_var.total && \
-         ((cur_var.ord = hft_book_slot_at_((book_ptr), cur_var.idx)) != (struct hft_book_order *)NULL || true); \
+         ((cur_var.ord = [(book_ptr) slotAt:cur_var.idx]) != (struct hft_book_order *)NULL || true); \
          ++cur_var.idx) \
         if (cur_var.ord != (struct hft_book_order *)NULL)
 
-veriObjC(nolatency)
-static inline struct hft_book_order *hft_book_find_active_order_(
-    HftOrderBook *self,
-    uint64_t order_id
-) {
+- (struct hft_book_order *)findActiveOrder:(uint64_t)order_id veriObjC(nolatency) {
     hft_book_for_each_slot_(self, cur) {
         if (cur.ord->active != 0u && cur.ord->order_id == order_id) {
             return cur.ord;
@@ -68,11 +68,7 @@ static inline struct hft_book_order *hft_book_find_active_order_(
     return (struct hft_book_order *)NULL;
 }
 
-veriObjC(nolatency)
-static inline struct hft_book_order *hft_book_find_reclaimable_slot_(
-    HftOrderBook *self,
-    uint32_t *out_idx
-) {
+- (struct hft_book_order *)findReclaimableSlot:(uint32_t *)out_idx veriObjC(nolatency) {
     hft_book_for_each_slot_(self, cur) {
         if (cur.ord->active == 0u) {
             *out_idx = cur.idx;
@@ -83,11 +79,7 @@ static inline struct hft_book_order *hft_book_find_reclaimable_slot_(
     return (struct hft_book_order *)NULL;
 }
 
-veriObjC(nolatency)
-static inline void hft_book_deactivate_slot_(
-    HftOrderBook *self,
-    struct hft_book_order *ord
-) {
+- (void)deactivateSlot:(struct hft_book_order *)ord veriObjC(nolatency) {
     if (ord->timer_slot != HFT_TIMER_NONE) {
         // Idempotent slot teardown: timer entry may already be inactive after wheel advance.
         (void)vtimer_wheel_cancel(&self->timers, ord->timer_slot);
@@ -96,11 +88,7 @@ static inline void hft_book_deactivate_slot_(
     ord->active = 0u;
 }
 
-veriObjC(nolatency)
-static inline void hft_book_slide_idle_timer_horizon_(
-    HftOrderBook *self,
-    vticks now
-) {
+- (void)slideIdleTimerHorizon:(vticks)now veriObjC(nolatency) {
     if (!vticks_lt(self->timers.core.now, now)) {
         return;
     }
@@ -145,15 +133,15 @@ veriObjC(steady_begin);
         (side != HFT_SIDE_BID && side != HFT_SIDE_ASK)) {
         return vresult_err(HftBookAddResult, HFT_BOOK_ERR_INVALID_ARG);
     }
-    if (hft_book_find_active_order_(self, add.order_id) != (struct hft_book_order *)NULL) {
+    if ([self findActiveOrder:add.order_id] != (struct hft_book_order *)NULL) {
         self->duplicate_id_adds++;
         return vresult_err(HftBookAddResult, HFT_BOOK_ERR_DUPLICATE_ID);
     }
 
     uint32_t target_idx = 0u;
-    struct hft_book_order *reuse_slot = hft_book_find_reclaimable_slot_(self, &target_idx);
+    struct hft_book_order *reuse_slot = [self findReclaimableSlot:&target_idx];
     if (reuse_slot) {
-        hft_book_deactivate_slot_(self, reuse_slot);
+        [self deactivateSlot:reuse_slot];
     } else if (target_idx >= HFT_OO_MAX_ORDERS) {
         self->capacity_rejected_adds++;
         return vresult_err(HftBookAddResult, HFT_BOOK_ERR_CAPACITY_FULL);
@@ -162,7 +150,7 @@ veriObjC(steady_begin);
     // Schedule any requested TTL before committing the slot so the book never holds a timerless order.
     uint32_t tslot = HFT_TIMER_NONE;
     if (add.ttl_ticks > 0ULL) {
-        hft_book_slide_idle_timer_horizon_(self, now);
+        [self slideIdleTimerHorizon:now];
         vdeadline dl = vdeadline_after(now, (vticks){ .raw = add.ttl_ticks });
         if (vtimer_wheel_schedule(&self->timers, target_idx, dl) != VTIMER_OK) {
             self->timer_refused_adds++;
@@ -198,7 +186,7 @@ veriObjC(steady_begin);
     if (mod.order_id == 0ULL || mod.qty_lots == 0u) {
         return vresult_err(HftBookOpResult, HFT_BOOK_ERR_INVALID_ARG);
     }
-    struct hft_book_order *ord = hft_book_find_active_order_(self, mod.order_id);
+    struct hft_book_order *ord = [self findActiveOrder:mod.order_id];
     if (!ord) {
         self->unknown_modify_count++;
         return vresult_err(HftBookOpResult, HFT_BOOK_ERR_NOT_FOUND);
@@ -214,12 +202,12 @@ veriObjC(steady_begin);
     if (cancel.order_id == 0ULL) {
         return vresult_err(HftBookOpResult, HFT_BOOK_ERR_INVALID_ARG);
     }
-    struct hft_book_order *ord = hft_book_find_active_order_(self, cancel.order_id);
+    struct hft_book_order *ord = [self findActiveOrder:cancel.order_id];
     if (!ord) {
         self->unknown_cancel_count++;
         return vresult_err(HftBookOpResult, HFT_BOOK_ERR_NOT_FOUND);
     }
-    hft_book_deactivate_slot_(self, ord);
+    [self deactivateSlot:ord];
     return vresult_ok(HftBookOpResult, 1u);
 }
 
@@ -227,7 +215,7 @@ veriObjC(steady_begin);
     if (trade.order_id == 0ULL || trade.price_ticks == 0u || trade.qty_lots == 0u) {
         return vresult_err(HftBookOpResult, HFT_BOOK_ERR_INVALID_ARG);
     }
-    struct hft_book_order *ord = hft_book_find_active_order_(self, trade.order_id);
+    struct hft_book_order *ord = [self findActiveOrder:trade.order_id];
     if (!ord) {
         self->unknown_trade_count++;
         return vresult_err(HftBookOpResult, HFT_BOOK_ERR_NOT_FOUND);
@@ -235,7 +223,7 @@ veriObjC(steady_begin);
     uint32_t fill = (trade.qty_lots < ord->qty_lots) ? trade.qty_lots : ord->qty_lots;
     ord->qty_lots -= fill;
     if (ord->qty_lots == 0u) {
-        hft_book_deactivate_slot_(self, ord);
+        [self deactivateSlot:ord];
     }
     self->traded_notional += (uint64_t)trade.price_ticks * (uint64_t)fill;
     return vresult_ok(HftBookOpResult, fill);
@@ -245,11 +233,11 @@ veriObjC(steady_begin);
     if (order_id == 0ULL) {
         return vresult_err(HftBookOpResult, HFT_BOOK_ERR_INVALID_ARG);
     }
-    struct hft_book_order *ord = hft_book_find_active_order_(self, order_id);
+    struct hft_book_order *ord = [self findActiveOrder:order_id];
     if (!ord) {
         return vresult_err(HftBookOpResult, HFT_BOOK_ERR_NOT_FOUND);
     }
-    hft_book_deactivate_slot_(self, ord);
+    [self deactivateSlot:ord];
     self->expired_count++;
     return vresult_ok(HftBookOpResult, 1u);
 }

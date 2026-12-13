@@ -9,7 +9,6 @@ typedef struct {
     uint16_t side;
 } ExecutionReport;
 
-__attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface ExecutionRouter {
 @private

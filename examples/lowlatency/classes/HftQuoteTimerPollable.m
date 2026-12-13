@@ -16,9 +16,6 @@
 veriObjC(steady_begin);
 
 - (HftPollResult)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency) {
-    if (!self->book || !self->ledger) {
-        return vresult_err(HftPollResult, HFT_POLL_ERR_INVALID_STATE);
-    }
     uint32_t cap = (budget <= HFT_OO_TIMER_POLL_BUDGET) ? budget : HFT_OO_TIMER_POLL_BUDGET;
     if (cap == 0u) {
         return vresult_ok(HftPollResult, 0u);

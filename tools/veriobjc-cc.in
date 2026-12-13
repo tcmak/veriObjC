@@ -121,6 +121,7 @@ PLUGIN_ARGS=()
 USER_ARGS=()
 HAS_STD_FLAG=0
 HAS_BLOCKS_FLAG=0
+HAS_ROOT_CLASS_WFLAG=0
 NO_CODEGEN=0
 NO_LINK=0
 NO_RT_LINK=0
@@ -180,6 +181,10 @@ while [ "$i" -le "$#" ]; do
             ;;
         -fblocks|-fno-blocks)
             HAS_BLOCKS_FLAG=1
+            USER_ARGS+=("$arg")
+            ;;
+        -Wobjc-root-class|-Wno-objc-root-class)
+            HAS_ROOT_CLASS_WFLAG=1
             USER_ARGS+=("$arg")
             ;;
         -E|-fsyntax-only|-M|-MM)
@@ -243,6 +248,9 @@ CMD+=("${SDK_INC_FLAGS[@]}")
 
 if [ "${#USER_ARGS[@]}" -gt 0 ]; then
     CMD+=("${USER_ARGS[@]}")
+fi
+if [ "$HAS_ROOT_CLASS_WFLAG" -eq 0 ]; then
+    CMD+=(-Wno-objc-root-class)
 fi
 
 if [ "$HAS_INPUT" -eq 1 ] && [ "$NO_LINK" -eq 0 ] && [ "$NO_RT_LINK" -eq 0 ]; then

@@ -211,12 +211,17 @@ def verify_single_file(
     inc_flags = build_include_flags(repo_root)
 
     if is_corpus:
+        # Task 7u.8.4: Root-ness is derived by VeriObjCPlugin (`!ID->getSuperClass()`) and
+        # `veriobjc-cc` passes `-Wno-objc-root-class` by default; stock-Clang macro-path corpus
+        # compile lines carry the same `-Wno-objc-root-class` flag now that `objc_root_class`
+        # is retired from headers and examples.
         stock_cmd = [
             clang_bin,
             "-std=gnu23",
             "-fblocks",
             "-fobjc-exceptions",
             "-Werror",
+            "-Wno-objc-root-class",
             *inc_flags,
             "-fsyntax-only",
             str(src_path),

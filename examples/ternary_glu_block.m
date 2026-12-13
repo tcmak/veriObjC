@@ -6,7 +6,6 @@
 vstream_def(ActivationStream512, int8_t, 512);
 vstream_def(PackedTernaryWeights512, uint8_t, 128);
 
-__attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface TernaryGLUBlock {
 @private

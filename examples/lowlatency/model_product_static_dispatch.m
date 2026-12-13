@@ -8,7 +8,6 @@
 #include "vstd/span.h"
 
 // 1. Sealed Model Hierarchy (`TickDynamicsModel`)
-__attribute__((objc_root_class))
 veriObjC(sealed)
 @interface TickDynamicsModel {
 @public
@@ -54,7 +53,6 @@ veriObjC(sealed, final)
 @end
 
 // 2. Sealed Product Hierarchy (`PayoffProduct`) — decoupled from concrete model!
-__attribute__((objc_root_class))
 veriObjC(sealed)
 @interface PayoffProduct {
 @public

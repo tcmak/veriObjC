@@ -1,5 +1,9 @@
 #include "../HftMarketDataRxPollable.h"
 
+@interface HftMarketDataRxPollable ()
+- (void)dropOldestTxIfFull veriObjC(nolatency);
+@end
+
 @implementation HftMarketDataRxPollable
 
 - (bool)initWithBook:(HftOrderBook *)book_obj
@@ -46,8 +50,7 @@ veriObjC(steady_begin);
 }
 
 // Explicit outbound market-data drop-oldest policy owned by `HftMarketDataRxPollable`.
-veriObjC(nolatency)
-static inline void hft_rx_drop_oldest_tx_if_full_(HftMarketDataRxPollable *self) {
+- (void)dropOldestTxIfFull veriObjC(nolatency) {
     if ((self->tx_ring.head - self->tx_ring.tail) >= self->tx_ring.ring_cap) {
         uint8_t discard[HFT_OO_DMA_FRAME_BYTES];
         uint32_t dlen = 0u;
@@ -61,7 +64,7 @@ static inline void hft_rx_drop_oldest_tx_if_full_(HftMarketDataRxPollable *self)
                          len:(uint32_t)raw_len
                           at:(vticks)now
                ioBookChanged:(bool *)io_changed veriObjC(nolatency) {
-    if (!raw_bytes || !io_changed || !self->book || !self->ledger || !self->audit) {
+    if (!raw_bytes || !io_changed) {
         return HFT_POLL_ERR_INVALID_STATE;
     }
     HftDecodeResult dec = hft_oo_parse_wire_bytes(raw_bytes, raw_len);
@@ -105,14 +108,11 @@ static inline void hft_rx_drop_oldest_tx_if_full_(HftMarketDataRxPollable *self)
 }
 
 - (bool)emitTopOfBookAt:(vticks)now veriObjC(nolatency) {
-    if (!self->book || !self->ledger) {
-        return false;
-    }
     struct hft_book_snapshot_v1 snap;
     if (![self->book computeSnapshot:&snap]) {
         return false;
     }
-    hft_rx_drop_oldest_tx_if_full_(self);
+    [self dropOldestTxIfFull];
     struct hft_tob_tick tob = {
         .emit_ticks     = now.raw,
         .best_bid_ticks = snap.best_bid_ticks,
@@ -124,9 +124,6 @@ static inline void hft_rx_drop_oldest_tx_if_full_(HftMarketDataRxPollable *self)
 }
 
 - (HftPollResult)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency) {
-    if (!self->book || !self->ledger || !self->audit) {
-        return vresult_err(HftPollResult, HFT_POLL_ERR_INVALID_STATE);
-    }
     uint32_t max_rx = (budget <= HFT_OO_RX_POLL_BUDGET) ? budget : HFT_OO_RX_POLL_BUDGET;
     uint32_t avail_rx = self->rx_ring.head - self->rx_ring.tail;
     if (max_rx == 0u || avail_rx == 0u) {

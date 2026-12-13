@@ -1,7 +1,6 @@
 #pragma once
 #include "hft_oo_types.h"
 
-__attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface HftOrderBook {
 @private

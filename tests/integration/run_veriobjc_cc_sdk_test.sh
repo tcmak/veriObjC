@@ -71,7 +71,6 @@ cat > "$TMP_WORK/sdk_dogfood.m" <<'EOF'
 #include <vstd/span.h>
 #include <synth_c99_frame.h>
 
-__attribute__((objc_root_class))
 veriObjC(sealed)
 @interface FrameStageNode {
 @public

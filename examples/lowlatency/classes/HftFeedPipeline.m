@@ -1,5 +1,9 @@
 #include "../HftFeedPipeline.h"
 
+@interface HftFeedPipeline ()
+- (void)stampLedgerSummary:(struct hft_book_snapshot_v1 *)summary veriObjC(nolatency);
+@end
+
 @implementation HftFeedPipeline
 
 - (bool)bootWithParts:(struct hft_oo_pipeline_parts)parts
@@ -59,23 +63,14 @@ veriObjC(steady_begin);
 
 - (HftStepResult)enqueueWireBytes:(const uint8_t *)raw_bytes
                               len:(uint32_t)raw_len veriObjC(nolatency) {
-    if (!self->rx_poll) {
-        return vresult_err(HftStepResult, HFT_POLL_ERR_INVALID_STATE);
-    }
     return [self->rx_poll enqueueWireBytes:raw_bytes len:raw_len];
 }
 
 - (HftStepResult)enqueueWireFrame:(struct hft_wire_frame)frame veriObjC(nolatency) {
-    if (!self->rx_poll) {
-        return vresult_err(HftStepResult, HFT_POLL_ERR_INVALID_STATE);
-    }
     return [self->rx_poll enqueueWireFrame:frame];
 }
 
 - (HftStepResult)stepSteady veriObjC(nolatency) {
-    if (!self->runloop || !self->clock_obj) {
-        return vresult_err(HftStepResult, HFT_POLL_ERR_INVALID_STATE);
-    }
     return [self->runloop stepAt:[self->clock_obj now]
                            trace:(struct vrunloop_step_result *)NULL];
 }
@@ -101,69 +96,59 @@ veriObjC(steady_begin);
 }
 
 - (uint32_t)rejectedAddCount veriObjC(nolatency) {
-    return self->book ? [self->book rejectedAddCount] : 0u;
+    return [self->book rejectedAddCount];
 }
 
 - (uint32_t)capacityRejectedAddCount veriObjC(nolatency) {
-    return self->book ? [self->book capacityRejectedAddCount] : 0u;
+    return [self->book capacityRejectedAddCount];
 }
 
 - (uint32_t)timerRefusedAddCount veriObjC(nolatency) {
-    return self->book ? [self->book timerRefusedAddCount] : 0u;
+    return [self->book timerRefusedAddCount];
 }
 
 - (uint32_t)duplicateIdAddCount veriObjC(nolatency) {
-    return self->book ? [self->book duplicateIdAddCount] : 0u;
+    return [self->book duplicateIdAddCount];
 }
 
 - (uint32_t)unknownModifyCount veriObjC(nolatency) {
-    return self->book ? [self->book unknownModifyCount] : 0u;
+    return [self->book unknownModifyCount];
 }
 
 - (uint32_t)unknownCancelCount veriObjC(nolatency) {
-    return self->book ? [self->book unknownCancelCount] : 0u;
+    return [self->book unknownCancelCount];
 }
 
 - (uint32_t)unknownTradeCount veriObjC(nolatency) {
-    return self->book ? [self->book unknownTradeCount] : 0u;
+    return [self->book unknownTradeCount];
 }
 
 - (uint32_t)droppedTobTickCount veriObjC(nolatency) {
-    return self->rx_poll ? [self->rx_poll droppedTobTickCount] : 0u;
+    return [self->rx_poll droppedTobTickCount];
 }
 
 - (uint64_t)coldPersistedLots veriObjC(pure, nolatency) {
-    return self->audit ? [self->audit coldPersistedLots] : 0ULL;
+    return [self->audit coldPersistedLots];
 }
 
-veriObjC(nolatency)
-static inline void hft_pipeline_stamp_ledger_summary_(
-    HftLedger *ledger,
-    struct hft_book_snapshot_v1 *summary
-) {
-    summary->last_tick     = [ledger lastEventTick];
-    summary->acked_batches = [ledger ackedBatches];
+- (void)stampLedgerSummary:(struct hft_book_snapshot_v1 *)summary veriObjC(nolatency) {
+    summary->last_tick     = [self->ledger lastEventTick];
+    summary->acked_batches = [self->ledger ackedBatches];
 }
 
 - (bool)capturePersistedState:(struct hft_oo_persisted_state *)out_state veriObjC(nolatency) {
-    if (!out_state || !self->runloop || !self->book || !self->ledger) {
+    if (!out_state || ![self->book buildPersistedState:out_state]) {
         return false;
     }
-    if (![self->book buildPersistedState:out_state]) {
-        return false;
-    }
-    hft_pipeline_stamp_ledger_summary_(self->ledger, &out_state->summary);
+    [self stampLedgerSummary:&out_state->summary];
     return true;
 }
 
 - (bool)computeSnapshot:(struct hft_book_snapshot_v1 *)out_snap veriObjC(nolatency) {
-    if (!out_snap || !self->runloop || !self->book || !self->ledger) {
+    if (!out_snap || ![self->book computeSnapshot:out_snap]) {
         return false;
     }
-    if (![self->book computeSnapshot:out_snap]) {
-        return false;
-    }
-    hft_pipeline_stamp_ledger_summary_(self->ledger, out_snap);
+    [self stampLedgerSummary:out_snap];
     return true;
 }
 
@@ -187,7 +172,7 @@ static inline void hft_pipeline_stamp_ledger_summary_(
                          cap:(size_t)out_cap
                      written:(size_t *)out_written
                          seq:(uint64_t *)out_checkpoint_seq veriObjC(nolatency) {
-    if (!out_state_vobj || !out_written || !self->ledger || !self->clock_obj) {
+    if (!out_state_vobj || !out_written) {
         return false;
     }
     struct hft_oo_persisted_state st;
@@ -211,7 +196,7 @@ static inline void hft_pipeline_stamp_ledger_summary_(
 - (bool)exportJournalVobj:(void *)out_buf
                       cap:(size_t)out_cap
                   written:(size_t *)out_written veriObjC(nolatency) {
-    if (!out_buf || !out_written || !self->runloop || !self->ledger) {
+    if (!out_buf || !out_written) {
         return false;
     }
     return [self->ledger exportJournalVobj:out_buf cap:out_cap written:out_written];
@@ -221,7 +206,7 @@ veriObjC(steady_end);
 
 - (bool)drainColdAuditWithWait:(struct hft_oo_cold_wait_config *)wait_cfg
                     outDrained:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking) {
-    if (!out_drained || !self->runloop || !self->audit) {
+    if (!out_drained) {
         return false;
     }
     return [self->audit drainColdWithWait:wait_cfg outDrained:out_drained];

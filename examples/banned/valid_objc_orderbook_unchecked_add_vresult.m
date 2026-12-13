@@ -9,7 +9,6 @@
 
 vresult_def(CorpusBookAddResult, uint32_t, uint32_t);
 
-__attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface CorpusOrderBook {
 @private

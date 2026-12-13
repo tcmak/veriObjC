@@ -14,7 +14,6 @@
 // #include <veriobjc_runtime.h>
 // #include <vstd/runloop_sealed.h>
 //
-// __attribute__((objc_root_class))
 // veriObjC(sealed)
 // @interface DemoPollable
 // - (vrunloop_poll_result_t)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency);
@@ -56,7 +55,6 @@ vresult_def(vrunloop_sealed_step_result_t, uint32_t, uint32_t);
         (N) >= 1u && (N) <= VRUNLOOP_MAX_POLLABLES_TRACE, \
         "vrunloop_sealed_def capacity N must be in [1, VRUNLOOP_MAX_POLLABLES_TRACE]"); \
     vspan_def(VERIOBJC_CONCAT(Name, _PollableSpan_), BaseClass *); \
-    __attribute__((objc_root_class)) \
     veriObjC(sealed, final) \
     @interface Name { \
     @private \

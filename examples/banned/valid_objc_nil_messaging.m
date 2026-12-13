@@ -2,7 +2,6 @@
 // Valid stock Objective-C (returns 0/nil silently). Banned in VeriObjC: nil messaging on unproven pointer.
 // Replacement: vvariant for optional absence; proven non-null pointers via contracts.
 
-__attribute__((objc_root_class))
 @interface TelemetryProbe
 - (int)readCounter;
 @end

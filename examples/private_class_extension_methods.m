@@ -20,7 +20,7 @@ struct veriObjC(flat) bracket_slot {
     uint8_t pad[3];
 };
 
-veriObjC(sealed, final) __attribute__((objc_root_class))
+veriObjC(sealed, final)
 @interface BracketOrderBook {
 @private
     struct bracket_slot slots[8];

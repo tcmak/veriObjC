@@ -1,6 +1,5 @@
 #include "veriobjc_runtime.h"
 
-__attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface SignalTap {
 @private
@@ -22,7 +21,6 @@ veriObjC(sealed, final)
 }
 @end
 
-__attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface FirFilterBank {
 @private

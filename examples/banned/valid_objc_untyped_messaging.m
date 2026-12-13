@@ -2,7 +2,6 @@
 // Valid stock Objective-C. Banned in VeriObjC: untyped / dynamic receiver messaging.
 // Replacement: Nominal closed-world devirtualization.
 
-__attribute__((objc_root_class))
 @interface UntypedDispatcher
 - (int)ping;
 @end

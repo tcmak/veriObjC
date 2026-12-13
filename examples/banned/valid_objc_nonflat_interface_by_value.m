@@ -3,7 +3,6 @@
 #include "veriobjc_runtime.h"
 #include "vstd/vector.h"
 
-__attribute__((objc_root_class))
 @interface UnsealedPacket {
 @public
     uint32_t seq;

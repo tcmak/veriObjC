@@ -16,7 +16,6 @@ veriObjC(sealed)
 - (int32_t)processNextSample:(SynthState *)state;
 @end
 
-__attribute__((objc_root_class))
 veriObjC(sealed)
 @interface AudioNode <AudioProcessorProtocol> {
 @public

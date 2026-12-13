@@ -10,10 +10,9 @@
 // `LinkOnceODRLinkage` `__veriobjc_dispatch_HftPollable__poll_budget_` tag-switches
 // and closed-world `VOBJC-MEM-031` effect checks.
 
-__attribute__((objc_root_class))
 veriObjC(sealed)
 @interface HftPollable
-- (HftPollResult)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency);
+- (HftPollResult)poll:(vticks)now budget:(uint32_t)budget veriObjC(abstract, nolatency);
 @end
 
 veriObjC(sealed, final)

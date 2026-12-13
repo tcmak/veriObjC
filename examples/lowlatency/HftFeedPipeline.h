@@ -21,7 +21,6 @@ struct hft_oo_pipeline_parts {
     HftBatchAckPollable     *ack_poll;
 };
 
-__attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface HftFeedPipeline {
 @private

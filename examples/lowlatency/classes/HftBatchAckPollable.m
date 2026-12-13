@@ -16,9 +16,6 @@
 veriObjC(steady_begin);
 
 - (HftPollResult)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency) {
-    if (!self->audit || !self->ledger) {
-        return vresult_err(HftPollResult, HFT_POLL_ERR_INVALID_STATE);
-    }
     uint32_t cap = (budget <= HFT_OO_ACK_POLL_BUDGET) ? budget : HFT_OO_ACK_POLL_BUDGET;
     uint32_t pending = [self->audit pendingCompletionCount];
     if (cap == 0u || pending == 0u) {

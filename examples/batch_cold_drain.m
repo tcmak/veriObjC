@@ -41,7 +41,6 @@ static bool persist_log_entry(const void *req_raw, void *ack_raw, void *ctx) {
     return true;
 }
 
-__attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface AuditLogBatchCoordinator {
 @private

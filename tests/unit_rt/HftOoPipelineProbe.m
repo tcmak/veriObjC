@@ -110,17 +110,28 @@ bool hft_oo_probe_unoverridden_pollable_fails_closed(
     if (!out_poll_returned_err || !out_poll_err_code || !out_runloop_step_rejected) {
         return false;
     }
-    static uint8_t arena_mem[1024] veriObjC(aligned(64));
+    static uint8_t arena_mem[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
     struct veriobjc_stack arena;
     veriobjc_stack_init(&arena, arena_mem, sizeof(arena_mem));
 
-    HftPollable *sub =
-        veriobjc_alloc_sealed(HftPollable, &arena);
+    HftOrderBook *book = veriobjc_alloc_sealed(HftOrderBook, &arena);
+    HftLedger *ledger = veriobjc_alloc_sealed(HftLedger, &arena);
+    HftQuoteTimerPollable *timer_poll =
+        veriobjc_alloc_sealed(HftQuoteTimerPollable, &arena);
     HftPollableRunloop *rl =
         veriobjc_alloc_sealed(HftPollableRunloop, &arena);
-    if (!sub || !rl) {
+    if (!book || !ledger || !timer_poll || !rl) {
         return false;
     }
+    if (![book initWithArena:&arena startTick:(vticks){ .raw = 100ULL }] ||
+        ![ledger initAtTick:(vticks){ .raw = 100ULL }] ||
+        ![timer_poll initWithBook:book ledger:ledger]) {
+        return false;
+    }
+    // `HftPollable` is abstract (`VOBJC-DYN-021`, cannot be instantiated directly);
+    // corrupt the 16-bit prefix tag to exercise synthesized fail-closed `DefaultBB` dispatch.
+    (((struct veriobjc_sealed_header *)timer_poll) - 1)->type_tag = 0x7FFFu;
+    HftPollable *sub = timer_poll;
     if (![rl initAtTick:(vticks){ .raw = 100ULL }] ||
         ![rl registerPollable:sub budget:4u]) {
         return false;
@@ -921,16 +932,23 @@ bool hft_oo_probe_sweep_b8_error_protocol(struct hft_oo_probe_b8_report *out_rep
     __builtin_memset(out_rep, 0, sizeof(*out_rep));
 
     {
-        static uint8_t arena_mem[1024] veriObjC(aligned(64));
+        static uint8_t arena_mem[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
         struct veriobjc_stack arena;
         veriobjc_stack_init(&arena, arena_mem, sizeof(arena_mem));
-        HftPollable *sub =
-            veriobjc_alloc_sealed(HftPollable, &arena);
+        HftOrderBook *book = veriobjc_alloc_sealed(HftOrderBook, &arena);
+        HftLedger *ledger = veriobjc_alloc_sealed(HftLedger, &arena);
+        HftQuoteTimerPollable *timer_poll =
+            veriobjc_alloc_sealed(HftQuoteTimerPollable, &arena);
         HftPollableRunloop *rl =
             veriobjc_alloc_sealed(HftPollableRunloop, &arena);
-        if (!sub || !rl) {
+        if (!book || !ledger || !timer_poll || !rl ||
+            ![book initWithArena:&arena startTick:(vticks){ .raw = 100ULL }] ||
+            ![ledger initAtTick:(vticks){ .raw = 100ULL }] ||
+            ![timer_poll initWithBook:book ledger:ledger]) {
             return false;
         }
+        (((struct veriobjc_sealed_header *)timer_poll) - 1)->type_tag = 0x7FFFu;
+        HftPollable *sub = timer_poll;
         if (![rl initAtTick:(vticks){ .raw = 100ULL }] ||
             ![rl registerPollable:sub budget:4u]) {
             return false;

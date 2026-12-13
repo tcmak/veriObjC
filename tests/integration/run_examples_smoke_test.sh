@@ -81,11 +81,47 @@ if grep -rn --exclude="run_examples_smoke_test.sh" "feed_book_pipeline_compat_v1
         "$REPO_ROOT/sys0" "$REPO_ROOT/hw" "$REPO_ROOT/host"
     exit 1
 fi
+if [ -e "$REPO_ROOT/examples/lowlatency/classes/HftPollable.m" ]; then
+    echo "[FAIL] examples/lowlatency/classes/HftPollable.m must remain retired (HftPollable is abstract under LG-014 / Task 7u.8.4)"
+    exit 1
+fi
+ABS_HFT_POLLABLE_SRC="$TMP_HFT_CLASSES_DIR/reject_alloc_abstract_hft_pollable.m"
+cat > "$ABS_HFT_POLLABLE_SRC" <<'EOF'
+#include "HftPollable.h"
+int main(void) {
+    uint8_t mem[256] veriObjC(aligned(64));
+    struct veriobjc_stack arena;
+    veriobjc_stack_init(&arena, mem, sizeof(mem));
+    HftPollable *p = veriobjc_alloc_sealed(HftPollable, &arena);
+    return p != (HftPollable *)0 ? 0 : 1;
+}
+EOF
+if ABS_HFT_ERR=$(clang-23 -std=gnu23 -O2 -Werror -Wno-objc-root-class -fblocks \
+    -Xclang -load -Xclang "$PLUGIN_PATH" \
+    -Xclang -add-plugin -Xclang veriobjc-check \
+    -fpass-plugin="$PLUGIN_PATH" \
+    -I"$REPO_ROOT/examples/lowlatency" \
+    -I"$REPO_ROOT/rt/include" \
+    -I"$REPO_ROOT/vstd/include" \
+    -I"$REPO_ROOT/sys0/include" \
+    -I"$REPO_ROOT/hw/include" \
+    -I"$REPO_ROOT/host/include" \
+    -c "$ABS_HFT_POLLABLE_SRC" \
+    -o "$TMP_HFT_CLASSES_DIR/reject_alloc_abstract_hft_pollable.o" 2>&1); then
+    echo "[FAIL] Expected veriobjc_alloc_sealed(HftPollable, &arena) to be rejected at compile time (VOBJC-DYN-021)"
+    exit 1
+fi
+if ! printf '%s\n' "$ABS_HFT_ERR" | grep -q '\[VOBJC-DYN-021\]'; then
+    echo "[FAIL] Expected [VOBJC-DYN-021] when allocating abstract HftPollable, got:"
+    echo "$ABS_HFT_ERR"
+    exit 1
+fi
+echo "[PASS] Abstract HftPollable allocation rejected at compile time with [VOBJC-DYN-021]."
+
 HFT_OO_CLASS_NAMES=(
     "HftOrderBook"
     "HftLedger"
     "HftAuditChannel"
-    "HftPollable"
     "HftQuoteTimerPollable"
     "HftMarketDataRxPollable"
     "HftBatchAckPollable"

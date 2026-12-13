@@ -2,7 +2,6 @@
 // Valid stock Objective-C. Banned in VeriObjC: deferred dynamic dispatch (performSelector:).
 // Replacement: Direct calls or static task DAG.
 
-__attribute__((objc_root_class))
 @interface TimerTarget
 - (void)performSelector:(SEL)aSelector;
 @end

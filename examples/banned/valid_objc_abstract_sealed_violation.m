@@ -8,7 +8,7 @@
 #include <stdalign.h>
 #include <stdint.h>
 
-veriObjC(sealed) __attribute__((objc_root_class))
+veriObjC(sealed)
 @interface CorpusAbstractPollStage
 - (uint32_t)pollBudget:(uint32_t)budget veriObjC(abstract, nolatency);
 @end

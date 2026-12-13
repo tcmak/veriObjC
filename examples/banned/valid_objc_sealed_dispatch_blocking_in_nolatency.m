@@ -7,7 +7,6 @@
 
 extern long read(int fd, void *buf, size_t count);
 
-__attribute__((objc_root_class))
 veriObjC(sealed)
 @interface CorpusPollable {
 @public

@@ -709,7 +709,6 @@ static uint32_t run_single_step(SteadyLoop2 *loop) {
 #include <veriobjc_runtime.h>
 #include <vstd/runloop_sealed.h>
 
-__attribute__((objc_root_class))
 veriObjC(sealed)
 @interface DemoPollable
 - (vrunloop_poll_result_t)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency);

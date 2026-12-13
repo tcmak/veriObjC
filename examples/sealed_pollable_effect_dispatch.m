@@ -17,7 +17,6 @@
 
 vresult_def(DemoPollResult, uint32_t, uint32_t);
 
-__attribute__((objc_root_class))
 veriObjC(sealed)
 @interface DemoPollable
 - (DemoPollResult)pollAtTick:(uint64_t)now budget:(uint32_t)max_work veriObjC(nolatency);

@@ -32,7 +32,6 @@ vtimer_wheel_def(HeartbeatWheel, 4, 2, 8);
 #define ENGINE_POLL_BATCH_CAP        4u
 #define ENGINE_POLL_ERR_DRAIN_FAILED 2u
 
-__attribute__((objc_root_class))
 veriObjC(sealed)
 @interface EnginePollable
 - (vrunloop_poll_result_t)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency);

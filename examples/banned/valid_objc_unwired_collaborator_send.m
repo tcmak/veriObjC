@@ -10,7 +10,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-veriObjC(sealed, final) __attribute__((objc_root_class))
+veriObjC(sealed, final)
 @interface CorpusClockDep {
 @private
     uint64_t now_tick;
@@ -28,7 +28,7 @@ veriObjC(sealed, final) __attribute__((objc_root_class))
 }
 @end
 
-veriObjC(sealed, final) __attribute__((objc_root_class))
+veriObjC(sealed, final)
 @interface CorpusUnwiredRunner {
 @private
     CorpusClockDep *clock_dep;

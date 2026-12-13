@@ -17,8 +17,10 @@ for corpus_file in "$REPO_ROOT"/examples/banned/valid_objc_*.m; do
     base_name=$(basename "$corpus_file")
     echo "[RUN] Ban Corpus File: $base_name"
 
-    # Direction 1: Must compile 100% cleanly under stock Clang 23 (-Werror)
-    STOCK_OUT=$(clang-23 -std=gnu23 -fblocks -fobjc-exceptions -Werror \
+    # Direction 1: Must compile 100% cleanly under stock Clang 23 (-Werror).
+    # Note (Task 7u.8.4): -Wno-objc-root-class mirrors veriobjc-cc's compiler-derived
+    # `!ID->getSuperClass()` root-class rule after retiring __attribute__((objc_root_class)).
+    STOCK_OUT=$(clang-23 -std=gnu23 -fblocks -fobjc-exceptions -Werror -Wno-objc-root-class \
                          -I"$REPO_ROOT/rt/include" -I"$REPO_ROOT/vstd/include" -I"$REPO_ROOT/sys0/include" -I"$REPO_ROOT/host/include" \
                          -isystem "$REPO_ROOT/tests/plugin/isystem_ext" \
                          -fsyntax-only "$corpus_file" 2>&1) || {

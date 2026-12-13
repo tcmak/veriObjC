@@ -19,7 +19,6 @@
 
 static vcore_set g_steady_cores;
 
-__attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface SteadyTickScorer {
 @private

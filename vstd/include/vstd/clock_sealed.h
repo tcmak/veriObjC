@@ -30,7 +30,6 @@
 #ifdef __OBJC__
 
 /// Sealed base clock interface exposing `-[VClock now]` (`veriObjC(nolatency)`) for static `type_tag` dispatch.
-__attribute__((objc_root_class))
 veriObjC(sealed)
 @interface VClock
 - (vticks)now veriObjC(nolatency);

@@ -2,7 +2,6 @@
 // Valid stock Objective-C. Banned in VeriObjC: key-value coding/observation.
 // Replacement: @reflect compile-time field offsets and vweak observation.
 
-__attribute__((objc_root_class))
 @interface SynthPatch
 - (void)setValue:(const char *)value forKey:(const char *)key;
 @end

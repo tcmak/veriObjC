@@ -4,7 +4,6 @@
 #include "veriobjc_runtime.h"
 #include <stdint.h>
 
-__attribute__((objc_root_class))
 @interface UnsealedSynthBase {
 @public
     int32_t base_gain;

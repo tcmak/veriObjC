@@ -12,7 +12,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-veriObjC(sealed, final) __attribute__((objc_root_class))
+veriObjC(sealed, final)
 @interface WiringStepClock {
 @private
     uint64_t tick;
@@ -36,7 +36,7 @@ veriObjC(steady_begin);
 veriObjC(steady_end);
 @end
 
-veriObjC(sealed, final) __attribute__((objc_root_class))
+veriObjC(sealed, final)
 @interface WiringQuoteBook {
 @private
     uint32_t best_bid;
@@ -64,7 +64,7 @@ veriObjC(steady_begin);
 veriObjC(steady_end);
 @end
 
-veriObjC(sealed, final) __attribute__((objc_root_class))
+veriObjC(sealed, final)
 @interface WiringOptionalTap {
 @private
     uint32_t observed_events;
@@ -84,7 +84,7 @@ veriObjC(steady_begin);
 veriObjC(steady_end);
 @end
 
-veriObjC(sealed, final) __attribute__((objc_root_class))
+veriObjC(sealed, final)
 @interface WiredQuoteCoordinator {
 @private
     WiringStepClock              *clock_dep;

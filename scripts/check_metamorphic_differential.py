@@ -489,12 +489,14 @@ def check_negative_variant(
         src_p.write_text(variant_src, encoding="utf-8")
 
         if is_corpus:
+            # -Wno-objc-root-class mirrors veriobjc-cc's compiler-derived root-class rule (Task 7u.8.4)
             stock_cmd = [
                 clang_bin,
                 "-std=gnu23",
                 "-fblocks",
                 "-fobjc-exceptions",
                 "-Werror",
+                "-Wno-objc-root-class",
                 *inc_flags,
                 "-fsyntax-only",
                 str(src_p),
@@ -712,7 +714,6 @@ HFT_OO_CLASS_REL_PATHS: list[str] = [
     "examples/lowlatency/classes/HftOrderBook.m",
     "examples/lowlatency/classes/HftLedger.m",
     "examples/lowlatency/classes/HftAuditChannel.m",
-    "examples/lowlatency/classes/HftPollable.m",
     "examples/lowlatency/classes/HftQuoteTimerPollable.m",
     "examples/lowlatency/classes/HftMarketDataRxPollable.m",
     "examples/lowlatency/classes/HftBatchAckPollable.m",

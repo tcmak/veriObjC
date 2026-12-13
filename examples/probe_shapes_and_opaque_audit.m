@@ -24,7 +24,6 @@ struct veriObjC(flat) RawQuoteSample {
     int32_t  delta_ticks;
 };
 
-__attribute__((objc_root_class))
 veriObjC(sealed)
 @interface QuoteFilterStage {
 @public
@@ -76,7 +75,6 @@ veriObjC(steady_end);
 
 @end
 
-__attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface QuoteBatchEvaluator {
 @private

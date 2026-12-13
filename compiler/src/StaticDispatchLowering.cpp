@@ -1,5 +1,6 @@
 #include "veriobjc/VeriObjCVisitor.h"
 
+#include <clang/AST/RecordLayout.h>
 #include <llvm/ADT/STLExtras.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
@@ -13,6 +14,7 @@
 #include <llvm/Passes/PassBuilder.h>
 #include <llvm/Support/raw_ostream.h>
 #include <algorithm>
+#include <optional>
 #include <set>
 
 using namespace clang;
@@ -28,6 +30,11 @@ std::string mangleSelString(llvm::StringRef SelStr) {
     return Out;
 }
 
+struct SealedVResultErrLayout {
+    uint64_t TotalBytes = 0;
+    uint64_t ErrOffsetBytes = 0;
+};
+
 struct SealedClassRecord {
     std::string Name;
     std::string SuperName;
@@ -40,6 +47,8 @@ struct SealedClassRecord {
     llvm::StringMap<std::string> DeclaredClassMethods;
     llvm::StringMap<std::string> ImplementedInstanceMethods;
     llvm::StringMap<std::string> ImplementedClassMethods;
+    llvm::StringMap<SealedVResultErrLayout> InstanceMethodVResultErrLayout;
+    llvm::StringMap<SealedVResultErrLayout> ClassMethodVResultErrLayout;
     std::set<std::string> PrivateExtensionMethodSyms;
 };
 
@@ -324,9 +333,80 @@ public:
             llvm::BasicBlock *TagBB = llvm::BasicBlock::Create(Ctx, "read.tag", DispFn);
             llvm::BasicBlock *DefaultBB = llvm::BasicBlock::Create(Ctx, "sw.default", DispFn);
 
+            std::optional<SealedVResultErrLayout> VResErrLayout;
+            {
+                std::string Cur = StaticClass.str();
+                std::set<std::string> Seen;
+                while (!Cur.empty() && Seen.insert(Cur).second) {
+                    auto It = Classes.find(Cur);
+                    if (It == Classes.end()) break;
+                    const auto &LMap = IsInstance ? It->second.InstanceMethodVResultErrLayout
+                                                  : It->second.ClassMethodVResultErrLayout;
+                    auto LIt = LMap.find(SelStr);
+                    if (LIt != LMap.end()) {
+                        VResErrLayout = LIt->second;
+                        break;
+                    }
+                    Cur = It->second.SuperName;
+                }
+            }
+
+            auto buildVResultFailClosedConst = [&]() -> llvm::Constant * {
+                if (!VResErrLayout.has_value() || RetTy->isVoidTy()) return nullptr;
+                const uint64_t ErrOff = VResErrLayout->ErrOffsetBytes;
+                if (auto *ST = llvm::dyn_cast<llvm::StructType>(RetTy)) {
+                    if (ST->getNumElements() == 2 && ST->getElementType(0)->isIntegerTy(64)) {
+                        if (ST->getElementType(1)->isIntegerTy(32) && ErrOff == 8u) {
+                            return llvm::ConstantStruct::get(
+                                ST,
+                                {llvm::ConstantInt::get(ST->getElementType(0), 0),
+                                 llvm::ConstantInt::get(ST->getElementType(1), 1)});
+                        }
+                        if (ST->getElementType(1)->isIntegerTy(64) && (ErrOff == 8u || ErrOff == 12u)) {
+                            uint64_t Word1 = 1ULL << ((ErrOff - 8u) * 8u);
+                            return llvm::ConstantStruct::get(
+                                ST,
+                                {llvm::ConstantInt::get(ST->getElementType(0), 0),
+                                 llvm::ConstantInt::get(ST->getElementType(1), Word1)});
+                        }
+                    }
+                } else if (auto *AT = llvm::dyn_cast<llvm::ArrayType>(RetTy)) {
+                    if (AT->getElementType()->isIntegerTy(64)) {
+                        uint64_t WordIdx = ErrOff / 8u;
+                        uint64_t Shift = (ErrOff % 8u) * 8u;
+                        if (WordIdx < AT->getNumElements() && Shift <= 32u) {
+                            llvm::SmallVector<llvm::Constant *, 4> Words;
+                            for (uint64_t i = 0; i < AT->getNumElements(); ++i) {
+                                Words.push_back(llvm::ConstantInt::get(
+                                    AT->getElementType(), i == WordIdx ? (1ULL << Shift) : 0ULL));
+                            }
+                            return llvm::ConstantArray::get(AT, Words);
+                        }
+                    }
+                } else if (RetTy->isIntegerTy(64) && ErrOff == 4u) {
+                    return llvm::ConstantInt::get(RetTy, 1ULL << 32u);
+                } else if (RetTy->isIntegerTy(128) && ErrOff <= 12u) {
+                    llvm::APInt Val(128, 1);
+                    Val <<= static_cast<unsigned>(ErrOff * 8u);
+                    return llvm::ConstantInt::get(Ctx, Val);
+                }
+                return nullptr;
+            };
+
             auto emitReturnZeroOrVoid = [&](llvm::IRBuilder<> &B) {
+                if (HasSRet && VResErrLayout.has_value()) {
+                    llvm::Value *SRetPtr = DispFn->getArg(0);
+                    B.CreateMemSet(SRetPtr, B.getInt8(0), VResErrLayout->TotalBytes, llvm::Align(1));
+                    llvm::Value *ErrPtr = B.CreateInBoundsGEP(
+                        llvm::Type::getInt8Ty(Ctx), SRetPtr, B.getInt64(VResErrLayout->ErrOffsetBytes));
+                    B.CreateAlignedStore(B.getInt32(1), ErrPtr, llvm::Align(1));
+                    B.CreateRetVoid();
+                    return;
+                }
                 if (RetTy->isVoidTy()) {
                     B.CreateRetVoid();
+                } else if (llvm::Constant *FailClosed = buildVResultFailClosedConst()) {
+                    B.CreateRet(FailClosed);
                 } else {
                     B.CreateRet(llvm::Constant::getNullValue(RetTy));
                 }
@@ -802,7 +882,39 @@ bool VeriObjCVisitor::VisitObjCInterfaceDecl(ObjCInterfaceDecl *D) {
     Rec.IsFinal = Rec.IsFinal || isFinalClass(D);
     Rec.TypeTag = computeVeriObjCTypeTag(D->getName());
     for (const ObjCMethodDecl *MD : D->methods()) {
-        if (!MD || MD->isImplicit() || isAbstractMethod(MD)) continue;
+        if (!MD || MD->isImplicit()) continue;
+        QualType RetQT = MD->getReturnType();
+        if (!RetQT.isNull()) {
+            const auto *RT = RetQT->getAs<RecordType>();
+            const RecordDecl *RD = RT ? RT->getDecl()->getDefinition() : nullptr;
+            if (RD && hasVeriObjCAnnotation(RD, "objc_vresult")) {
+                unsigned FieldIdx = 0;
+                const FieldDecl *ErrFD = nullptr;
+                unsigned ErrFieldIdx = 0;
+                for (const FieldDecl *FD : RD->fields()) {
+                    if (FD->getName() == "err") {
+                        ErrFD = FD;
+                        ErrFieldIdx = FieldIdx;
+                        break;
+                    }
+                    ++FieldIdx;
+                }
+                if (ErrFD && !ErrFD->getType().isNull() && ErrFD->getType()->isIntegerType() &&
+                    Context->getTypeSizeInChars(ErrFD->getType()).getQuantity() == 4) {
+                    uint64_t TotalBytes = Context->getTypeSizeInChars(RetQT).getQuantity();
+                    uint64_t ErrBitOffset = Context->getASTRecordLayout(RD).getFieldOffset(ErrFieldIdx);
+                    if (ErrBitOffset % 8u == 0u) {
+                        SealedVResultErrLayout Layout{TotalBytes, ErrBitOffset / 8u};
+                        if (MD->isInstanceMethod()) {
+                            Rec.InstanceMethodVResultErrLayout[MD->getSelector().getAsString()] = Layout;
+                        } else {
+                            Rec.ClassMethodVResultErrLayout[MD->getSelector().getAsString()] = Layout;
+                        }
+                    }
+                }
+            }
+        }
+        if (isAbstractMethod(MD)) continue;
         std::string IRMethodSym = (MD->isInstanceMethod() ? "_i_" : "_c_") +
                                   D->getNameAsString() + "__" +
                                   mangleSelectorForSymbol(MD->getSelector());

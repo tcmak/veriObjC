@@ -7,7 +7,6 @@
 #include "rt/dispatch.h"
 #include "vstd/span.h"
 
-__attribute__((objc_root_class))
 veriObjC(sealed)
 @interface PacketStageNode {
 @public

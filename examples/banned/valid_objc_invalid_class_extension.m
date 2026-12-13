@@ -14,7 +14,7 @@ veriObjC(sealed)
 - (uint32_t)hiddenProtoTag veriObjC(pure, nolatency);
 @end
 
-veriObjC(sealed, final) __attribute__((objc_root_class))
+veriObjC(sealed, final)
 @interface CorpusPrivOrderTracker {
 @private
     uint32_t active_lots;

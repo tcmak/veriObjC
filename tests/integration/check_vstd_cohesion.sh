@@ -22,7 +22,14 @@ verify_header_passes() {
     local rel_hdr="${hdr_path#"$REPO_ROOT"/}"
     local trace_out
     for lang_mode in c-header objective-c-header; do
-        if ! trace_out=$(clang-23 -std=gnu23 -Wall -Wextra -Werror -H -fsyntax-only "${include_flags[@]}" -x "$lang_mode" "$hdr_path" 2>&1); then
+        local mode_warn_flags=()
+        if [ "$lang_mode" = "objective-c-header" ]; then
+            # Task 7u.8.4: Root-ness is derived by VeriObjCPlugin / veriobjc-cc without
+            # `__attribute__((objc_root_class))` on kit headers; match veriobjc-cc's default
+            # `-Wno-objc-root-class` on standalone stock-Clang `-x objective-c-header` probes.
+            mode_warn_flags=(-Wno-objc-root-class)
+        fi
+        if ! trace_out=$(clang-23 -std=gnu23 -Wall -Wextra -Werror "${mode_warn_flags[@]}" -H -fsyntax-only "${include_flags[@]}" -x "$lang_mode" "$hdr_path" 2>&1); then
             echo "[FAIL] Header $rel_hdr failed standalone compilation (-x $lang_mode) under layer '$layer_name' include roots!"
             echo "$trace_out"
             return 1

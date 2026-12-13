@@ -1,6 +1,5 @@
 #include "veriobjc_runtime.h"
 
-__attribute__((objc_root_class))
 veriObjC(sealed, final)
 @interface TickStreamProcessor {
 @private

@@ -8,7 +8,6 @@
 // (`examples/multi_tu/multi_tu_sealed_impl.m`) and callers live in
 // `examples/multi_tu_sealed_dispatch.m`.
 
-__attribute__((objc_root_class))
 veriObjC(sealed)
 @interface TelemetryCodecStage {
 @protected
