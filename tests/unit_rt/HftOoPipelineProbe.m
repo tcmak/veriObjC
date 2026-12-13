@@ -155,7 +155,7 @@ bool hft_oo_probe_run_reference_feed(
         !out_final || !out_final_len || !out_ckpt_seq) {
         return false;
     }
-    static uint8_t arena_backing[65536] veriObjC(aligned(64));
+    static uint8_t arena_backing[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
     varena_cap boot_cap;
     struct veriobjc_stack boot_arena;
     if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
@@ -214,8 +214,10 @@ bool hft_oo_probe_run_reference_feed(
         return false;
     }
 
-    if (!hft_oo_compat_v1_mark_checkpoint(
-            pipeline, out_ckpt, ckpt_cap, out_ckpt_len, out_ckpt_seq)) {
+    if (![pipeline markCheckpointSteady:out_ckpt
+                                    cap:ckpt_cap
+                                written:out_ckpt_len
+                                    seq:out_ckpt_seq]) {
         return false;
     }
 
@@ -248,46 +250,17 @@ bool hft_oo_probe_run_reference_feed(
         return false;
     }
 
-    if (!hft_oo_compat_v1_serialize_state(pipeline, out_final, final_cap, out_final_len) ||
-        ![pipeline exportJournalVobj:out_jnl cap:jnl_cap written:out_jnl_len]) {
+    if (!probe_export_state_and_journal_(
+            pipeline, out_final, final_cap, out_final_len,
+            out_jnl, jnl_cap, out_jnl_len)) {
         return false;
     }
 
-    static uint8_t v1_mem_full[8192] veriObjC(aligned(64));
-    struct veriobjc_stack v1_arena_full;
-    veriobjc_stack_init(&v1_arena_full, v1_mem_full, sizeof(v1_mem_full));
-    HftOrderBook *v1_book_full     = veriobjc_alloc_sealed(HftOrderBook, &v1_arena_full);
-    HftReplayer  *v1_replayer_full = veriobjc_alloc_sealed(HftReplayer, &v1_arena_full);
-    struct hft_persisted_state_v1 v1_full_st;
-    struct hft_oo_compat_v1_replay_ctx v1_rctx_full;
-    struct rt_journal_replay_report rep_full;
-    if (!hft_oo_compat_v1_replay_init(
-            &v1_rctx_full, v1_replayer_full, v1_book_full, &v1_arena_full,
-            out_jnl, *out_jnl_len, &v1_full_st, 1000ULL, false) ||
-        rt_journal_replay_and_verify_vobj(
-            out_jnl, *out_jnl_len,
-            hft_oo_compat_v1_replay_apply_journal_record, &v1_rctx_full,
-            &v1_full_st, sizeof(v1_full_st), HFT_OO_SCHEMA_VERSION, HFT_BOOK_SNAPSHOT_V1_TAG,
-            out_final, *out_final_len, &rep_full) != RT_JOURNAL_REPLAY_OK) {
-        return false;
-    }
-
-    static uint8_t v1_mem_chk[8192] veriObjC(aligned(64));
-    struct veriobjc_stack v1_arena_chk;
-    veriobjc_stack_init(&v1_arena_chk, v1_mem_chk, sizeof(v1_mem_chk));
-    HftOrderBook *v1_book_chk     = veriobjc_alloc_sealed(HftOrderBook, &v1_arena_chk);
-    HftReplayer  *v1_replayer_chk = veriobjc_alloc_sealed(HftReplayer, &v1_arena_chk);
-    struct hft_persisted_state_v1 v1_chk_st;
-    struct hft_oo_compat_v1_replay_ctx v1_rctx_chk;
-    struct rt_journal_replay_report rep_chk;
-    return hft_oo_compat_v1_replay_init(
-               &v1_rctx_chk, v1_replayer_chk, v1_book_chk, &v1_arena_chk,
-               out_jnl, *out_jnl_len, &v1_chk_st, 0ULL, true) &&
-           rt_journal_replay_from_checkpoint_vobj(
+    return probe_verify_oo_full_replay_(
+               out_jnl, *out_jnl_len, out_final, *out_final_len, 1000ULL, NULL, NULL, NULL) &&
+           probe_verify_oo_checkpoint_replay_(
                out_jnl, *out_jnl_len, (uint32_t)(*out_ckpt_seq), out_ckpt, *out_ckpt_len,
-               hft_oo_compat_v1_replay_apply_journal_record, &v1_rctx_chk,
-               &v1_chk_st, sizeof(v1_chk_st), HFT_OO_SCHEMA_VERSION, HFT_BOOK_SNAPSHOT_V1_TAG,
-               out_final, *out_final_len, &rep_chk) == RT_JOURNAL_REPLAY_OK;
+               out_final, *out_final_len, NULL, NULL);
 }
 
 veriObjC(cold, effect_io, effect_blocking)
@@ -299,7 +272,7 @@ bool hft_oo_probe_run_nine_orders_and_replay(
     }
     __builtin_memset(out_rep, 0, sizeof(*out_rep));
 
-    static uint8_t arena_backing[65536] veriObjC(aligned(64));
+    static uint8_t arena_backing[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
     varena_cap boot_cap;
     struct veriobjc_stack boot_arena;
     if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
@@ -409,7 +382,7 @@ bool hft_oo_probe_run_full_book_and_journal_error_checks(
     __builtin_memset(out_rep, 0, sizeof(*out_rep));
     out_rep->max_orders_constant = HFT_OO_MAX_ORDERS;
 
-    static uint8_t arena_backing[65536] veriObjC(aligned(64));
+    static uint8_t arena_backing[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
     varena_cap boot_cap;
     struct veriobjc_stack boot_arena;
     if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
@@ -502,7 +475,7 @@ bool hft_oo_probe_run_full_book_and_journal_error_checks(
                                                               at:(vticks){ .raw = 8050ULL }];
     out_rep->direct_add_when_full_returned_err = !vresult_is_ok(direct_res);
 
-    for (uint32_t step = 0u; step < 128u; ++step) {
+    for (uint32_t step = 0u; step < HFT_OO_JOURNAL_RECORD_CAP + 8u; ++step) {
         [vclk advanceBy:1ULL];
         if (!hft_step_ok([pipeline enqueueWireFrame:(struct hft_wire_frame){
                 .order_id      = 1000ULL,
@@ -530,7 +503,7 @@ bool hft_oo_probe_sweep_a2_64bit_order_ids(struct hft_oo_probe_a2_report *out_re
     }
     __builtin_memset(out_rep, 0, sizeof(*out_rep));
 
-    static uint8_t arena_backing[65536] veriObjC(aligned(64));
+    static uint8_t arena_backing[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
     varena_cap boot_cap;
     struct veriobjc_stack boot_arena;
     if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
@@ -610,7 +583,7 @@ bool hft_oo_probe_sweep_a3_journal_first_invariants(struct hft_oo_probe_a3_repor
 
     // Sub-test 1: Capacity-rejected 65th ADD is journaled so replay re-derives the same count.
     {
-        static uint8_t arena_backing[65536] veriObjC(aligned(64));
+        static uint8_t arena_backing[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
         varena_cap boot_cap;
         struct veriobjc_stack boot_arena;
         if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
@@ -667,7 +640,7 @@ bool hft_oo_probe_sweep_a3_journal_first_invariants(struct hft_oo_probe_a3_repor
 
     // Sub-test 2: Failed journal append never leaves unjournaled book mutations.
     {
-        static uint8_t arena_backing[65536] veriObjC(aligned(64));
+        static uint8_t arena_backing[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
         varena_cap boot_cap;
         struct veriobjc_stack boot_arena;
         if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
@@ -691,7 +664,7 @@ bool hft_oo_probe_sweep_a3_journal_first_invariants(struct hft_oo_probe_a3_repor
             return false;
         }
         bool saw_fail = false;
-        for (uint32_t k = 0u; k < 200u; ++k) {
+        for (uint32_t k = 0u; k < HFT_OO_JOURNAL_RECORD_CAP + 8u; ++k) {
             [vclk advanceBy:1ULL];
             if (!hft_step_ok([pipeline enqueueWireFrame:(struct hft_wire_frame){
                     .order_id = 3001ULL, .ttl_ticks = 0ULL, .price_ticks = 9000u,
@@ -710,7 +683,7 @@ bool hft_oo_probe_sweep_a3_journal_first_invariants(struct hft_oo_probe_a3_repor
         }
         static uint8_t final_vobj[4096] veriObjC(aligned(8));
         size_t final_len = 0u;
-        static uint8_t jnl_vobj[32768] veriObjC(aligned(8));
+        static uint8_t jnl_vobj[HFT_OO_JOURNAL_TAPE_CAP] veriObjC(aligned(8));
         size_t jnl_len = 0u;
         if (!probe_export_state_and_journal_(
                 pipeline, final_vobj, sizeof(final_vobj), &final_len,
@@ -731,7 +704,7 @@ bool hft_oo_probe_sweep_a4_timer_refusal_fails_add(struct hft_oo_probe_a4_report
     }
     __builtin_memset(out_rep, 0, sizeof(*out_rep));
 
-    static uint8_t arena_backing[65536] veriObjC(aligned(64));
+    static uint8_t arena_backing[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
     varena_cap boot_cap;
     struct veriobjc_stack boot_arena;
     if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
@@ -784,7 +757,7 @@ bool hft_oo_probe_sweep_a6_unknown_modify_and_cancel(struct hft_oo_probe_a6_repo
     }
     __builtin_memset(out_rep, 0, sizeof(*out_rep));
 
-    static uint8_t arena_backing[65536] veriObjC(aligned(64));
+    static uint8_t arena_backing[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
     varena_cap boot_cap;
     struct veriobjc_stack boot_arena;
     if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
@@ -840,7 +813,7 @@ bool hft_oo_probe_sweep_a1_slot_reclamation_65_cycles(struct hft_oo_probe_a1_rep
     }
     __builtin_memset(out_rep, 0, sizeof(*out_rep));
 
-    static uint8_t arena_backing[65536] veriObjC(aligned(64));
+    static uint8_t arena_backing[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
     varena_cap boot_cap;
     struct veriobjc_stack boot_arena;
     if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
@@ -948,7 +921,7 @@ bool hft_oo_probe_sweep_b8_error_protocol(struct hft_oo_probe_b8_report *out_rep
     }
 
     {
-        static uint8_t arena_backing[65536] veriObjC(aligned(64));
+        static uint8_t arena_backing[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
         varena_cap boot_cap;
         struct veriobjc_stack boot_arena;
         if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
@@ -976,7 +949,7 @@ bool hft_oo_probe_sweep_b8_error_protocol(struct hft_oo_probe_b8_report *out_rep
         out_rep->valid_snapshot_returned_true =
             [book computeSnapshot:&valid_snap];
 
-        for (uint32_t k = 0u; k < 260u; ++k) {
+        for (uint32_t k = 0u; k < HFT_OO_JOURNAL_RECORD_CAP + 8u; ++k) {
             [vclk advanceBy:1ULL];
             HftStepResult st = [pipeline hotStep:(struct hft_wire_frame){
                 .order_id = 1ULL, .ttl_ticks = 0ULL, .price_ticks = 10000u,
@@ -1008,40 +981,19 @@ bool hft_oo_probe_sweep_b8_error_protocol(struct hft_oo_probe_b8_report *out_rep
 }
 
 veriObjC(cold, effect_io, effect_blocking)
-static bool probe_saturate_journal_to_zero_room_(
-    HftFeedPipeline *pipeline,
-    VVirtualClock *vclk,
-    uint64_t modify_order_id,
-    uint32_t *io_seq
-) {
+static bool probe_saturate_journal_to_zero_room_(HftFeedPipeline *pipeline) {
     static uint8_t scratch_ckpt[4096] veriObjC(aligned(8));
-    for (uint32_t k = 0u; k < 260u; ++k) {
-        if ([[pipeline eventLedger] hasRoomForRecords:2u]) {
-            [vclk advanceBy:1ULL];
-            if (!hft_step_ok([pipeline hotStep:(struct hft_wire_frame){
-                    .order_id      = modify_order_id,
-                    .ttl_ticks     = 0ULL,
-                    .price_ticks   = 10000u,
-                    .qty_lots      = 20u + (k & 31u),
-                    .msg_kind      = HFT_MSG_MODIFY_QTY,
-                    .instrument_id = 1u,
-                    .wire_seq      = (*io_seq)++ }])) {
-                return false;
-            }
-        } else if ([[pipeline eventLedger] hasRoomForRecords:1u]) {
-            size_t ck_len = 0u;
-            uint64_t ck_seq = 0ULL;
-            if (![pipeline markCheckpointSteady:scratch_ckpt
-                                            cap:sizeof(scratch_ckpt)
-                                        written:&ck_len
-                                            seq:&ck_seq]) {
-                return false;
-            }
-        } else {
-            return true;
+    for (uint32_t k = 0u; k < HFT_OO_JOURNAL_RECORD_CAP + 8u; ++k) {
+        size_t ck_len = 0u;
+        uint64_t ck_seq = 0ULL;
+        if (![pipeline markCheckpointSteady:scratch_ckpt
+                                        cap:sizeof(scratch_ckpt)
+                                    written:&ck_len
+                                        seq:&ck_seq]) {
+            return k > 0u;
         }
     }
-    return ![[pipeline eventLedger] hasRoomForRecords:1u];
+    return false;
 }
 
 veriObjC(cold, effect_io, effect_blocking)
@@ -1053,7 +1005,7 @@ bool hft_oo_probe_step2_journal_first_all_sources(struct hft_oo_probe_step2_repo
 
     // 1. Timer expiry on a 100%-full journal MUST NOT mutate live book before journaling
     {
-        static uint8_t arena_backing[65536] veriObjC(aligned(64));
+        static uint8_t arena_backing[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
         varena_cap boot_cap;
         struct veriobjc_stack boot_arena;
         if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
@@ -1080,7 +1032,7 @@ bool hft_oo_probe_step2_journal_first_all_sources(struct hft_oo_probe_step2_repo
             !hft_step_ok([pipeline stepSteady])) {
             return false;
         }
-        if (!probe_saturate_journal_to_zero_room_(pipeline, vclk, 20ULL, &seq)) {
+        if (!probe_saturate_journal_to_zero_room_(pipeline)) {
             return false;
         }
         // Advance past order #10's TTL (1001 + 600 = 1601) while journal has 0 room
@@ -1096,7 +1048,7 @@ bool hft_oo_probe_step2_journal_first_all_sources(struct hft_oo_probe_step2_repo
 
         static uint8_t final_vobj[4096] veriObjC(aligned(8));
         size_t final_len = 0u;
-        static uint8_t jnl_vobj[32768] veriObjC(aligned(8));
+        static uint8_t jnl_vobj[HFT_OO_JOURNAL_TAPE_CAP] veriObjC(aligned(8));
         size_t jnl_len = 0u;
         if (!probe_export_state_and_journal_(
                 pipeline, final_vobj, sizeof(final_vobj), &final_len,
@@ -1109,7 +1061,7 @@ bool hft_oo_probe_step2_journal_first_all_sources(struct hft_oo_probe_step2_repo
 
     // 2. Batch ack on a 100%-full journal MUST check room before consuming from HftAuditChannel
     {
-        static uint8_t arena_mem[65536] veriObjC(aligned(64));
+        static uint8_t arena_mem[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
         struct veriobjc_stack arena;
         veriobjc_stack_init(&arena, arena_mem, sizeof(arena_mem));
         HftLedger           *ledger   = veriobjc_alloc_sealed(HftLedger, &arena);
@@ -1180,7 +1132,7 @@ bool hft_oo_probe_step7_slice_fixes(struct hft_oo_probe_step7_report *out_rep) {
     }
     __builtin_memset(out_rep, 0, sizeof(*out_rep));
 
-    static uint8_t arena_backing[65536] veriObjC(aligned(64));
+    static uint8_t arena_backing[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
     varena_cap boot_cap;
     struct veriobjc_stack boot_arena;
     if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
@@ -1358,7 +1310,7 @@ bool hft_oo_probe_fable1_honest_outcomes_and_backpressure(
 
     // 4. Replayed journal with unknown cancel passes with matching counters
     {
-        static uint8_t arena_backing[65536] veriObjC(aligned(64));
+        static uint8_t arena_backing[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
         varena_cap boot_cap;
         struct veriobjc_stack boot_arena;
         if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
@@ -1409,7 +1361,7 @@ bool hft_oo_probe_fable1_honest_outcomes_and_backpressure(
     // 5. Audit channel full before RX batch: trade frame stays in rx_ring, journal & book unchanged;
     //    draining cold audit and stepping again applies the trade cleanly!
     {
-        static uint8_t arena_backing[65536] veriObjC(aligned(64));
+        static uint8_t arena_backing[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
         varena_cap boot_cap;
         struct veriobjc_stack boot_arena;
         if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
@@ -1484,7 +1436,7 @@ bool hft_oo_probe_fable1_honest_outcomes_and_backpressure(
 
     // 6. Journal full before RX batch: frame must stay in `rx_ring` (not silently dropped!)
     {
-        static uint8_t arena_mem[65536] veriObjC(aligned(64));
+        static uint8_t arena_mem[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
         struct veriobjc_stack arena;
         veriobjc_stack_init(&arena, arena_mem, sizeof(arena_mem));
         HftOrderBook            *book    = veriobjc_alloc_sealed(HftOrderBook, &arena);
@@ -1536,7 +1488,7 @@ bool hft_oo_probe_fable2_checkpoint_preserves_tick_and_acks(
     }
     __builtin_memset(out_rep, 0, sizeof(*out_rep));
 
-    static uint8_t arena_backing[65536] veriObjC(aligned(64));
+    static uint8_t arena_backing[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
     varena_cap boot_cap;
     struct veriobjc_stack boot_arena;
     if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
@@ -1734,5 +1686,291 @@ bool hft_oo_probe_sealed_clocks_full_coverage(void) {
     if (vtimer_spin_until_clock(dl_far, 2u, poly_step) != VTIMER_ERR_SPIN_BUDGET_EXHAUSTED) {
         return false;
     }
+    return true;
+}
+
+veriObjC(cold, effect_io, effect_blocking)
+bool hft_oo_probe_7f8_wire_byte_parser_and_negatives(
+    struct hft_oo_probe_7f8_wire_report *out_rep
+) {
+    if (!out_rep) {
+        return false;
+    }
+    __builtin_memset(out_rep, 0, sizeof(*out_rep));
+
+    // 1. Roundtrip all 5 wire message kinds (`16B` CANCEL, `24B` MODIFY/TRADE, `32B` ADD)
+    {
+        struct hft_wire_packet p_bid, p_ask, p_mod, p_can, p_trd;
+        struct hft_wire_frame f_bid = hft_frame_bid(0x1122334455667788ULL, 10010u, 55u, 400ULL, 1u);
+        struct hft_wire_frame f_ask = hft_frame_ask(0x8877665544332211ULL, 10025u, 42u, 250ULL, 2u);
+        struct hft_wire_frame f_mod = hft_frame_modify(0x1122334455667788ULL, 10012u, 80u, 3u);
+        struct hft_wire_frame f_can = hft_frame_cancel(0x8877665544332211ULL, 4u);
+        struct hft_wire_frame f_trd = hft_frame_trade(0x1122334455667788ULL, 10012u, 20u, 5u);
+
+        bool enc_ok =
+            hft_oo_encode_wire_frame(&f_bid, &p_bid) && p_bid.byte_len == HFT_WIRE_ADD_BYTES &&
+            hft_oo_encode_wire_frame(&f_ask, &p_ask) && p_ask.byte_len == HFT_WIRE_ADD_BYTES &&
+            hft_oo_encode_wire_frame(&f_mod, &p_mod) && p_mod.byte_len == HFT_WIRE_MOD_TRADE_BYTES &&
+            hft_oo_encode_wire_frame(&f_can, &p_can) && p_can.byte_len == HFT_WIRE_CANCEL_BYTES &&
+            hft_oo_encode_wire_frame(&f_trd, &p_trd) && p_trd.byte_len == HFT_WIRE_MOD_TRADE_BYTES;
+
+        HftDecodeResult d_bid = hft_oo_parse_wire_bytes(p_bid.bytes, p_bid.byte_len);
+        HftDecodeResult d_ask = hft_oo_parse_wire_bytes(p_ask.bytes, p_ask.byte_len);
+        HftDecodeResult d_mod = hft_oo_parse_wire_bytes(p_mod.bytes, p_mod.byte_len);
+        HftDecodeResult d_can = hft_oo_parse_wire_bytes(p_can.bytes, p_can.byte_len);
+        HftDecodeResult d_trd = hft_oo_parse_wire_bytes(p_trd.bytes, p_trd.byte_len);
+
+        out_rep->all_valid_kinds_roundtrip_ok =
+            enc_ok &&
+            vresult_is_ok(d_bid) && d_bid.value.tag == HFT_EV_ADD_BID &&
+            d_bid.value.payload.add.order_id == 0x1122334455667788ULL &&
+            d_bid.value.payload.add.price_ticks == 10010u &&
+            d_bid.value.payload.add.qty_lots == 55u &&
+            d_bid.value.payload.add.ttl_ticks == 400ULL &&
+            vresult_is_ok(d_ask) && d_ask.value.tag == HFT_EV_ADD_ASK &&
+            d_ask.value.payload.add.order_id == 0x8877665544332211ULL &&
+            vresult_is_ok(d_mod) && d_mod.value.tag == HFT_EV_MODIFY_QTY &&
+            d_mod.value.payload.mod.qty_lots == 80u &&
+            vresult_is_ok(d_can) && d_can.value.tag == HFT_EV_CANCEL &&
+            d_can.value.payload.cancel.order_id == 0x8877665544332211ULL &&
+            vresult_is_ok(d_trd) && d_trd.value.tag == HFT_EV_TRADE &&
+            d_trd.value.payload.trade.qty_lots == 20u;
+    }
+
+    // 2. NULL buffer, <16B truncated header, frame_len < 16, and avail_len < frame_len
+    {
+        uint8_t short_hdr[15] = { 16u, (uint8_t)HFT_MSG_CANCEL };
+        uint8_t small_len[16] = { 12u, (uint8_t)HFT_MSG_CANCEL };
+        struct hft_wire_packet p_add;
+        struct hft_wire_frame f_add = hft_frame_bid(101ULL, 10000u, 10u, 0ULL, 1u);
+        (void)hft_oo_encode_wire_frame(&f_add, &p_add);
+
+        HftDecodeResult r_null  = hft_oo_parse_wire_bytes(NULL, 16u);
+        HftDecodeResult r_zero  = hft_oo_parse_wire_bytes(short_hdr, 0u);
+        HftDecodeResult r_hdr   = hft_oo_parse_wire_bytes(short_hdr, sizeof(short_hdr));
+        HftDecodeResult r_small = hft_oo_parse_wire_bytes(small_len, sizeof(small_len));
+        HftDecodeResult r_avail = hft_oo_parse_wire_bytes(p_add.bytes, 20u);
+        out_rep->null_and_header_trunc_rejected =
+            (!vresult_is_ok(r_null) && r_null.err == HFT_DECODE_ERR_TRUNCATED) &&
+            (!vresult_is_ok(r_zero) && r_zero.err == HFT_DECODE_ERR_TRUNCATED) &&
+            (!vresult_is_ok(r_hdr)  && r_hdr.err  == HFT_DECODE_ERR_TRUNCATED) &&
+            (!vresult_is_ok(r_small) && r_small.err == HFT_DECODE_ERR_TRUNCATED) &&
+            (!vresult_is_ok(r_avail) && r_avail.err == HFT_DECODE_ERR_TRUNCATED);
+    }
+
+    // 3. Message-specific length underflow (`ADD` claiming 24B, `MODIFY`/`TRADE` claiming 16B)
+    {
+        uint8_t add24[24] = { 24u, (uint8_t)HFT_MSG_ADD_BID };
+        uint8_t mod16[16] = { 16u, (uint8_t)HFT_MSG_MODIFY_QTY };
+        uint8_t trd16[16] = { 16u, (uint8_t)HFT_MSG_TRADE };
+        hft_wire_write_le64_(&add24[8], 55ULL);
+        hft_wire_write_le64_(&mod16[8], 55ULL);
+        hft_wire_write_le64_(&trd16[8], 55ULL);
+
+        HftDecodeResult r_a = hft_oo_parse_wire_bytes(add24, sizeof(add24));
+        HftDecodeResult r_m = hft_oo_parse_wire_bytes(mod16, sizeof(mod16));
+        HftDecodeResult r_t = hft_oo_parse_wire_bytes(trd16, sizeof(trd16));
+        out_rep->add_and_mod_trunc_rejected =
+            (!vresult_is_ok(r_a) && r_a.err == HFT_DECODE_ERR_TRUNCATED) &&
+            (!vresult_is_ok(r_m) && r_m.err == HFT_DECODE_ERR_TRUNCATED) &&
+            (!vresult_is_ok(r_t) && r_t.err == HFT_DECODE_ERR_TRUNCATED);
+    }
+
+    // 4. Oversized (>32B), message-specific length overflow (`CANCEL` claiming 24B), and trailing bytes
+    {
+        uint8_t over33[33]   = { 33u, (uint8_t)HFT_MSG_ADD_BID };
+        uint8_t claim40[32]  = { 40u, (uint8_t)HFT_MSG_ADD_BID };
+        uint8_t can24[24]    = { 24u, (uint8_t)HFT_MSG_CANCEL };
+        struct hft_wire_packet p_can;
+        struct hft_wire_frame f_can = hft_frame_cancel(77ULL, 1u);
+        (void)hft_oo_encode_wire_frame(&f_can, &p_can);
+
+        HftDecodeResult r_33    = hft_oo_parse_wire_bytes(over33, sizeof(over33));
+        HftDecodeResult r_40    = hft_oo_parse_wire_bytes(claim40, sizeof(claim40));
+        HftDecodeResult r_can24 = hft_oo_parse_wire_bytes(can24, sizeof(can24));
+        HftDecodeResult r_trail = hft_oo_parse_wire_bytes(p_can.bytes, 20u);
+        out_rep->oversized_and_trailing_rejected =
+            (!vresult_is_ok(r_33)    && r_33.err    == HFT_DECODE_ERR_OVERSIZED) &&
+            (!vresult_is_ok(r_40)    && r_40.err    == HFT_DECODE_ERR_OVERSIZED) &&
+            (!vresult_is_ok(r_can24) && r_can24.err == HFT_DECODE_ERR_OVERSIZED) &&
+            (!vresult_is_ok(r_trail) && r_trail.err == HFT_DECODE_ERR_OVERSIZED);
+    }
+
+    // 5. Unknown message type (`0`, `6`, `255`)
+    {
+        uint8_t k0[16]   = { 16u, 0u };
+        uint8_t k6[24]   = { 24u, 6u };
+        uint8_t k255[32] = { 32u, 255u };
+        HftDecodeResult r0   = hft_oo_parse_wire_bytes(k0, sizeof(k0));
+        HftDecodeResult r6   = hft_oo_parse_wire_bytes(k6, sizeof(k6));
+        HftDecodeResult r255 = hft_oo_parse_wire_bytes(k255, sizeof(k255));
+        out_rep->unknown_kind_rejected =
+            (!vresult_is_ok(r0)   && r0.err   == HFT_DECODE_ERR_UNKNOWN_KIND) &&
+            (!vresult_is_ok(r6)   && r6.err   == HFT_DECODE_ERR_UNKNOWN_KIND) &&
+            (!vresult_is_ok(r255) && r255.err == HFT_DECODE_ERR_UNKNOWN_KIND);
+    }
+
+    // 6. Live `HftFeedPipeline` rejects malformed ingress byte packets with zero mutation
+    {
+        static uint8_t arena_backing[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
+        varena_cap boot_cap;
+        struct veriobjc_stack boot_arena;
+        if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
+            return false;
+        }
+        VVirtualClock *vclk = veriobjc_alloc_sealed(VVirtualClock, &boot_arena);
+        if (!vclk) {
+            return false;
+        }
+        [vclk initAtTicks:1000ULL];
+        HftFeedPipeline *pipeline = hft_oo_create_pipeline(&boot_arena, boot_cap, vclk, 1000ULL);
+        if (!pipeline) {
+            return false;
+        }
+        uint8_t trunc[15]   = { 16u, (uint8_t)HFT_MSG_CANCEL };
+        uint8_t over[33]    = { 33u, (uint8_t)HFT_MSG_ADD_BID };
+        uint8_t bad_k[16]   = { 16u, 77u };
+        HftStepResult s1 = [pipeline enqueueWireBytes:trunc len:(uint32_t)sizeof(trunc)];
+        HftStepResult s2 = [pipeline enqueueWireBytes:over  len:(uint32_t)sizeof(over)];
+        HftStepResult s3 = [pipeline hotStepBytes:bad_k len:(uint32_t)sizeof(bad_k)];
+        struct hft_book_snapshot_v1 snap = {};
+        out_rep->pipeline_bad_ingress_rejected =
+            (!vresult_is_ok(s1) && s1.err == HFT_STEP_ERR_WIRE_FRAME_INVALID) &&
+            (!vresult_is_ok(s2) && s2.err == HFT_STEP_ERR_WIRE_FRAME_INVALID) &&
+            (!vresult_is_ok(s3) && s3.err == HFT_STEP_ERR_WIRE_FRAME_INVALID) &&
+            [pipeline computeSnapshot:&snap] && snap.active_order_count == 0u;
+    }
+
+    // 7. `HftReplayer` rejects a forged `HFT_JSRC_WIRE_RX` record carrying malformed wire bytes
+    {
+        static HftOoTrafficJournal bad_jnl;
+        vjournal_init(&bad_jnl, (vticks){ .raw = 500ULL });
+        uint8_t corrupt_wire[24] = { 24u, (uint8_t)HFT_MSG_ADD_BID };
+        hft_wire_write_le64_(&corrupt_wire[8], 101ULL);
+        if (vjournal_append_raw(
+                &bad_jnl, (vticks){ .raw = 505ULL },
+                VJOURNAL_SRC_DMA_RING, HFT_JSRC_WIRE_RX,
+                corrupt_wire, (uint32_t)sizeof(corrupt_wire)) != VJOURNAL_OK) {
+            return false;
+        }
+        static uint8_t jnl_bytes[8192] veriObjC(aligned(8));
+        size_t jnl_len = 0u;
+        if (vjournal_to_bytes(&bad_jnl, jnl_bytes, sizeof(jnl_bytes), &jnl_len) != VJOURNAL_OK) {
+            return false;
+        }
+        static uint8_t mem[8192] veriObjC(aligned(64));
+        struct veriobjc_stack arena;
+        veriobjc_stack_init(&arena, mem, sizeof(mem));
+        HftOrderBook *book     = veriobjc_alloc_sealed(HftOrderBook, &arena);
+        HftReplayer  *replayer = veriobjc_alloc_sealed(HftReplayer, &arena);
+        static struct hft_oo_persisted_state st;
+        static uint8_t empty_final[4096] veriObjC(aligned(8));
+        if (!book || !replayer || ![replayer initWithBook:book arena:&arena initialTicks:500ULL] ||
+            ![replayer buildFinalState:&st]) {
+            return false;
+        }
+        size_t empty_len = veriobjc_to_bytes(
+            &st, (uint32_t)sizeof(st), HFT_OO_SCHEMA_VERSION,
+            HFT_OO_BOOK_SNAPSHOT_TAG, empty_final, sizeof(empty_final));
+        if (![replayer prepareFullJournal:jnl_bytes len:jnl_len initialTicks:500ULL outState:&st]) {
+            return false;
+        }
+        struct hft_oo_replayer_cb_box box = { .replayer = replayer };
+        struct rt_journal_replay_report rep = {};
+        enum rt_journal_replay_status rc = rt_journal_replay_and_verify_vobj(
+            jnl_bytes, jnl_len, hft_oo_replayer_step_adapter, &box,
+            &st, sizeof(st), HFT_OO_SCHEMA_VERSION, HFT_OO_BOOK_SNAPSHOT_TAG,
+            empty_final, empty_len, &rep);
+        out_rep->replayer_corrupt_wire_rejected = (rc == RT_JOURNAL_REPLAY_ERR_CALLBACK_ABORT);
+    }
+
+    return true;
+}
+
+veriObjC(cold, effect_io, effect_blocking)
+bool hft_oo_probe_7f8_run_thousand_msg_feed(
+    struct hft_oo_probe_7f8_feed_report *out_rep,
+    uint8_t *out_jnl,
+    size_t jnl_cap,
+    size_t *out_jnl_len,
+    uint8_t *out_ckpt,
+    size_t ckpt_cap,
+    size_t *out_ckpt_len,
+    uint8_t *out_final,
+    size_t final_cap,
+    size_t *out_final_len
+) {
+    if (!out_rep || !out_jnl || !out_jnl_len || !out_ckpt || !out_ckpt_len ||
+        !out_final || !out_final_len) {
+        return false;
+    }
+    __builtin_memset(out_rep, 0, sizeof(*out_rep));
+
+    static uint8_t arena_backing[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
+    varena_cap boot_cap;
+    struct veriobjc_stack boot_arena;
+    if (!hft_oo_bind_pinned_arena(arena_backing, sizeof(arena_backing), &boot_cap, &boot_arena)) {
+        return false;
+    }
+    VVirtualClock *vclk = veriobjc_alloc_sealed(VVirtualClock, &boot_arena);
+    if (!vclk) {
+        return false;
+    }
+    [vclk initAtTicks:1000ULL];
+    HftFeedPipeline *pipeline = hft_oo_create_pipeline(&boot_arena, boot_cap, vclk, 1000ULL);
+    if (!pipeline) {
+        return false;
+    }
+
+    struct hft_book_snapshot_v1 ckpt_snap = {};
+    uint64_t ckpt_seq = 0ULL;
+    if (!hft_oo_run_seeded_v15_feed(
+            pipeline, vclk,
+            out_ckpt, ckpt_cap, out_ckpt_len, &ckpt_seq, &ckpt_snap,
+            out_final, final_cap, out_final_len,
+            out_jnl, jnl_cap, out_jnl_len)) {
+        return false;
+    }
+
+    struct hft_book_snapshot_v1 final_snap = {};
+    if (![pipeline computeSnapshot:&final_snap]) {
+        return false;
+    }
+
+    out_rep->total_wire_messages    = HFT_OO_SEEDED_FEED_MSG_COUNT;
+    out_rep->ckpt_active_orders     = ckpt_snap.active_order_count;
+    out_rep->final_active_orders    = final_snap.active_order_count;
+    out_rep->duplicate_id_adds      = [pipeline duplicateIdAddCount];
+    out_rep->capacity_rejected_adds = [pipeline rejectedAddCount] - [pipeline timerRefusedAddCount];
+    out_rep->unknown_cancels        = [pipeline unknownCancelCount];
+    out_rep->unknown_modifies       = [pipeline unknownModifyCount];
+    out_rep->unknown_trades         = [pipeline unknownTradeCount];
+    out_rep->expired_orders         = final_snap.expired_count;
+    out_rep->acked_batches          = final_snap.acked_batches;
+    out_rep->checkpoint_seq         = ckpt_seq;
+
+    out_rep->full_replay_ok = probe_verify_oo_full_replay_(
+        out_jnl, *out_jnl_len, out_final, *out_final_len, 1000ULL,
+        NULL, &out_rep->full_records_replayed, NULL);
+    out_rep->ckpt_replay_ok = probe_verify_oo_checkpoint_replay_(
+        out_jnl, *out_jnl_len, (uint32_t)ckpt_seq, out_ckpt, *out_ckpt_len,
+        out_final, *out_final_len, &out_rep->ckpt_records_replayed, NULL);
+
+    // Verify 1-bit corruption of `v1.5` journal, checkpoint, and final state all fail closed
+    out_jnl[*out_jnl_len - 1u] ^= 0x01u;
+    out_rep->corrupt_jnl_rejected = !probe_verify_oo_full_replay_(
+        out_jnl, *out_jnl_len, out_final, *out_final_len, 1000ULL, NULL, NULL, NULL);
+    out_jnl[*out_jnl_len - 1u] ^= 0x01u;
+
+    out_ckpt[*out_ckpt_len - 1u] ^= 0x01u;
+    out_rep->corrupt_ckpt_rejected = !probe_verify_oo_checkpoint_replay_(
+        out_jnl, *out_jnl_len, (uint32_t)ckpt_seq, out_ckpt, *out_ckpt_len,
+        out_final, *out_final_len, NULL, NULL);
+    out_ckpt[*out_ckpt_len - 1u] ^= 0x01u;
+
+    out_final[*out_final_len - 1u] ^= 0x01u;
+    out_rep->corrupt_state_rejected = !probe_verify_oo_full_replay_(
+        out_jnl, *out_jnl_len, out_final, *out_final_len, 1000ULL, NULL, NULL, NULL);
+    out_final[*out_final_len - 1u] ^= 0x01u;
     return true;
 }

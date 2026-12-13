@@ -15,6 +15,9 @@ veriObjC(sealed, final)
 - (uint16_t)ackedBatches veriObjC(pure, nolatency);
 - (bool)hasRoomForRecords:(uint32_t)needed veriObjC(pure, nolatency);
 
+- (HftLedgerResult)recordWireBytes:(const uint8_t *)raw_bytes
+                               len:(uint32_t)raw_len
+                                at:(vticks)now veriObjC(nolatency);
 - (HftLedgerResult)recordWireFrame:(const struct hft_wire_frame *)frame at:(vticks)now veriObjC(nolatency);
 - (HftLedgerResult)recordTimerExpiry:(uint64_t)order_id at:(vticks)now veriObjC(nolatency);
 - (HftLedgerResult)recordBatchAcks:(uint32_t)ack_count at:(vticks)now veriObjC(nolatency);

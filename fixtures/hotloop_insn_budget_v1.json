@@ -33,8 +33,8 @@
     {
       "source_tu": "examples/lowlatency/classes/HftMarketDataRxPollable.m",
       "symbol": "_i_HftMarketDataRxPollable__poll_budget_",
-      "baseline_insns": 141,
-      "max_insns": 163,
+      "baseline_insns": 138,
+      "max_insns": 159,
       "baseline_mem_insns": 33,
       "max_mem_insns": 38,
       "max_indirect_calls": 0
@@ -42,10 +42,10 @@
     {
       "source_tu": "examples/lowlatency/classes/HftOrderBook.m",
       "symbol": "_i_HftOrderBook__applyDecodedEvent_at_",
-      "baseline_insns": 231,
-      "max_insns": 266,
-      "baseline_mem_insns": 98,
-      "max_mem_insns": 113,
+      "baseline_insns": 239,
+      "max_insns": 275,
+      "baseline_mem_insns": 101,
+      "max_mem_insns": 117,
       "max_indirect_calls": 0
     }
   ]

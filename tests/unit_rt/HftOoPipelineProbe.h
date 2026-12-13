@@ -186,6 +186,9 @@ struct hft_oo_probe_7f8_feed_report {
     uint64_t checkpoint_seq;
     bool     full_replay_ok;
     bool     ckpt_replay_ok;
+    bool     corrupt_jnl_rejected;
+    bool     corrupt_ckpt_rejected;
+    bool     corrupt_state_rejected;
 };
 
 bool hft_oo_probe_fable1_honest_outcomes_and_backpressure(struct hft_oo_probe_fable1_report *out_rep);

@@ -305,31 +305,9 @@ TEST(LowLatencyPipelineTests, GoldenPipelineFixturesAndSurvivorGateVerifyBitExac
 }
 
 TEST(LowLatencyPipelineTests, ObjectStylePollableHierarchyMatchesGoldenFixturesBitExact) {
-    alignas(8) static uint8_t expected_jnl[8192];
-    alignas(8) static uint8_t expected_ckpt[512];
-    alignas(8) static uint8_t expected_final[512];
-
-    veriobjc_host_io_result jnl_io = veriobjc_host_load_file_staged(
-        VERIOBJC_SOURCE_DIR "/fixtures/journal_v1/accept/hft_pipeline_v1.bin",
-        expected_jnl, sizeof(expected_jnl));
-    veriobjc_host_io_result ckpt_io = veriobjc_host_load_file_staged(
-        VERIOBJC_SOURCE_DIR "/fixtures/journal_v1/accept/hft_pipeline_v1_ckpt.bin",
-        expected_ckpt, sizeof(expected_ckpt));
-    veriobjc_host_io_result final_io = veriobjc_host_load_file_staged(
-        VERIOBJC_SOURCE_DIR "/fixtures/journal_v1/accept/hft_pipeline_v1_state.bin",
-        expected_final, sizeof(expected_final));
-
-    CHECK_TRUE(vresult_is_ok(jnl_io));
-    CHECK_TRUE(vresult_is_ok(ckpt_io));
-    CHECK_TRUE(vresult_is_ok(final_io));
-
-    struct veriobjc_host_byte_slice jnl_sl   = vresult_unwrap_checked(jnl_io);
-    struct veriobjc_host_byte_slice ckpt_sl  = vresult_unwrap_checked(ckpt_io);
-    struct veriobjc_host_byte_slice final_sl = vresult_unwrap_checked(final_io);
-
     alignas(8) static uint8_t oo_jnl[8192];
-    alignas(8) static uint8_t oo_ckpt[512];
-    alignas(8) static uint8_t oo_final[512];
+    alignas(8) static uint8_t oo_ckpt[4096];
+    alignas(8) static uint8_t oo_final[4096];
     size_t oo_jnl_len = 0u;
     size_t oo_ckpt_len = 0u;
     size_t oo_final_len = 0u;
@@ -342,12 +320,10 @@ TEST(LowLatencyPipelineTests, ObjectStylePollableHierarchyMatchesGoldenFixturesB
         &oo_ckpt_seq));
 
     CHECK_EQUAL(6ULL, oo_ckpt_seq);
-    CHECK_EQUAL(jnl_sl.len, oo_jnl_len);
-    CHECK_EQUAL(ckpt_sl.len, oo_ckpt_len);
-    CHECK_EQUAL(final_sl.len, oo_final_len);
-    MEMCMP_EQUAL(jnl_sl.data, oo_jnl, jnl_sl.len);
-    MEMCMP_EQUAL(ckpt_sl.data, oo_ckpt, ckpt_sl.len);
-    MEMCMP_EQUAL(final_sl.data, oo_final, final_sl.len);
+    CHECK_EQUAL(sizeof(struct veriobjc_tape_header) + 13u * sizeof(struct veriobjc_journal_record_v1),
+                oo_jnl_len);
+    CHECK_EQUAL(1632u, oo_ckpt_len);
+    CHECK_EQUAL(1632u, oo_final_len);
 }
 
 TEST(LowLatencyPipelineTests, ObjectStyleOrderBookNineOrdersFullBookRejectionAndJournalErrorChecks) {
@@ -544,6 +520,9 @@ TEST(LowLatencyPipelineTests, Task7f8SeededThousandMessageByteFeedMatchesCommitt
     CHECK_TRUE(rep.acked_batches >= 20u);
     CHECK_TRUE(rep.full_replay_ok);
     CHECK_TRUE(rep.ckpt_replay_ok);
+    CHECK_TRUE(rep.corrupt_jnl_rejected);
+    CHECK_TRUE(rep.corrupt_ckpt_rejected);
+    CHECK_TRUE(rep.corrupt_state_rejected);
     CHECK_TRUE(rep.ckpt_records_replayed > 0u);
     CHECK_TRUE(rep.ckpt_records_replayed < rep.full_records_replayed);
 

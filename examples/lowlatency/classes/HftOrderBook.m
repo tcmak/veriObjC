@@ -128,6 +128,7 @@ veriObjC(steady_end);
     self->traded_notional        = 0ULL;
     self->capacity_rejected_adds = 0u;
     self->timer_refused_adds     = 0u;
+    self->duplicate_id_adds      = 0u;
     self->unknown_modify_count   = 0u;
     self->unknown_cancel_count   = 0u;
     self->unknown_trade_count    = 0u;
@@ -143,6 +144,10 @@ veriObjC(steady_begin);
     if (add.order_id == 0ULL || add.price_ticks == 0u || add.qty_lots == 0u ||
         (side != HFT_SIDE_BID && side != HFT_SIDE_ASK)) {
         return vresult_err(HftBookAddResult, HFT_BOOK_ERR_INVALID_ARG);
+    }
+    if (hft_book_find_active_order_(self, add.order_id) != (struct hft_book_order *)NULL) {
+        self->duplicate_id_adds++;
+        return vresult_err(HftBookAddResult, HFT_BOOK_ERR_DUPLICATE_ID);
     }
 
     uint32_t target_idx = 0u;
@@ -285,6 +290,11 @@ veriObjC(steady_begin);
                 out.rejection = HFT_REJECT_TIMER_REFUSED;
                 return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
             }
+            if (add_res.err == HFT_BOOK_ERR_DUPLICATE_ID) {
+                out.status    = HFT_APPLY_REJECTED;
+                out.rejection = HFT_REJECT_DUPLICATE_ID;
+                return (HftBookApplyResult){ .is_ok = true, .value = out, .err = 0u };
+            }
             return (HftBookApplyResult){ .is_ok = false, .value = out, .err = add_res.err };
         }
         case HFT_EV_MODIFY_QTY: {
@@ -338,7 +348,7 @@ veriObjC(steady_begin);
 }
 
 - (uint32_t)rejectedAddCount veriObjC(pure, nolatency) {
-    return self->capacity_rejected_adds + self->timer_refused_adds;
+    return self->capacity_rejected_adds + self->timer_refused_adds + self->duplicate_id_adds;
 }
 
 - (uint32_t)capacityRejectedAddCount veriObjC(pure, nolatency) {
@@ -347,6 +357,10 @@ veriObjC(steady_begin);
 
 - (uint32_t)timerRefusedAddCount veriObjC(pure, nolatency) {
     return self->timer_refused_adds;
+}
+
+- (uint32_t)duplicateIdAddCount veriObjC(pure, nolatency) {
+    return self->duplicate_id_adds;
 }
 
 - (uint32_t)unknownModifyCount veriObjC(pure, nolatency) {
@@ -449,6 +463,7 @@ veriObjC(steady_begin);
     out_state->allocated_slots        = total;
     out_state->capacity_rejected_adds = self->capacity_rejected_adds;
     out_state->timer_refused_adds     = self->timer_refused_adds;
+    out_state->duplicate_id_adds      = self->duplicate_id_adds;
     out_state->unknown_modify_count   = self->unknown_modify_count;
     out_state->unknown_cancel_count   = self->unknown_cancel_count;
     out_state->unknown_trade_count    = self->unknown_trade_count;
@@ -481,6 +496,7 @@ veriObjC(steady_end);
     self->expired_count          = state->summary.expired_count;
     self->capacity_rejected_adds = state->capacity_rejected_adds;
     self->timer_refused_adds     = state->timer_refused_adds;
+    self->duplicate_id_adds      = state->duplicate_id_adds;
     self->unknown_modify_count   = state->unknown_modify_count;
     self->unknown_cancel_count   = state->unknown_cancel_count;
     self->unknown_trade_count    = state->unknown_trade_count;

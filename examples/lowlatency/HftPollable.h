@@ -48,8 +48,11 @@ veriObjC(sealed, final)
               ledger:(HftLedger *)ledger_obj
                audit:(HftAuditChannel *)audit_obj veriObjC(cold);
 - (uint32_t)droppedTobTickCount veriObjC(pure, nolatency);
+- (HftStepResult)enqueueWireBytes:(const uint8_t *)raw_bytes
+                              len:(uint32_t)raw_len veriObjC(nolatency);
 - (HftStepResult)enqueueWireFrame:(struct hft_wire_frame)frame veriObjC(nolatency);
-- (uint32_t)processWireFrame:(const struct hft_wire_frame *)frame
+- (uint32_t)processWireBytes:(const uint8_t *)raw_bytes
+                         len:(uint32_t)raw_len
                           at:(vticks)now
                ioBookChanged:(bool *)io_changed veriObjC(nolatency);
 - (bool)emitTopOfBookAt:(vticks)now veriObjC(nolatency);

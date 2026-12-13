@@ -11,6 +11,7 @@ veriObjC(sealed, final)
     uint64_t               traded_notional;
     uint32_t               capacity_rejected_adds;
     uint32_t               timer_refused_adds;
+    uint32_t               duplicate_id_adds;
     uint32_t               unknown_modify_count;
     uint32_t               unknown_cancel_count;
     uint32_t               unknown_trade_count;
@@ -32,6 +33,7 @@ veriObjC(sealed, final)
 - (uint32_t)rejectedAddCount veriObjC(pure, nolatency);
 - (uint32_t)capacityRejectedAddCount veriObjC(pure, nolatency);
 - (uint32_t)timerRefusedAddCount veriObjC(pure, nolatency);
+- (uint32_t)duplicateIdAddCount veriObjC(pure, nolatency);
 - (uint32_t)unknownModifyCount veriObjC(pure, nolatency);
 - (uint32_t)unknownCancelCount veriObjC(pure, nolatency);
 - (uint32_t)unknownTradeCount veriObjC(pure, nolatency);

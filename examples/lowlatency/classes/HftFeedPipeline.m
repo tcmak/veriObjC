@@ -57,6 +57,14 @@
 
 veriObjC(steady_begin);
 
+- (HftStepResult)enqueueWireBytes:(const uint8_t *)raw_bytes
+                              len:(uint32_t)raw_len veriObjC(nolatency) {
+    if (!self->rx_poll) {
+        return vresult_err(HftStepResult, HFT_POLL_ERR_INVALID_STATE);
+    }
+    return [self->rx_poll enqueueWireBytes:raw_bytes len:raw_len];
+}
+
 - (HftStepResult)enqueueWireFrame:(struct hft_wire_frame)frame veriObjC(nolatency) {
     if (!self->rx_poll) {
         return vresult_err(HftStepResult, HFT_POLL_ERR_INVALID_STATE);
@@ -70,6 +78,16 @@ veriObjC(steady_begin);
     }
     return [self->runloop stepAt:[self->clock_obj now]
                            trace:(struct vrunloop_step_result *)NULL];
+}
+
+- (HftStepResult)hotStepBytes:(const uint8_t *)raw_bytes
+                          len:(uint32_t)raw_len veriObjC(nolatency) {
+    HftStepResult enq = [self enqueueWireBytes:raw_bytes len:raw_len];
+    if (vresult_is_ok(enq)) {
+        (void)vresult_unwrap_checked(enq);
+        return [self stepSteady];
+    }
+    return enq;
 }
 
 - (HftStepResult)hotStep:(struct hft_wire_frame)wire_msg veriObjC(nolatency) {
@@ -92,6 +110,10 @@ veriObjC(steady_begin);
 
 - (uint32_t)timerRefusedAddCount veriObjC(nolatency) {
     return self->book ? [self->book timerRefusedAddCount] : 0u;
+}
+
+- (uint32_t)duplicateIdAddCount veriObjC(nolatency) {
+    return self->book ? [self->book duplicateIdAddCount] : 0u;
 }
 
 - (uint32_t)unknownModifyCount veriObjC(nolatency) {

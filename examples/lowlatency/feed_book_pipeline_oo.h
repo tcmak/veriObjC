@@ -67,3 +67,84 @@
 #include "HftPollableRunloop.h"
 #include "HftFeedPipeline.h"
 #include "HftReplayer.h"
+
+// Shared deterministic 1,200-message byte-framed `v1.5` feed session (`Task 7f.8`).
+// Drives `HftFeedPipeline` exclusively through variable-length little-endian wire
+// packets (`16B` CANCEL, `24B` MODIFY/TRADE, `32B` ADD), marks a mid-run checkpoint
+// after 600 messages (`msg_idx == 599`), drains cold audit batches periodically,
+// and exports the `VOBJ v1` checkpoint, final state, and `Journal v1` tapes.
+veriObjC(cold, effect_io, effect_blocking)
+static inline bool hft_oo_run_seeded_v15_feed(
+    HftFeedPipeline *pipeline,
+    VVirtualClock *vclk,
+    uint8_t *out_ckpt,
+    size_t ckpt_cap,
+    size_t *out_ckpt_len,
+    uint64_t *out_ckpt_seq,
+    struct hft_book_snapshot_v1 *out_ckpt_snap,
+    uint8_t *out_final,
+    size_t final_cap,
+    size_t *out_final_len,
+    uint8_t *out_jnl,
+    size_t jnl_cap,
+    size_t *out_jnl_len
+) {
+    if (!pipeline || !vclk || !out_ckpt || !out_ckpt_len || !out_ckpt_seq ||
+        !out_final || !out_final_len || !out_jnl || !out_jnl_len) {
+        return false;
+    }
+    for (uint32_t msg_idx = 0u; msg_idx < HFT_OO_SEEDED_FEED_MSG_COUNT; ++msg_idx) {
+        struct hft_wire_packet pkt;
+        uint64_t tick_delta = 0ULL;
+        if (!hft_oo_generate_seeded_wire_packet(
+                HFT_OO_SEEDED_FEED_SEED, msg_idx, &pkt, &tick_delta)) {
+            return false;
+        }
+        if (tick_delta > 0ULL) {
+            [vclk advanceBy:tick_delta];
+        }
+        if (!hft_step_ok([pipeline hotStepBytes:pkt.bytes len:pkt.byte_len])) {
+            return false;
+        }
+        if ((msg_idx & 3u) == 3u) {
+            uint32_t cold_n = 0u;
+            if (![pipeline drainColdAuditOnce:&cold_n]) {
+                return false;
+            }
+        }
+        if (msg_idx == (HFT_OO_SEEDED_FEED_MSG_COUNT / 2u) - 1u) {
+            uint32_t cold_mid = 0u;
+            if (![pipeline drainColdAuditOnce:&cold_mid]) {
+                return false;
+            }
+            if (cold_mid > 0u) {
+                [vclk advanceBy:1ULL];
+                if (!hft_step_ok([pipeline stepSteady])) {
+                    return false;
+                }
+            }
+            if (out_ckpt_snap && ![pipeline computeSnapshot:out_ckpt_snap]) {
+                return false;
+            }
+            if (![pipeline markCheckpointSteady:out_ckpt
+                                            cap:ckpt_cap
+                                        written:out_ckpt_len
+                                            seq:out_ckpt_seq]) {
+                return false;
+            }
+        }
+    }
+
+    uint32_t cold_tail = 0u;
+    if (![pipeline drainColdAuditOnce:&cold_tail]) {
+        return false;
+    }
+    if (cold_tail > 0u) {
+        [vclk advanceBy:1ULL];
+        if (!hft_step_ok([pipeline stepSteady])) {
+            return false;
+        }
+    }
+    return [pipeline serializeStateVobj:out_final cap:final_cap written:out_final_len] &&
+           [pipeline exportJournalVobj:out_jnl cap:jnl_cap written:out_jnl_len];
+}

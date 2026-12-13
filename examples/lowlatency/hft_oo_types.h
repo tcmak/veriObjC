@@ -17,6 +17,7 @@
 #include <vstd/journal.h>
 #include <vstd/blocklist.h>
 #include <vstd/batch.h>
+#include <vstd/partition.h>
 
 #ifdef __cplusplus
 #define HFT_OO_STATIC_ASSERT(cond, msg) static_assert((cond), msg)
@@ -39,8 +40,18 @@
 #define HFT_OO_ACK_POLL_BUDGET         8u
 #define HFT_OO_DMA_FRAME_BYTES         32u
 #define HFT_OO_DMA_RING_CAP            16u
-#define HFT_OO_JOURNAL_RECORD_CAP      256u
+#define HFT_OO_JOURNAL_RECORD_CAP      4096u
 #define HFT_OO_AUDIT_CHANNEL_CAP       16u
+#define HFT_OO_BOOT_ARENA_BYTES        (512u * 1024u)
+#define HFT_OO_JOURNAL_TAPE_CAP        (320u * 1024u)
+
+#define HFT_WIRE_CANCEL_BYTES          16u
+#define HFT_WIRE_MOD_TRADE_BYTES       24u
+#define HFT_WIRE_ADD_BYTES             32u
+#define HFT_WIRE_MIN_BYTES             HFT_WIRE_CANCEL_BYTES
+#define HFT_WIRE_MAX_BYTES             HFT_OO_DMA_FRAME_BYTES
+#define HFT_OO_SEEDED_FEED_MSG_COUNT   1200u
+#define HFT_OO_SEEDED_FEED_SEED        0x7F80DEC0DE202612ULL
 
 #define HFT_OO_REF_CLOCK_HZ            1000000000ULL
 #define HFT_OO_BOOT_CORE_MASK          0x3ULL
@@ -69,25 +80,29 @@
 #define HFT_DECODE_ERR_INVALID_MODIFY  3u
 #define HFT_DECODE_ERR_INVALID_TRADE   4u
 #define HFT_DECODE_ERR_UNKNOWN_KIND    5u
+#define HFT_DECODE_ERR_TRUNCATED       6u
+#define HFT_DECODE_ERR_OVERSIZED       7u
 
 #define HFT_BOOK_ERR_INVALID_ARG       1u
 #define HFT_BOOK_ERR_CAPACITY_FULL     2u
 #define HFT_BOOK_ERR_ARENA_EXHAUST     3u
 #define HFT_BOOK_ERR_TIMER_REFUSED     4u
 #define HFT_BOOK_ERR_NOT_FOUND         5u
+#define HFT_BOOK_ERR_DUPLICATE_ID      6u
 
 #define HFT_LEDGER_ERR_INVALID_ARG     1u
 #define HFT_LEDGER_ERR_JOURNAL_FULL    2u
 
 #define HFT_AUDIT_ERR_CHANNEL_FULL     1u
 
-#define HFT_POLL_ERR_INVALID_STATE     1u
-#define HFT_POLL_ERR_JOURNAL_FULL      2u
-#define HFT_STEP_ERR_CLOCK_REGRESSION  3u
-#define HFT_STEP_ERR_BUDGET_EXCEEDED   4u
-#define HFT_STEP_ERR_RX_RING_FULL      5u
-#define HFT_POLL_ERR_AUDIT_FULL        6u
-#define HFT_POLL_ERR_BOOK_ERROR        7u
+#define HFT_POLL_ERR_INVALID_STATE      1u
+#define HFT_POLL_ERR_JOURNAL_FULL       2u
+#define HFT_STEP_ERR_CLOCK_REGRESSION   3u
+#define HFT_STEP_ERR_BUDGET_EXCEEDED    4u
+#define HFT_STEP_ERR_RX_RING_FULL       5u
+#define HFT_POLL_ERR_AUDIT_FULL         6u
+#define HFT_POLL_ERR_BOOK_ERROR         7u
+#define HFT_STEP_ERR_WIRE_FRAME_INVALID 8u
 
 // --- Padding-Free Wire, Book & Persisted State Structs ---------------------
 
@@ -254,7 +269,8 @@ typedef enum
     HFT_REJECT_TIMER_REFUSED  = 2u,
     HFT_REJECT_UNKNOWN_MODIFY = 3u,
     HFT_REJECT_UNKNOWN_CANCEL = 4u,
-    HFT_REJECT_UNKNOWN_TRADE  = 5u
+    HFT_REJECT_UNKNOWN_TRADE  = 5u,
+    HFT_REJECT_DUPLICATE_ID   = 6u
 } hft_reject_reason_t;
 
 struct veriObjC(flat) hft_book_apply_outcome {
@@ -373,13 +389,15 @@ struct veriObjC(flat) hft_oo_persisted_state {
     uint32_t                    allocated_slots;
     uint32_t                    capacity_rejected_adds;
     uint32_t                    timer_refused_adds;
+    uint32_t                    duplicate_id_adds;
     uint32_t                    unknown_modify_count;
     uint32_t                    unknown_cancel_count;
     uint32_t                    unknown_trade_count;
+    uint32_t                    _reserved_pad;
     struct hft_oo_order_slot    slots[HFT_OO_MAX_ORDERS];
 };
-HFT_OO_STATIC_ASSERT(sizeof(struct hft_oo_persisted_state) == 1600u,
-                     "hft_oo_persisted_state must be 1600 bytes with zero implicit padding");
+HFT_OO_STATIC_ASSERT(sizeof(struct hft_oo_persisted_state) == 1608u,
+                     "hft_oo_persisted_state must be 1608 bytes with zero implicit padding");
 
 // --- Kit Container Specializations (7a + 7e) -------------------------------
 
@@ -390,7 +408,111 @@ vtimer_wheel_def(HftOoQuoteTimerWheel, 6, 2, HFT_OO_MAX_ORDERS);
 vjournal_def(HftOoTrafficJournal, HFT_OO_JOURNAL_RECORD_CAP);
 vbatch_exchange_def(HftOoAuditBatchEx, struct hft_audit_req, struct hft_audit_ack, HFT_OO_AUDIT_CHANNEL_CAP);
 
-// --- Pure Wire Frame Decoder (`vresult` + `vvariant`) ----------------------
+// --- Variable-Length Little-Endian Byte Wire Codec & Parser (`Task 7f.8`) --
+//
+// Wire Envelope Layout (little-endian, fits 32B DMA ring & Journal v1 payload):
+//   [0]      uint8_t  frame_len      (16 = CANCEL, 24 = MODIFY/TRADE, 32 = ADD)
+//   [1]      uint8_t  msg_kind       (1 = ADD_BID, 2 = ADD_ASK, 3 = MODIFY_QTY, 4 = CANCEL, 5 = TRADE)
+//   [2..3]   uint16_t instrument_id  (LE)
+//   [4..7]   uint32_t wire_seq       (LE)
+//   [8..15]  uint64_t order_id       (LE)
+//   [16..19] uint32_t price_ticks    (LE, present when frame_len >= 24)
+//   [20..23] uint32_t qty_lots       (LE, present when frame_len >= 24)
+//   [24..31] uint64_t ttl_ticks      (LE, present when frame_len == 32)
+
+struct veriObjC(flat) hft_wire_packet {
+    uint8_t  bytes[HFT_OO_DMA_FRAME_BYTES];
+    uint32_t byte_len;
+    uint32_t _pad;
+};
+HFT_OO_STATIC_ASSERT(sizeof(struct hft_wire_packet) == 40u,
+                     "hft_wire_packet must be 40 bytes with zero implicit padding");
+
+veriObjC(pure, nolatency)
+static inline void hft_wire_write_le16_(uint8_t *dst, uint16_t v) {
+    dst[0] = (uint8_t)(v & 0xFFu);
+    dst[1] = (uint8_t)((v >> 8u) & 0xFFu);
+}
+
+veriObjC(pure, nolatency)
+static inline void hft_wire_write_le32_(uint8_t *dst, uint32_t v) {
+    dst[0] = (uint8_t)(v & 0xFFu);
+    dst[1] = (uint8_t)((v >> 8u) & 0xFFu);
+    dst[2] = (uint8_t)((v >> 16u) & 0xFFu);
+    dst[3] = (uint8_t)((v >> 24u) & 0xFFu);
+}
+
+veriObjC(pure, nolatency)
+static inline void hft_wire_write_le64_(uint8_t *dst, uint64_t v) {
+    for (uint32_t i = 0u; i < 8u; ++i) {
+        dst[i] = (uint8_t)((v >> (i * 8u)) & 0xFFULL);
+    }
+}
+
+veriObjC(pure, nolatency)
+static inline uint16_t hft_wire_read_le16_(const uint8_t *src) {
+    return (uint16_t)((uint16_t)src[0] | ((uint16_t)src[1] << 8u));
+}
+
+veriObjC(pure, nolatency)
+static inline uint32_t hft_wire_read_le32_(const uint8_t *src) {
+    return (uint32_t)src[0] |
+           ((uint32_t)src[1] << 8u) |
+           ((uint32_t)src[2] << 16u) |
+           ((uint32_t)src[3] << 24u);
+}
+
+veriObjC(pure, nolatency)
+static inline uint64_t hft_wire_read_le64_(const uint8_t *src) {
+    uint64_t acc = 0ULL;
+    for (uint32_t i = 0u; i < 8u; ++i) {
+        acc |= ((uint64_t)src[i] << (i * 8u));
+    }
+    return acc;
+}
+
+veriObjC(pure, nolatency)
+static inline uint32_t hft_wire_expected_len_for_kind_(uint16_t msg_kind) {
+    if (msg_kind == HFT_MSG_ADD_BID || msg_kind == HFT_MSG_ADD_ASK) {
+        return HFT_WIRE_ADD_BYTES;
+    }
+    if (msg_kind == HFT_MSG_MODIFY_QTY || msg_kind == HFT_MSG_TRADE) {
+        return HFT_WIRE_MOD_TRADE_BYTES;
+    }
+    if (msg_kind == HFT_MSG_CANCEL) {
+        return HFT_WIRE_CANCEL_BYTES;
+    }
+    return 0u;
+}
+
+veriObjC(pure, nolatency)
+static inline bool hft_oo_encode_wire_frame(
+    const struct hft_wire_frame *f,
+    struct hft_wire_packet *out_pkt
+) {
+    if (!f || !out_pkt || f->msg_kind > 0xFFu) {
+        return false;
+    }
+    uint32_t exp_len = hft_wire_expected_len_for_kind_(f->msg_kind);
+    if (exp_len == 0u) {
+        return false;
+    }
+    __builtin_memset(out_pkt, 0, sizeof(*out_pkt));
+    out_pkt->bytes[0] = (uint8_t)exp_len;
+    out_pkt->bytes[1] = (uint8_t)f->msg_kind;
+    hft_wire_write_le16_(&out_pkt->bytes[2], f->instrument_id);
+    hft_wire_write_le32_(&out_pkt->bytes[4], f->wire_seq);
+    hft_wire_write_le64_(&out_pkt->bytes[8], f->order_id);
+    if (exp_len >= HFT_WIRE_MOD_TRADE_BYTES) {
+        hft_wire_write_le32_(&out_pkt->bytes[16], f->price_ticks);
+        hft_wire_write_le32_(&out_pkt->bytes[20], f->qty_lots);
+    }
+    if (exp_len == HFT_WIRE_ADD_BYTES) {
+        hft_wire_write_le64_(&out_pkt->bytes[24], f->ttl_ticks);
+    }
+    out_pkt->byte_len = exp_len;
+    return true;
+}
 
 veriObjC(pure, nolatency)
 static inline HftDecodeResult hft_oo_decode_err_(uint32_t err_code) {
@@ -400,37 +522,188 @@ static inline HftDecodeResult hft_oo_decode_err_(uint32_t err_code) {
 }
 
 veriObjC(pure, nolatency)
-static inline HftDecodeResult hft_oo_decode_wire_frame(const struct hft_wire_frame *f) {
-    if (!f || f->order_id == 0ULL) {
+static inline HftDecodeResult hft_oo_parse_wire_bytes(const uint8_t *buf, size_t avail_len) {
+    if (!buf || avail_len < HFT_WIRE_MIN_BYTES) {
+        return hft_oo_decode_err_(HFT_DECODE_ERR_TRUNCATED);
+    }
+    if (avail_len > HFT_WIRE_MAX_BYTES) {
+        return hft_oo_decode_err_(HFT_DECODE_ERR_OVERSIZED);
+    }
+    uint32_t frame_len = (uint32_t)buf[0];
+    uint16_t msg_kind  = (uint16_t)buf[1];
+    if (frame_len > HFT_WIRE_MAX_BYTES) {
+        return hft_oo_decode_err_(HFT_DECODE_ERR_OVERSIZED);
+    }
+    if (frame_len < HFT_WIRE_MIN_BYTES || (size_t)frame_len > avail_len) {
+        return hft_oo_decode_err_(HFT_DECODE_ERR_TRUNCATED);
+    }
+    if (avail_len > (size_t)frame_len) {
+        return hft_oo_decode_err_(HFT_DECODE_ERR_OVERSIZED);
+    }
+    uint32_t exp_len = hft_wire_expected_len_for_kind_(msg_kind);
+    if (exp_len == 0u) {
+        return hft_oo_decode_err_(HFT_DECODE_ERR_UNKNOWN_KIND);
+    }
+    if (frame_len < exp_len) {
+        return hft_oo_decode_err_(HFT_DECODE_ERR_TRUNCATED);
+    }
+    if (frame_len > exp_len) {
+        return hft_oo_decode_err_(HFT_DECODE_ERR_OVERSIZED);
+    }
+
+    (void)hft_wire_read_le16_(&buf[2]);
+    (void)hft_wire_read_le32_(&buf[4]);
+    uint64_t order_id = hft_wire_read_le64_(&buf[8]);
+    if (order_id == 0ULL) {
         return hft_oo_decode_err_(HFT_DECODE_ERR_NULL_OR_ZERO_ID);
     }
-    if (f->msg_kind == HFT_MSG_ADD_BID || f->msg_kind == HFT_MSG_ADD_ASK) {
-        if (f->price_ticks == 0u || f->qty_lots == 0u) {
+
+    if (msg_kind == HFT_MSG_ADD_BID || msg_kind == HFT_MSG_ADD_ASK) {
+        uint32_t price_ticks = hft_wire_read_le32_(&buf[16]);
+        uint32_t qty_lots    = hft_wire_read_le32_(&buf[20]);
+        uint64_t ttl_ticks   = hft_wire_read_le64_(&buf[24]);
+        if (price_ticks == 0u || qty_lots == 0u) {
             return hft_oo_decode_err_(HFT_DECODE_ERR_INVALID_ADD);
         }
-        struct hft_ev_add_payload p = { f->order_id, f->ttl_ticks, f->price_ticks, f->qty_lots };
-        hft_event_tag_t tag = (f->msg_kind == HFT_MSG_ADD_BID) ? HFT_EV_ADD_BID : HFT_EV_ADD_ASK;
+        struct hft_ev_add_payload p = { order_id, ttl_ticks, price_ticks, qty_lots };
+        hft_event_tag_t tag = (msg_kind == HFT_MSG_ADD_BID) ? HFT_EV_ADD_BID : HFT_EV_ADD_ASK;
         return vresult_ok(HftDecodeResult, vvariant_make(HftDecodedEvent, tag, add, p));
     }
-    if (f->msg_kind == HFT_MSG_MODIFY_QTY) {
-        if (f->qty_lots == 0u) {
+    if (msg_kind == HFT_MSG_MODIFY_QTY) {
+        uint32_t price_ticks = hft_wire_read_le32_(&buf[16]);
+        uint32_t qty_lots    = hft_wire_read_le32_(&buf[20]);
+        if (qty_lots == 0u) {
             return hft_oo_decode_err_(HFT_DECODE_ERR_INVALID_MODIFY);
         }
-        struct hft_ev_mod_payload p = { f->order_id, f->price_ticks, f->qty_lots };
+        struct hft_ev_mod_payload p = { order_id, price_ticks, qty_lots };
         return vresult_ok(HftDecodeResult, vvariant_make(HftDecodedEvent, HFT_EV_MODIFY_QTY, mod, p));
     }
-    if (f->msg_kind == HFT_MSG_CANCEL) {
-        struct hft_ev_cancel_payload p = { f->order_id };
+    if (msg_kind == HFT_MSG_CANCEL) {
+        struct hft_ev_cancel_payload p = { order_id };
         return vresult_ok(HftDecodeResult, vvariant_make(HftDecodedEvent, HFT_EV_CANCEL, cancel, p));
     }
-    if (f->msg_kind == HFT_MSG_TRADE) {
-        if (f->price_ticks == 0u || f->qty_lots == 0u) {
-            return hft_oo_decode_err_(HFT_DECODE_ERR_INVALID_TRADE);
-        }
-        struct hft_ev_trade_payload p = { f->order_id, f->price_ticks, f->qty_lots };
-        return vresult_ok(HftDecodeResult, vvariant_make(HftDecodedEvent, HFT_EV_TRADE, trade, p));
+    uint32_t price_ticks = hft_wire_read_le32_(&buf[16]);
+    uint32_t qty_lots    = hft_wire_read_le32_(&buf[20]);
+    if (price_ticks == 0u || qty_lots == 0u) {
+        return hft_oo_decode_err_(HFT_DECODE_ERR_INVALID_TRADE);
     }
-    return hft_oo_decode_err_(HFT_DECODE_ERR_UNKNOWN_KIND);
+    struct hft_ev_trade_payload p = { order_id, price_ticks, qty_lots };
+    return vresult_ok(HftDecodeResult, vvariant_make(HftDecodedEvent, HFT_EV_TRADE, trade, p));
+}
+
+veriObjC(pure, nolatency)
+static inline HftDecodeResult hft_oo_decode_wire_frame(const struct hft_wire_frame *f) {
+    if (!f) {
+        return hft_oo_decode_err_(HFT_DECODE_ERR_NULL_OR_ZERO_ID);
+    }
+    struct hft_wire_packet pkt;
+    if (!hft_oo_encode_wire_frame(f, &pkt)) {
+        return hft_oo_decode_err_(HFT_DECODE_ERR_UNKNOWN_KIND);
+    }
+    return hft_oo_parse_wire_bytes(pkt.bytes, pkt.byte_len);
+}
+
+// Deterministic seeded >=1,000-message wire-packet generator (`Task 7f.8`):
+// Produces little-endian variable-length wire packets covering:
+//   - Pinned anchor resting orders (`10000..10007`, TTL=0) so >=8 orders stay live at all times;
+//   - Initial 72-order book-filling burst (`0..71`) hitting all 64 book slots + 8 capacity rejections
+//     + short-TTL orders (`10008..10063`) that expire via `HftQuoteTimerPollable`;
+//   - Duplicate active order-ID adds (`10000..10003`), unknown cancels/modifies/trades (`700000+`),
+//     revolving quote adds/modifies/cancels (`20000+`), and partial trades against anchor orders.
+veriObjC(pure, nolatency)
+static inline bool hft_oo_generate_seeded_wire_packet(
+    uint64_t seed,
+    uint32_t msg_idx,
+    struct hft_wire_packet *out_pkt,
+    uint64_t *out_tick_delta
+) {
+    if (!out_pkt || !out_tick_delta) {
+        return false;
+    }
+    uint64_t r = vdet_rng_at(seed, (uint64_t)msg_idx);
+    uint32_t seq = msg_idx + 1u;
+    struct hft_wire_frame wf;
+
+    if (msg_idx < 8u) {
+        // 8 permanent high-qty anchor orders (4 bids, 4 asks, TTL=0) never cancelled or exhausted
+        bool is_bid = (msg_idx < 4u);
+        uint32_t px = is_bid ? (9990u + msg_idx * 2u) : (10010u + (msg_idx - 4u) * 2u);
+        wf = is_bid
+            ? hft_frame_bid(10000ULL + (uint64_t)msg_idx, px, 5000u, 0ULL, seq)
+            : hft_frame_ask(10000ULL + (uint64_t)msg_idx, px, 5000u, 0ULL, seq);
+        *out_tick_delta = 1ULL;
+        return hft_oo_encode_wire_frame(&wf, out_pkt);
+    }
+
+    if (msg_idx < 74u) {
+        // Fill remaining 56 book slots (`8..63`) and overflow by 10 (`64..73` -> 10 capacity rejections);
+        // arm short 20..27-tick TTLs on slots `8..31` (24 orders) so advancing ticks at `msg_idx == 74`
+        // expires >= 20 orders and frees book slots for the remaining ~1,126 messages.
+        bool is_bid = ((msg_idx & 1u) == 0u);
+        uint32_t px = is_bid ? (9950u + (msg_idx & 31u)) : (10020u + (msg_idx & 31u));
+        uint64_t ttl = (msg_idx < 32u) ? (20ULL + (uint64_t)(msg_idx & 7u)) : 0ULL;
+        uint32_t qty = 20u + (uint32_t)(r & 31ULL);
+        wf = is_bid
+            ? hft_frame_bid(10000ULL + (uint64_t)msg_idx, px, qty, ttl, seq)
+            : hft_frame_ask(10000ULL + (uint64_t)msg_idx, px, qty, ttl, seq);
+        *out_tick_delta = 0ULL;
+        return hft_oo_encode_wire_frame(&wf, out_pkt);
+    }
+
+    *out_tick_delta = (msg_idx == 74u) ? 35ULL : (((msg_idx & 7u) == 0u) ? 4ULL : 1ULL);
+
+    // 1. Duplicate active order IDs on permanent anchor orders `10000..10007`
+    if ((msg_idx % 23u) == 0u) {
+        uint64_t dup_id = 10000ULL + (r & 7ULL);
+        wf = hft_frame_bid(dup_id, 9992u, 25u, 0ULL, seq);
+        return hft_oo_encode_wire_frame(&wf, out_pkt);
+    }
+    // 2. Unknown order cancels
+    if ((msg_idx % 17u) == 1u) {
+        wf = hft_frame_cancel(900000ULL + (uint64_t)msg_idx, seq);
+        return hft_oo_encode_wire_frame(&wf, out_pkt);
+    }
+    // 3. Unknown order modifies
+    if ((msg_idx % 29u) == 2u) {
+        wf = hft_frame_modify(800000ULL + (uint64_t)msg_idx, 10004u, 30u, seq);
+        return hft_oo_encode_wire_frame(&wf, out_pkt);
+    }
+    // 4. Unknown order trades
+    if ((msg_idx % 31u) == 3u) {
+        wf = hft_frame_trade(700000ULL + (uint64_t)msg_idx, 10004u, 10u, seq);
+        return hft_oo_encode_wire_frame(&wf, out_pkt);
+    }
+
+    // 5. Normal mixed market-data traffic across revolving slots + anchor trades/modifies
+    uint32_t op = (uint32_t)(r % 5ULL);
+    uint64_t rev_slot = 20000ULL + (uint64_t)((msg_idx / 5u) % 24u);
+    if (op == 0u) {
+        bool is_bid = ((r >> 8u) & 1ULL) == 0ULL;
+        uint32_t px = is_bid ? (9980u + (uint32_t)(r & 15ULL)) : (10012u + (uint32_t)(r & 15ULL));
+        uint64_t ttl = (((r >> 12u) & 3ULL) == 0ULL) ? 18ULL : 0ULL;
+        wf = is_bid
+            ? hft_frame_bid(rev_slot, px, 15u + (uint32_t)((r >> 16u) & 31ULL), ttl, seq)
+            : hft_frame_ask(rev_slot, px, 15u + (uint32_t)((r >> 16u) & 31ULL), ttl, seq);
+    } else if (op == 1u) {
+        uint64_t anchor = 10000ULL + ((r >> 8u) & 7ULL);
+        uint32_t px = (anchor < 10004ULL) ? (9990u + (uint32_t)((anchor - 10000ULL) * 2ULL))
+                                          : (10010u + (uint32_t)((anchor - 10004ULL) * 2ULL));
+        wf = hft_frame_modify(anchor, px, 4500u + (uint32_t)(r & 255ULL), seq);
+    } else if (op == 2u) {
+        uint64_t anchor = 10000ULL + ((r >> 10u) & 7ULL);
+        uint32_t px = (anchor < 10004ULL) ? (9990u + (uint32_t)((anchor - 10000ULL) * 2ULL))
+                                          : (10010u + (uint32_t)((anchor - 10004ULL) * 2ULL));
+        wf = hft_frame_trade(anchor, px, 1u + (uint32_t)(r & 3ULL), seq);
+    } else if (op == 3u) {
+        // Cancel one of the initial non-anchor slots (`10032..10055`) or revolving slot
+        uint64_t cid = (msg_idx < 220u)
+            ? (10032ULL + (uint64_t)((msg_idx - 72u) % 24u))
+            : rev_slot;
+        wf = hft_frame_cancel(cid, seq);
+    } else {
+        wf = hft_frame_modify(rev_slot, 10001u, 12u + (uint32_t)(r & 15ULL), seq);
+    }
+    return hft_oo_encode_wire_frame(&wf, out_pkt);
 }
 
 // --- Checkpoint Request/Output Parameter Structs ---------------------------

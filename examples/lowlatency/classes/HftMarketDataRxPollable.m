@@ -26,11 +26,23 @@ veriObjC(steady_begin);
     return self->dropped_tob_ticks;
 }
 
-- (HftStepResult)enqueueWireFrame:(struct hft_wire_frame)frame veriObjC(nolatency) {
-    if (!vdma_ring_submit(&self->rx_ring, &frame, sizeof(frame))) {
+- (HftStepResult)enqueueWireBytes:(const uint8_t *)raw_bytes
+                              len:(uint32_t)raw_len veriObjC(nolatency) {
+    if (!raw_bytes || raw_len < HFT_WIRE_MIN_BYTES || raw_len > HFT_WIRE_MAX_BYTES) {
+        return vresult_err(HftStepResult, HFT_STEP_ERR_WIRE_FRAME_INVALID);
+    }
+    if (!vdma_ring_submit(&self->rx_ring, raw_bytes, raw_len)) {
         return vresult_err(HftStepResult, HFT_STEP_ERR_RX_RING_FULL);
     }
     return vresult_ok(HftStepResult, 1u);
+}
+
+- (HftStepResult)enqueueWireFrame:(struct hft_wire_frame)frame veriObjC(nolatency) {
+    struct hft_wire_packet pkt;
+    if (!hft_oo_encode_wire_frame(&frame, &pkt)) {
+        return vresult_err(HftStepResult, HFT_STEP_ERR_WIRE_FRAME_INVALID);
+    }
+    return [self enqueueWireBytes:pkt.bytes len:pkt.byte_len];
 }
 
 // Explicit outbound market-data drop-oldest policy owned by `HftMarketDataRxPollable`.
@@ -45,46 +57,48 @@ static inline void hft_rx_drop_oldest_tx_if_full_(HftMarketDataRxPollable *self)
     }
 }
 
-- (uint32_t)processWireFrame:(const struct hft_wire_frame *)frame
+- (uint32_t)processWireBytes:(const uint8_t *)raw_bytes
+                         len:(uint32_t)raw_len
                           at:(vticks)now
                ioBookChanged:(bool *)io_changed veriObjC(nolatency) {
-    if (!frame || !io_changed || !self->book || !self->ledger || !self->audit) {
+    if (!raw_bytes || !io_changed || !self->book || !self->ledger || !self->audit) {
         return HFT_POLL_ERR_INVALID_STATE;
     }
-    HftDecodeResult dec = hft_oo_decode_wire_frame(frame);
-    if (vresult_is_ok(dec)) {
-        HftDecodedEvent ev = vresult_unwrap_checked(dec);
-        // Journal WIRE_RX before mutating HftOrderBook so live state is always a
-        // deterministic function of the journal, even on wire-reachable rejections.
-        HftLedgerResult jres = [self->ledger recordWireFrame:frame at:now];
-        if (!vresult_is_ok(jres)) {
-            return HFT_POLL_ERR_JOURNAL_FULL;
-        }
-        // Satisfy linear vresult consumption (VOBJC-MEM-025); record count (1) unused here.
-        (void)vresult_unwrap_checked(jres);
+    HftDecodeResult dec = hft_oo_parse_wire_bytes(raw_bytes, raw_len);
+    if (!vresult_is_ok(dec)) {
+        return HFT_STEP_ERR_WIRE_FRAME_INVALID;
+    }
+    HftDecodedEvent ev = vresult_unwrap_checked(dec);
+    // Journal raw wire bytes BEFORE mutating HftOrderBook so live state is always a
+    // deterministic function of the byte-framed journal, even on wire-reachable rejections.
+    HftLedgerResult jres = [self->ledger recordWireBytes:raw_bytes len:raw_len at:now];
+    if (!vresult_is_ok(jres)) {
+        return HFT_POLL_ERR_JOURNAL_FULL;
+    }
+    // Satisfy linear vresult consumption (VOBJC-MEM-025); record count (1) unused here.
+    (void)vresult_unwrap_checked(jres);
 
-        // Shared rule with `HftReplayer`: continue on `HFT_APPLY_REJECTED`, stop on `err`.
-        HftBookApplyResult app = [self->book applyDecodedEvent:ev at:now];
-        if (!vresult_is_ok(app)) {
-            return HFT_POLL_ERR_BOOK_ERROR;
+    // Shared rule with `HftReplayer`: continue on `HFT_APPLY_REJECTED`, stop on `err`.
+    HftBookApplyResult app = [self->book applyDecodedEvent:ev at:now];
+    if (!vresult_is_ok(app)) {
+        return HFT_POLL_ERR_BOOK_ERROR;
+    }
+    struct hft_book_apply_outcome out = vresult_unwrap_checked(app);
+    if (out.status == HFT_APPLY_APPLIED) {
+        if (out.book_changed != 0u) {
+            *io_changed = true;
         }
-        struct hft_book_apply_outcome out = vresult_unwrap_checked(app);
-        if (out.status == HFT_APPLY_APPLIED) {
-            if (out.book_changed != 0u) {
-                *io_changed = true;
+        if (out.fill_lots > 0u) {
+            HftAuditResult ares = [self->audit submitSteadyFill:(struct hft_audit_req){
+                .order_id    = out.traded_order_id,
+                .price_ticks = out.traded_price_ticks,
+                .fill_lots   = out.fill_lots
+            }];
+            if (!vresult_is_ok(ares)) {
+                return HFT_POLL_ERR_AUDIT_FULL;
             }
-            if (out.fill_lots > 0u) {
-                HftAuditResult ares = [self->audit submitSteadyFill:(struct hft_audit_req){
-                    .order_id    = out.traded_order_id,
-                    .price_ticks = out.traded_price_ticks,
-                    .fill_lots   = out.fill_lots
-                }];
-                if (!vresult_is_ok(ares)) {
-                    return HFT_POLL_ERR_AUDIT_FULL;
-                }
-                // Satisfy linear vresult consumption (VOBJC-MEM-025); fill_lots already known.
-                (void)vresult_unwrap_checked(ares);
-            }
+            // Satisfy linear vresult consumption (VOBJC-MEM-025); fill_lots already known.
+            (void)vresult_unwrap_checked(ares);
         }
     }
     return 0u;
@@ -128,11 +142,11 @@ static inline void hft_rx_drop_oldest_tx_if_full_(HftMarketDataRxPollable *self)
         return vresult_err(HftPollResult, HFT_POLL_ERR_AUDIT_FULL);
     }
 
-    struct hft_wire_frame rx_frames[HFT_OO_RX_POLL_BUDGET];
+    uint8_t rx_bufs[HFT_OO_RX_POLL_BUDGET][HFT_OO_DMA_FRAME_BYTES];
     uint32_t rx_lens[HFT_OO_RX_POLL_BUDGET];
     uint32_t drained = 0u;
     if (vrunloop_drain_dma_ring(
-            &self->rx_ring, rx_frames, sizeof(struct hft_wire_frame),
+            &self->rx_ring, rx_bufs, HFT_OO_DMA_FRAME_BYTES,
             to_drain, rx_lens, &drained) != VRUNLOOP_OK) {
         return vresult_err(HftPollResult, HFT_POLL_ERR_INVALID_STATE);
     }
@@ -142,11 +156,12 @@ static inline void hft_rx_drop_oldest_tx_if_full_(HftMarketDataRxPollable *self)
 
     bool book_changed = false;
     for (uint32_t i = 0u; i < drained; ++i) {
-        if (rx_lens[i] == sizeof(struct hft_wire_frame)) {
-            uint32_t step_err = [self processWireFrame:&rx_frames[i] at:now ioBookChanged:&book_changed];
-            if (step_err != 0u) {
-                return (HftPollResult){ .is_ok = false, .value = i, .err = step_err };
-            }
+        uint32_t step_err = [self processWireBytes:rx_bufs[i]
+                                               len:rx_lens[i]
+                                                at:now
+                                     ioBookChanged:&book_changed];
+        if (step_err != 0u) {
+            return (HftPollResult){ .is_ok = false, .value = i, .err = step_err };
         }
     }
     if (book_changed && ![self emitTopOfBookAt:now]) {

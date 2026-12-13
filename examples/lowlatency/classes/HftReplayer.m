@@ -129,12 +129,10 @@ static inline bool hft_replayer_bind_journal_bounds_(
         return true;
     }
     if (rec->source_id == HFT_JSRC_WIRE_RX) {
-        if (rec->payload_len != sizeof(struct hft_wire_frame)) {
+        if (rec->payload_len < HFT_WIRE_MIN_BYTES || rec->payload_len > HFT_WIRE_MAX_BYTES) {
             return false;
         }
-        struct hft_wire_frame wf;
-        __builtin_memcpy(&wf, rec->payload, sizeof(wf));
-        HftDecodeResult dec = hft_oo_decode_wire_frame(&wf);
+        HftDecodeResult dec = hft_oo_parse_wire_bytes(rec->payload, (size_t)rec->payload_len);
         if (vresult_is_ok(dec)) {
             HftDecodedEvent ev = vresult_unwrap_checked(dec);
             // Shared rule with `HftMarketDataRxPollable`: continue on `HFT_APPLY_REJECTED`, stop on `err`.

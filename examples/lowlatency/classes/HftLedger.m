@@ -43,12 +43,22 @@ static inline HftLedgerResult hft_ledger_append_source_(
     return vresult_ok(HftLedgerResult, 1u);
 }
 
-- (HftLedgerResult)recordWireFrame:(const struct hft_wire_frame *)frame at:(vticks)now veriObjC(nolatency) {
-    if (!frame) {
+- (HftLedgerResult)recordWireBytes:(const uint8_t *)raw_bytes
+                               len:(uint32_t)raw_len
+                                at:(vticks)now veriObjC(nolatency) {
+    if (!raw_bytes || raw_len < HFT_WIRE_MIN_BYTES || raw_len > HFT_WIRE_MAX_BYTES) {
         return vresult_err(HftLedgerResult, HFT_LEDGER_ERR_INVALID_ARG);
     }
     return hft_ledger_append_source_(
-        self, VJOURNAL_SRC_DMA_RING, HFT_JSRC_WIRE_RX, frame, (uint32_t)sizeof(*frame), now);
+        self, VJOURNAL_SRC_DMA_RING, HFT_JSRC_WIRE_RX, raw_bytes, raw_len, now);
+}
+
+- (HftLedgerResult)recordWireFrame:(const struct hft_wire_frame *)frame at:(vticks)now veriObjC(nolatency) {
+    struct hft_wire_packet pkt;
+    if (!hft_oo_encode_wire_frame(frame, &pkt)) {
+        return vresult_err(HftLedgerResult, HFT_LEDGER_ERR_INVALID_ARG);
+    }
+    return [self recordWireBytes:pkt.bytes len:pkt.byte_len at:now];
 }
 
 - (HftLedgerResult)recordTimerExpiry:(uint64_t)order_id at:(vticks)now veriObjC(nolatency) {

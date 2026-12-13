@@ -41,7 +41,7 @@ int run_pipeline_batch_drain_with_metrics(
     size_t *out_jnl_len,
     struct hft_batch_drain_metrics *out_metrics
 ) {
-    static uint8_t arena_mem[65536] veriObjC(aligned(64));
+    static uint8_t arena_mem[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
     varena_cap boot_cap;
     struct veriobjc_stack boot_arena;
     if (!hft_oo_bind_pinned_arena(arena_mem, sizeof(arena_mem), &boot_cap, &boot_arena)) {

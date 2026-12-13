@@ -42,13 +42,18 @@ veriObjC(sealed, final)
              arenaCap:(varena_cap)boot_arena_cap
          initialTicks:(uint64_t)initial_ticks veriObjC(cold, effect_io);
 
+- (HftStepResult)enqueueWireBytes:(const uint8_t *)raw_bytes
+                              len:(uint32_t)raw_len veriObjC(nolatency);
 - (HftStepResult)enqueueWireFrame:(struct hft_wire_frame)frame veriObjC(nolatency);
 - (HftStepResult)stepSteady veriObjC(nolatency);
+- (HftStepResult)hotStepBytes:(const uint8_t *)raw_bytes
+                          len:(uint32_t)raw_len veriObjC(nolatency);
 - (HftStepResult)hotStep:(struct hft_wire_frame)wire_msg veriObjC(nolatency);
 
 - (uint32_t)rejectedAddCount veriObjC(nolatency);
 - (uint32_t)capacityRejectedAddCount veriObjC(nolatency);
 - (uint32_t)timerRefusedAddCount veriObjC(nolatency);
+- (uint32_t)duplicateIdAddCount veriObjC(nolatency);
 - (uint32_t)unknownModifyCount veriObjC(nolatency);
 - (uint32_t)unknownCancelCount veriObjC(nolatency);
 - (uint32_t)unknownTradeCount veriObjC(nolatency);

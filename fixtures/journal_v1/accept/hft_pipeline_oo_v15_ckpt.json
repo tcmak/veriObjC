@@ -1,0 +1,11 @@
+{
+  "fixture": "accept/hft_pipeline_oo_v15_ckpt.bin",
+  "expected": "accept",
+  "role": "checkpoint_vobj_v1_state",
+  "checkpoint_seq": 1078,
+  "type_tag_hex": "0x484f",
+  "elem_size": 1608,
+  "elem_count": 1,
+  "byte_length": 1632,
+  "checksum_hex": "0xb339a6c9"
+}

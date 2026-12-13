@@ -30,10 +30,10 @@ veriObjC(steady_begin);
 veriObjC(nolatency)
 static bool execute_eight_steady_steps_(
     HftFeedPipeline *pipeline,
-    const struct hft_wire_frame frames[HFT_BENCH_STEPS_PER_TRIAL]
+    const struct hft_wire_packet pkts[HFT_BENCH_STEPS_PER_TRIAL]
 ) {
     for (uint32_t s = 0u; s < HFT_BENCH_STEPS_PER_TRIAL; ++s) {
-        if (!hft_step_ok([pipeline hotStep:frames[s]])) {
+        if (!hft_step_ok([pipeline hotStepBytes:pkts[s].bytes len:pkts[s].byte_len])) {
             return false;
         }
     }
@@ -55,7 +55,7 @@ int run_hft_pipeline_bench_samples(
         return 1;
     }
 
-    static uint8_t arena_mem[65536] veriObjC(aligned(64));
+    static uint8_t arena_mem[HFT_OO_BOOT_ARENA_BYTES] veriObjC(aligned(64));
     static uint64_t samples[HFT_BENCH_FULL_SAMPLES];
     static uint64_t teardowns[HFT_BENCH_FULL_SAMPLES];
 
@@ -69,6 +69,12 @@ int run_hft_pipeline_bench_samples(
         hft_frame_cancel(201ULL, 7u),
         hft_frame_modify(202ULL, 10012u, 25u, 8u)
     };
+    struct hft_wire_packet pkts[HFT_BENCH_STEPS_PER_TRIAL];
+    for (uint32_t s = 0u; s < HFT_BENCH_STEPS_PER_TRIAL; ++s) {
+        if (!hft_oo_encode_wire_frame(&frames[s], &pkts[s])) {
+            return 2;
+        }
+    }
 
     varena_cap boot_cap;
     struct veriobjc_stack boot_arena;
@@ -92,7 +98,7 @@ int run_hft_pipeline_bench_samples(
         }
 
         uint64_t c0 = rt_bench_read_cycles();
-        bool ok = execute_eight_steady_steps_(pipeline, frames);
+        bool ok = execute_eight_steady_steps_(pipeline, pkts);
         uint64_t c1 = rt_bench_read_cycles();
         if (!ok) {
             return 5;
