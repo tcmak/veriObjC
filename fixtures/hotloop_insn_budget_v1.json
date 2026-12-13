@@ -1,0 +1,52 @@
+{
+  "schema": "veriobjc.hotloop_insn_budget.v1",
+  "arch": "x86_64",
+  "opt_level": "-O2",
+  "targets": [
+    {
+      "source_tu": "examples/lowlatency/classes/HftFeedPipeline.m",
+      "symbol": "_i_HftFeedPipeline__hotStep_",
+      "baseline_insns": 66,
+      "max_insns": 76,
+      "baseline_mem_insns": 13,
+      "max_mem_insns": 15,
+      "max_indirect_calls": 0
+    },
+    {
+      "source_tu": "examples/lowlatency/classes/HftFeedPipeline.m",
+      "symbol": "_i_HftFeedPipeline__stepSteady",
+      "baseline_insns": 37,
+      "max_insns": 43,
+      "baseline_mem_insns": 7,
+      "max_mem_insns": 9,
+      "max_indirect_calls": 0
+    },
+    {
+      "source_tu": "examples/lowlatency/classes/HftPollableRunloop.m",
+      "symbol": "_i_HftPollableRunloop__stepAt_trace_",
+      "baseline_insns": 93,
+      "max_insns": 107,
+      "baseline_mem_insns": 22,
+      "max_mem_insns": 26,
+      "max_indirect_calls": 0
+    },
+    {
+      "source_tu": "examples/lowlatency/classes/HftMarketDataRxPollable.m",
+      "symbol": "_i_HftMarketDataRxPollable__poll_budget_",
+      "baseline_insns": 141,
+      "max_insns": 163,
+      "baseline_mem_insns": 33,
+      "max_mem_insns": 38,
+      "max_indirect_calls": 0
+    },
+    {
+      "source_tu": "examples/lowlatency/classes/HftOrderBook.m",
+      "symbol": "_i_HftOrderBook__applyDecodedEvent_at_",
+      "baseline_insns": 231,
+      "max_insns": 266,
+      "baseline_mem_insns": 98,
+      "max_mem_insns": 113,
+      "max_indirect_calls": 0
+    }
+  ]
+}

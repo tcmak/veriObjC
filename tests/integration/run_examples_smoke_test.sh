@@ -113,6 +113,7 @@ echo "[PASS] All ${#HFT_OO_CLASS_OBJS[@]} OO flagship class TUs compiled at -O2 
 REQUIRED_LOWLATENCY=(
     "pipeline.m"
     "pipeline_oo.m"
+    "hft_pipeline_bench.m"
     "blocklist_orderbook.m"
     "arena_trace_sweep.m"
     "false_sharing_bench.m"

@@ -130,6 +130,7 @@ TEST(LatencyBudgetGateGroup, Task7f7MeasurementDerivedBudgetRejectsUngroundedCei
     within_band.stats.p50_cycles = 46000ULL;
     within_band.stats.p99_cycles = 64000ULL;
     within_band.stats.p999_cycles = 79000ULL;
+    within_band.stats.max_cycles = 90000ULL;
     LONGS_EQUAL(RT_LATENCY_GATE_OK, rt_latency_gate_check_cpu(&derived, &within_band, "7f.7-green", &rep));
 
     // Injected regressions MUST fail closed
@@ -144,6 +145,10 @@ TEST(LatencyBudgetGateGroup, Task7f7MeasurementDerivedBudgetRejectsUngroundedCei
     struct rt_bench_cpu_record reg_p999 = within_band;
     reg_p999.stats.p999_cycles = 81000ULL;
     LONGS_EQUAL(RT_LATENCY_GATE_P999_EXCEEDED, rt_latency_gate_check_cpu(&derived, &reg_p999, "7f.7-reg999", &rep));
+
+    struct rt_bench_cpu_record reg_td = within_band;
+    reg_td.stats.teardown_cycles = derived.max_teardown_cycles + 1ULL;
+    LONGS_EQUAL(RT_LATENCY_GATE_TEARDOWN_EXCEEDED, rt_latency_gate_check_cpu(&derived, &reg_td, "7f.7-regtd", &rep));
 
     // Forged ungrounded 50,000,000-cycle ceiling on a 38,000-cycle baseline MUST fail closed!
     struct rt_latency_cpu_budget ungrounded = derived;

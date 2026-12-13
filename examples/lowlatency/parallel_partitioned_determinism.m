@@ -1,17 +1,20 @@
-// parallel_partitioned_determinism.m — Block 7b Measured Example #6 (exercises Task 7e.5)
+// parallel_partitioned_determinism.m — Block 7b Measured Example #6 (Task 7e.5 + Task 7f.7 Hardened)
 // Provenance: Savine, *Modern Computational Finance* (Wiley 2019) Ch. 7 skip-ahead
 //   partitioned simulation & disjoint per-worker arenas (100% VeriObjC-native; zero external code).
 
 #include "veriobjc_runtime.h"
+#include <stdio.h>
+#include <string.h>
 #include <sys0/mem.h>
 #include <vstd/partition.h>
 #include <host/bench_harness.h>
 #include <host/latency_gate.h>
 
-#define PPD_WORKERS   4u
-#define PPD_PATHS     512u
-#define PPD_TRIALS    16u
-#define PPD_VOBJ_TAG  0x5044u
+#define PPD_WORKERS          4u
+#define PPD_PATHS            512u
+#define PPD_DEFAULT_SAMPLES  RT_BENCH_MIN_SAMPLES_P99
+#define PPD_FULL_SAMPLES     RT_BENCH_MIN_SAMPLES_P999
+#define PPD_VOBJ_TAG         0x5044u
 
 struct veriObjC(flat) ppd_lane_result {
     uint64_t payoff_sum;
@@ -24,6 +27,8 @@ _Static_assert(sizeof(struct ppd_lane_result) == 24u,
                "ppd_lane_result must have zero implicit padding");
 
 vpartition_table_def(PpdPartitionTable4, struct ppd_lane_result, PPD_WORKERS);
+
+veriObjC(steady_begin);
 
 veriObjC(nolatency)
 static void execute_partitioned_worker_lane(
@@ -82,25 +87,53 @@ static uint64_t execute_unpartitioned_serial_sum(uint64_t seed, uint32_t total_p
     return sum;
 }
 
-veriObjC(cold, effect_io)
-int run_parallel_partitioned_determinism_gate(char *out_m6_line, size_t line_cap) {
-    static uint8_t worker_arenas[PPD_WORKERS][256] __attribute__((aligned(64)));
+veriObjC(steady_end);
+
+struct ppd_contended_ctx {
+    uint64_t            seed;
+    uint32_t            total_paths;
+    uint8_t           (*arenas)[256];
+    PpdPartitionTable4 *table;
+};
+
+veriObjC(nolatency)
+static void ppd_contended_worker_entry(uint32_t lane_id, uint32_t iters, void *shared_ctx) {
+    (void)iters;
+    struct ppd_contended_ctx *ctx = (struct ppd_contended_ctx *)shared_ctx;
+    uint32_t w = lane_id & 3u;
+    execute_partitioned_worker_lane(
+        ctx->seed, ctx->total_paths, w, ctx->arenas[w], 256u, ctx->table
+    );
+}
+
+veriObjC(cold, effect_io, effect_blocking)
+int run_parallel_partitioned_determinism_samples(
+    uint32_t sample_count,
+    bool require_p999,
+    char *out_cpu_line,
+    size_t line_cap
+) {
+    if (sample_count < RT_BENCH_MIN_SAMPLES_P99 || sample_count > PPD_FULL_SAMPLES) {
+        return 1;
+    }
+    static uint8_t worker_arenas[PPD_WORKERS][256] veriObjC(aligned(64));
     static PpdPartitionTable4 tbl_forward valign_cacheline;
     static PpdPartitionTable4 tbl_permuted valign_cacheline;
+    static uint64_t samples[PPD_FULL_SAMPLES];
 
     const uint64_t seed = 0x517CC1B727220A95ULL;
     const uint32_t perm[4] = { 2u, 0u, 3u, 1u };
 
-    uint64_t samples[PPD_TRIALS];
-    for (uint32_t t = 0u; t < PPD_TRIALS; ++t) {
-        __builtin_memset(&tbl_forward, 0, sizeof(tbl_forward));
-        uint64_t c0 = rt_bench_read_cycles();
-        for (uint32_t w = 0u; w < PPD_WORKERS; ++w) {
-            execute_partitioned_worker_lane(
-                seed, PPD_PATHS, w, worker_arenas[w], sizeof(worker_arenas[w]), &tbl_forward);
-        }
-        uint64_t c1 = rt_bench_read_cycles();
-        samples[t] = (c1 > c0) ? (c1 - c0) : 1ULL;
+    __builtin_memset(&tbl_forward, 0, sizeof(tbl_forward));
+    struct ppd_contended_ctx cctx = {
+        .seed        = seed,
+        .total_paths = PPD_PATHS,
+        .arenas      = worker_arenas,
+        .table       = &tbl_forward
+    };
+    if (!rt_bench_run_contended_lanes(
+            PPD_WORKERS, 1u, sample_count, ppd_contended_worker_entry, &cctx, samples)) {
+        return 1;
     }
 
     // Execute lanes in scrambled scheduling order (2, 0, 3, 1) -> VOBJ v1 bytes MUST be identical
@@ -113,17 +146,17 @@ int run_parallel_partitioned_determinism_gate(char *out_m6_line, size_t line_cap
 
     struct ppd_lane_result packed_fwd[PPD_WORKERS];
     struct ppd_lane_result packed_perm[PPD_WORKERS];
-    uint8_t vobj_fwd[256] __attribute__((aligned(8)));
-    uint8_t vobj_perm[256] __attribute__((aligned(8)));
+    uint8_t vobj_fwd[256] veriObjC(aligned(8));
+    uint8_t vobj_perm[256] veriObjC(aligned(8));
     size_t len_fwd = 0u;
     size_t len_perm = 0u;
 
     if (vpartition_serialize_vobj(&tbl_forward, packed_fwd, PPD_VOBJ_TAG, vobj_fwd, sizeof(vobj_fwd), &len_fwd) != VPARTITION_OK ||
         vpartition_serialize_vobj(&tbl_permuted, packed_perm, PPD_VOBJ_TAG, vobj_perm, sizeof(vobj_perm), &len_perm) != VPARTITION_OK) {
-        return 1;
+        return 2;
     }
     if (len_fwd != len_perm || sys0_memcmp(vobj_fwd, vobj_perm, len_fwd) != 0) {
-        return 2;
+        return 3;
     }
 
     // Partitioned sum across the 4 workers must equal the single-stream serial sum
@@ -131,47 +164,82 @@ int run_parallel_partitioned_determinism_gate(char *out_m6_line, size_t line_cap
                         packed_fwd[2].payoff_sum + packed_fwd[3].payoff_sum;
     uint64_t serial_sum = execute_unpartitioned_serial_sum(seed, PPD_PATHS);
     if (part_sum != serial_sum) {
-        return 3;
+        return 4;
     }
 
     struct rt_bench_stats st;
-    if (!rt_bench_compute_stats(samples, PPD_TRIALS, 1ULL, &st)) {
-        return 4;
-    }
-    struct rt_bench_m6_record rec = {
-        .bench_id          = "lowlatency_7b_partitioned_4lane_512p_v1",
-        .shape_m           = PPD_WORKERS,
-        .shape_n           = 1u,
-        .shape_k           = PPD_PATHS,
-        .cited_baseline    = "serial_splitmix64_512p",
-        .dollar_norm_cents = 100u,
-        .kernel_tier       = RT_BENCH_TIER_CORE,
-        .dsp_mode          = RT_BENCH_DSP_ZERO,
-        .stats             = st
-    };
-    if (!rt_bench_format_m6_line(&rec, out_m6_line, line_cap)) {
+    if (!rt_bench_compute_cpu_stats(samples, sample_count, 1ULL, require_p999, &st)) {
         return 5;
     }
-
-    struct rt_latency_budget budget = {
-        .bench_id            = "lowlatency_7b_partitioned_4lane_512p_v1",
-        .max_p50_cycles      = 25000000ULL,
-        .max_p99_cycles      = 50000000ULL,
-        .max_p999_cycles     = 80000000ULL,
-        .max_teardown_cycles = 10000ULL,
-        .noise_band_cycles   = 50000ULL
+    struct rt_bench_cpu_record rec = {
+        .bench_id       = "lowlatency_7b_partitioned_4lane_512p_v1",
+        .lane_count     = PPD_WORKERS,
+        .work_units     = PPD_PATHS,
+        .cited_baseline = "serial_splitmix64_512p",
+        .sample_count   = sample_count,
+        .has_p999       = require_p999,
+        .stats          = st
     };
-    struct rt_latency_gate_report gate_rep;
-    if (rt_latency_gate_check(&budget, &rec, "7b.3-v1", &gate_rep) != RT_LATENCY_GATE_OK) {
+    if (!rt_bench_format_cpu_line(&rec, out_cpu_line, line_cap)) {
         return 6;
+    }
+
+    struct rt_latency_cpu_budget budget;
+    if (!rt_latency_derive_cpu_budget(&rec, 25u, 32ULL, &budget)) {
+        return 7;
+    }
+    struct rt_latency_gate_report gate_rep;
+    if (rt_latency_gate_check_cpu(&budget, &rec, "7f.7-v1", &gate_rep) != RT_LATENCY_GATE_OK) {
+        return 8;
+    }
+    struct rt_bench_cpu_record injected_reg = rec;
+    injected_reg.stats.p50_cycles = budget.max_p50_cycles + 1ULL;
+    if (injected_reg.stats.p99_cycles < injected_reg.stats.p50_cycles) {
+        injected_reg.stats.p99_cycles = injected_reg.stats.p50_cycles;
+    }
+    if (require_p999 && injected_reg.stats.p999_cycles < injected_reg.stats.p99_cycles) {
+        injected_reg.stats.p999_cycles = injected_reg.stats.p99_cycles;
+    }
+    if (injected_reg.stats.max_cycles < injected_reg.stats.p99_cycles ||
+        (require_p999 && injected_reg.stats.max_cycles < injected_reg.stats.p999_cycles)) {
+        injected_reg.stats.max_cycles = require_p999
+            ? injected_reg.stats.p999_cycles
+            : injected_reg.stats.p99_cycles;
+    }
+    if (rt_latency_gate_check_cpu(&budget, &injected_reg, "7f.7-injected", &gate_rep) !=
+        RT_LATENCY_GATE_P50_EXCEEDED) {
+        return 9;
     }
     return 0;
 }
 
+veriObjC(cold, effect_io, effect_blocking)
+int run_parallel_partitioned_determinism_gate(char *out_cpu_line, size_t line_cap) {
+    return run_parallel_partitioned_determinism_samples(
+        PPD_DEFAULT_SAMPLES, false, out_cpu_line, line_cap
+    );
+}
+
 #ifdef VERIOBJC_EXAMPLE_MAIN
-veriObjC(cold, effect_io)
-int main(void) {
-    char m6_line[256];
-    return run_parallel_partitioned_determinism_gate(m6_line, sizeof(m6_line));
+veriObjC(cold, effect_io, effect_blocking)
+int main(int argc, char **argv) {
+    bool full_10k = false;
+    bool print_rec = false;
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "--samples-10k") == 0) {
+            full_10k = true;
+        } else if (strcmp(argv[i], "--print-record") == 0) {
+            print_rec = true;
+        }
+    }
+    static char cpu_line[384];
+    uint32_t samples = full_10k ? PPD_FULL_SAMPLES : PPD_DEFAULT_SAMPLES;
+    int rc = run_parallel_partitioned_determinism_samples(
+        samples, full_10k, cpu_line, sizeof(cpu_line)
+    );
+    if (rc == 0 && print_rec) {
+        printf("%s\n", cpu_line);
+    }
+    return rc;
 }
 #endif

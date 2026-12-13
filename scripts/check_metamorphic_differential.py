@@ -695,6 +695,7 @@ SEALED_AND_LOWERED_DIFF_FAMILY: list[str] = [
     "examples/lowlatency/pipeline_batch_drain.m",
     "examples/lowlatency/pipeline_checkpoint_replay.m",
     "examples/lowlatency/pipeline_oo.m",
+    "examples/lowlatency/hft_pipeline_bench.m",
     "examples/multi_tu_sealed_dispatch.m",
     "examples/runloop_step_pollables.m",
     "examples/sealed_mixed_scope.m",
@@ -721,6 +722,7 @@ MULTI_TU_COMPANIONS: dict[str, list[str]] = {
     "examples/lowlatency/pipeline_batch_drain.m": HFT_OO_CLASS_REL_PATHS,
     "examples/lowlatency/pipeline_checkpoint_replay.m": HFT_OO_CLASS_REL_PATHS,
     "examples/lowlatency/pipeline_oo.m": HFT_OO_CLASS_REL_PATHS,
+    "examples/lowlatency/hft_pipeline_bench.m": HFT_OO_CLASS_REL_PATHS,
     "examples/multi_tu_sealed_dispatch.m": ["examples/multi_tu/multi_tu_sealed_impl.m"],
 }
 

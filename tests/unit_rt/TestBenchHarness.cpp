@@ -254,3 +254,35 @@ TEST(BenchHarnessGroup, Task7f7CpuProvenanceAndRecordDropDspFillerAndRejectIncom
     bad_c.stats.p999_cycles = 4000ULL; // < p99_cycles
     LONGS_EQUAL(0, rt_bench_validate_cpu_record(&bad_c));
 }
+
+namespace {
+veriObjC(nolatency)
+void contended_unit_lane_worker(uint32_t lane_id, uint32_t iters, void *shared_table) {
+    uint64_t *lanes = static_cast<uint64_t *>(shared_table);
+    uint64_t cur = __atomic_load_n(&lanes[lane_id], __ATOMIC_RELAXED);
+    for (uint32_t i = 0u; i < iters; ++i) {
+        cur += static_cast<uint64_t>(lane_id + 1u);
+        __atomic_store_n(&lanes[lane_id], cur, __ATOMIC_RELAXED);
+    }
+}
+} // namespace
+
+TEST(BenchHarnessGroup, Task7f7ContendedParallelLanesRunConcurrentlyAcrossBarrierEpochs) {
+    alignas(64) uint64_t lanes[4] = {0ULL, 0ULL, 0ULL, 0ULL};
+    uint64_t cycles[8] = {};
+
+    LONGS_EQUAL(0, rt_bench_run_contended_lanes(1u, 64u, 8u, contended_unit_lane_worker, lanes, cycles));
+    LONGS_EQUAL(0, rt_bench_run_contended_lanes(20u, 64u, 8u, contended_unit_lane_worker, lanes, cycles));
+    LONGS_EQUAL(0, rt_bench_run_contended_lanes(4u, 0u, 8u, contended_unit_lane_worker, lanes, cycles));
+    LONGS_EQUAL(0, rt_bench_run_contended_lanes(4u, 64u, 0u, contended_unit_lane_worker, lanes, cycles));
+    LONGS_EQUAL(0, rt_bench_run_contended_lanes(4u, 64u, 8u, nullptr, lanes, cycles));
+    LONGS_EQUAL(0, rt_bench_run_contended_lanes(4u, 64u, 8u, contended_unit_lane_worker, lanes, nullptr));
+
+    LONGS_EQUAL(1, rt_bench_run_contended_lanes(4u, 64u, 8u, contended_unit_lane_worker, lanes, cycles));
+    for (uint32_t w = 0u; w < 4u; ++w) {
+        UNSIGNED_LONGS_EQUAL(static_cast<uint64_t>(w + 1u) * 64ULL * 8ULL, lanes[w]);
+    }
+    for (uint32_t t = 0u; t < 8u; ++t) {
+        CHECK(cycles[t] > 0ULL);
+    }
+}

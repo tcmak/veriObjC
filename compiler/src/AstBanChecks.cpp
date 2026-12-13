@@ -3125,7 +3125,15 @@ bool VeriObjCVisitor::VisitCallExpr(CallExpr *E) {
     } else if (Name == "method_exchangeImplementations" || Name == "class_replaceMethod") {
         reportError(E->getExprLoc(), "VeriObjC Violation: Banned runtime method surgery: Banned use of dynamic runtime reflection or swizzling function '%0'.") << Name;
     } else if (Name == "dispatch_async" || Name == "pthread_create") {
-        reportError(E->getExprLoc(), "VeriObjC Violation: Banned runtime scheduling on constrained paths: '%0' spawns dynamic threads or queues.") << Name;
+        llvm::StringRef CallFile = Context->getSourceManager().getFilename(
+            Context->getSourceManager().getExpansionLoc(E->getExprLoc())
+        );
+        bool IsHostHarnessHelper =
+            Name == "pthread_create" &&
+            (CallFile.contains("/host/include/") || CallFile.starts_with("host/include/"));
+        if (!IsHostHarnessHelper) {
+            reportError(E->getExprLoc(), "VeriObjC Violation: Banned runtime scheduling on constrained paths: '%0' spawns dynamic threads or queues.") << Name;
+        }
     } else if (Name == "free") {
         reportError(E->getExprLoc(), "VeriObjC Violation: Banned allocator mixing: C heap 'free' cannot be mixed with VeriObjC arenas or pools.");
     } else if (Name == "malloc" || Name == "calloc" || Name == "realloc") {
