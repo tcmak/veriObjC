@@ -20,6 +20,8 @@
     return true;
 }
 
+veriObjC(steady_begin);
+
 - (uint32_t)droppedTobTickCount veriObjC(pure, nolatency) {
     return self->dropped_tob_ticks;
 }
@@ -152,5 +154,7 @@ static inline void hft_rx_drop_oldest_tx_if_full_(HftMarketDataRxPollable *self)
     }
     return vresult_ok(HftPollResult, drained);
 }
+
+veriObjC(steady_end);
 
 @end

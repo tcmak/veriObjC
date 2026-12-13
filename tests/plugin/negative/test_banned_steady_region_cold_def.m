@@ -9,6 +9,11 @@
 
 extern uint32_t opaque_unannotated_os_probe(uint32_t arg);
 
+veriObjC(cold)
+static uint32_t outside_direct_cold_stage(uint32_t v) {
+    return v + 5u;
+}
+
 veriObjC(effect_blocking)
 static uint32_t outside_blocking_stage(uint32_t v) {
     return v + 10u;
@@ -30,7 +35,17 @@ veriObjC(sealed)
     uint32_t bias;
 }
 - (uint32_t)stepVal:(uint32_t)v;
+- (uint32_t)doorbellIo:(uint32_t)v veriObjC(effect_io);
 - (void)reconfigureCold:(uint32_t)b veriObjC(cold);
+@end
+
+__attribute__((objc_root_class))
+veriObjC(sealed, final)
+@interface BodylessExternGateNode {
+@public
+    uint32_t tag;
+}
+- (uint32_t)opaqueStep:(uint32_t)v;
 @end
 
 veriObjC(sealed, final)
@@ -41,6 +56,9 @@ veriObjC(sealed, final)
 @implementation SteadyGateNode
 - (uint32_t)stepVal:(uint32_t)v {
     return v + self->bias;
+}
+- (uint32_t)doorbellIo:(uint32_t)v veriObjC(effect_io) {
+    return outside_io_mmio_doorbell(v);
 }
 
 veriObjC(steady_begin);
@@ -80,9 +98,16 @@ uint32_t steady_region_unannotated_extern_call(uint32_t x) {
     return opaque_unannotated_os_probe(x);
 }
 
-// 6. Unannotated function sending a `@sealed` message whose override performs `@io`
-uint32_t steady_region_sealed_io_dispatch(SteadyGateNode *node, uint32_t x) {
-    return node ? [node stepVal:x] : 0u;
+// 6. Unannotated function sending `@sealed` messages to transitive `@io`, declared `@io`,
+//    bodyless `@interface`, and direct `@cold` C function
+uint32_t steady_region_sealed_io_dispatch(
+    SteadyGateNode *node,
+    BodylessExternGateNode *ext_node,
+    uint32_t x
+) {
+    uint32_t a = node ? ([node stepVal:x] + [node doorbellIo:x]) : 0u;
+    uint32_t b = ext_node ? [ext_node opaqueStep:x] : 0u;
+    return a + b + outside_direct_cold_stage(x);
 }
 
 veriObjC(steady_end);

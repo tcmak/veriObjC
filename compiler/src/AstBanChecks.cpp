@@ -3,6 +3,7 @@
 #include <clang/AST/RecordLayout.h>
 #include <clang/AST/TypeLoc.h>
 #include <clang/Lex/Lexer.h>
+#include <llvm/Support/Path.h>
 #include <llvm/Support/raw_ostream.h>
 #include <algorithm>
 #include <array>
@@ -271,6 +272,32 @@ bool VeriObjCVisitor::VisitDecl(Decl *D) {
             continue;
         }
         verifyAnnotationSurface(A->getLocation(), A->getAnnotation(), /*IsTypeAttr=*/false);
+    }
+
+    // Task 7c.2: Collect per-FileID steady-region markers, user global-storage VarDecls,
+    // and all user callable bodies (including C functions placed inside @implementation).
+    SourceLocation DeclExpLoc = SM.getExpansionLoc(D->getLocation());
+    bool IsUserLoc = DeclExpLoc.isValid() && !isInRuntimeHeader(DeclExpLoc) && !SM.isInSystemHeader(DeclExpLoc);
+    if (IsUserLoc) {
+        if (const auto *TD = dyn_cast<TypedefDecl>(D)) {
+            bool IsBegin = hasExplicitVeriObjCAnnotation(TD, "objc_steady_begin");
+            bool IsEnd   = hasExplicitVeriObjCAnnotation(TD, "objc_steady_end");
+            if ((IsBegin || IsEnd) && SeenSteadyMarkerLocs.insert(DeclExpLoc.getRawEncoding()).second) {
+                SteadyRegionMarkers.push_back({DeclExpLoc, IsBegin});
+            }
+        } else if (const auto *VD = dyn_cast<VarDecl>(D)) {
+            if (VD->hasGlobalStorage() && SeenUserGlobalVars.insert(VD).second) {
+                UserGlobalStorageVars.push_back(VD);
+            }
+        } else if (const auto *FD = dyn_cast<FunctionDecl>(D)) {
+            if (FD->doesThisDeclarationHaveABody() && SeenUserBodyCallables.insert(FD).second) {
+                AllUserBodyCallables.push_back(FD);
+            }
+        } else if (const auto *MD = dyn_cast<ObjCMethodDecl>(D)) {
+            if (MD->hasBody() && SeenUserBodyCallables.insert(MD).second) {
+                AllUserBodyCallables.push_back(MD);
+            }
+        }
     }
 
     TypeSourceInfo *TSI = nullptr;
@@ -1950,6 +1977,399 @@ void VeriObjCVisitor::verifyAllFnEffectConversions() {
             checkConversion(VD->getType(), VD->getInit(), InitOwner);
             walkStmt(VD->getInit(), QualType(), InitOwner);
         }
+    }
+}
+
+namespace {
+
+bool isOpaqueCapType(QualType T) {
+    if (T.isNull()) return false;
+    const auto *RT = T->getAs<RecordType>();
+    const RecordDecl *RD = RT ? RT->getDecl()->getDefinition() : nullptr;
+    if (!RD) return false;
+    for (const auto *A : RD->specific_attrs<AnnotateAttr>()) {
+        if (A->getAnnotation() == "objc_opaque_cap") return true;
+    }
+    return false;
+}
+
+bool isDeeplyConstStaticTypeImpl(
+    const ASTContext &Ctx,
+    QualType T,
+    bool InheritedConst,
+    llvm::SmallPtrSetImpl<const RecordDecl *> &ActiveRecords
+) {
+    if (T.isNull()) return false;
+    while (const ArrayType *AT = Ctx.getAsArrayType(T)) {
+        if (T.isVolatileQualified() || T->isAtomicType()) return false;
+        InheritedConst = InheritedConst || T.isConstQualified();
+        T = AT->getElementType();
+    }
+    if (T.isVolatileQualified() || T->isAtomicType()) return false;
+    bool SelfConst = InheritedConst || T.isConstQualified();
+
+    if (T->isObjCObjectPointerType() || T->isBlockPointerType()) {
+        return false;
+    }
+    if (const auto *PT = T->getAs<PointerType>()) {
+        if (!SelfConst) return false;
+        QualType Pointee = PT->getPointeeType();
+        if (Pointee->isFunctionType()) return true;
+        return isDeeplyConstStaticTypeImpl(Ctx, Pointee, /*InheritedConst=*/false, ActiveRecords);
+    }
+    if (const auto *RT = T->getAs<RecordType>()) {
+        const RecordDecl *RD = RT->getDecl()->getDefinition();
+        if (!RD || !SelfConst) return false;
+        if (!ActiveRecords.insert(RD).second) return true;
+        for (const FieldDecl *FD : RD->fields()) {
+            if (!isDeeplyConstStaticTypeImpl(Ctx, FD->getType(), /*InheritedConst=*/true, ActiveRecords)) {
+                ActiveRecords.erase(RD);
+                return false;
+            }
+        }
+        ActiveRecords.erase(RD);
+        return true;
+    }
+    return SelfConst;
+}
+
+bool isSteadyAllowedGlobalVar(const ASTContext &Ctx, const VarDecl *VD) {
+    if (!VD || VD->getTLSKind() != VarDecl::TLS_None) return false;
+    QualType T = VD->getType();
+    if (T.isNull() || T.isVolatileQualified() || T->isAtomicType()) return false;
+    if (isOpaqueCapType(T)) return true;
+    llvm::SmallPtrSet<const RecordDecl *, 4> ActiveRecords;
+    return isDeeplyConstStaticTypeImpl(Ctx, T, /*InheritedConst=*/false, ActiveRecords);
+}
+
+} // namespace
+
+void VeriObjCVisitor::verifyAllOpaqueCapAggregateInits() {
+    const SourceManager &SM = Context->getSourceManager();
+    llvm::DenseSet<uint64_t> EmittedCapDiags;
+
+    auto reportForgedCap = [&](SourceLocation RawLoc, QualType CapTy, llvm::StringRef OwnerName) {
+        SourceLocation FileLoc = SM.getFileLoc(RawLoc);
+        uint64_t Key = (static_cast<uint64_t>(FileLoc.getRawEncoding()) << 32) ^
+                       static_cast<uint64_t>(reinterpret_cast<uintptr_t>(CapTy.getCanonicalType().getTypePtr()));
+        if (!EmittedCapDiags.insert(Key).second) return;
+        unsigned Line = SM.getSpellingLineNumber(FileLoc);
+        unsigned Col  = SM.getSpellingColumnNumber(FileLoc);
+        reportError(
+            FileLoc,
+            "VeriObjC Violation: Forged opaque capability aggregate initializer for '%0' in '%1' at %2:%3; construct capabilities exclusively via '@cold @io' 'sys0_boot_*' reservation APIs."
+        ) << CapTy.getAsString() << OwnerName << Line << Col;
+    };
+
+    std::function<void(const Stmt *, llvm::StringRef)> walkCapInits =
+        [&](const Stmt *S, llvm::StringRef OwnerName) {
+            if (!S) return;
+            if (const auto *ILE = dyn_cast<InitListExpr>(S)) {
+                const InitListExpr *SemILE = ILE->isSemanticForm()
+                    ? ILE
+                    : (ILE->getSemanticForm() ? ILE->getSemanticForm() : ILE);
+                if (isOpaqueCapType(SemILE->getType())) {
+                    reportForgedCap(SemILE->getExprLoc(), SemILE->getType(), OwnerName);
+                } else {
+                    for (const Expr *InitE : SemILE->inits()) {
+                        if (const auto *IVIE = dyn_cast_or_null<ImplicitValueInitExpr>(InitE);
+                            IVIE && isOpaqueCapType(IVIE->getType())) {
+                            reportForgedCap(SemILE->getExprLoc(), IVIE->getType(), OwnerName);
+                        }
+                    }
+                }
+            }
+            for (const Stmt *Child : S->children()) {
+                walkCapInits(Child, OwnerName);
+            }
+        };
+
+    for (const Decl *Callable : AllUserBodyCallables) {
+        std::string Name = formatCallableDisplayName(Callable);
+        walkCapInits(Callable->getBody(), Name);
+    }
+    for (const VarDecl *VD : UserGlobalStorageVars) {
+        if (!VD->hasInit()) continue;
+        std::string InitOwner = "global initializer '" + VD->getNameAsString() + "'";
+        walkCapInits(VD->getInit(), InitOwner);
+    }
+}
+
+void VeriObjCVisitor::verifyAllSteadyRegions() {
+    if (SteadyRegionMarkers.empty()) return;
+    const SourceManager &SM = Context->getSourceManager();
+
+    struct SteadyInterval {
+        unsigned BeginOffset = 0u;
+        unsigned EndOffset   = 0u;
+    };
+
+    // Group markers per FileID and sort by file byte offset (include-safe by construction).
+    std::map<FileID, std::vector<SteadyRegionMarker>> MarkersByFile;
+    for (const SteadyRegionMarker &M : SteadyRegionMarkers) {
+        FileID FID = SM.getFileID(M.ExpLoc);
+        if (FID.isValid()) {
+            MarkersByFile[FID].push_back(M);
+        }
+    }
+
+    std::map<FileID, std::vector<SteadyInterval>> RegionsByFile;
+    for (auto &[FID, FileMarkers] : MarkersByFile) {
+        std::sort(FileMarkers.begin(), FileMarkers.end(), [&](const SteadyRegionMarker &A, const SteadyRegionMarker &B) {
+            return SM.getFileOffset(A.ExpLoc) < SM.getFileOffset(B.ExpLoc);
+        });
+
+        bool HasOpen = false;
+        SteadyRegionMarker OpenM;
+        for (const SteadyRegionMarker &M : FileMarkers) {
+            llvm::StringRef FileName = llvm::sys::path::filename(SM.getFilename(M.ExpLoc));
+            unsigned Line = SM.getSpellingLineNumber(M.ExpLoc);
+            unsigned Col  = SM.getSpellingColumnNumber(M.ExpLoc);
+            if (M.IsBegin) {
+                if (HasOpen) {
+                    unsigned OpenLine = SM.getSpellingLineNumber(OpenM.ExpLoc);
+                    reportError(
+                        M.ExpLoc,
+                        "VeriObjC Violation: Steady-region phase barrier violated: nested 'veriObjC(steady_begin)' in '%0' at %1:%2 (region already opened at line %3); close the active region with 'veriObjC(steady_end)' first."
+                    ) << FileName << Line << Col << OpenLine;
+                } else {
+                    HasOpen = true;
+                    OpenM   = M;
+                }
+            } else {
+                if (!HasOpen) {
+                    reportError(
+                        M.ExpLoc,
+                        "VeriObjC Violation: Steady-region phase barrier violated: unmatched 'veriObjC(steady_end)' in '%0' at %1:%2 without a preceding 'veriObjC(steady_begin)' in the same file."
+                    ) << FileName << Line << Col;
+                } else {
+                    RegionsByFile[FID].push_back({
+                        SM.getFileOffset(OpenM.ExpLoc),
+                        SM.getFileOffset(M.ExpLoc)
+                    });
+                    HasOpen = false;
+                }
+            }
+        }
+        if (HasOpen) {
+            llvm::StringRef FileName = llvm::sys::path::filename(SM.getFilename(OpenM.ExpLoc));
+            unsigned OpenLine = SM.getSpellingLineNumber(OpenM.ExpLoc);
+            unsigned OpenCol  = SM.getSpellingColumnNumber(OpenM.ExpLoc);
+            reportError(
+                OpenM.ExpLoc,
+                "VeriObjC Violation: Steady-region phase barrier violated: unclosed 'veriObjC(steady_begin)' in '%0' at %1:%2 reaches end of file without a matching 'veriObjC(steady_end)' in the same file."
+            ) << FileName << OpenLine << OpenCol;
+        }
+    }
+
+    auto isLocInSteadyRegion = [&](SourceLocation RawLoc) -> bool {
+        if (RawLoc.isInvalid()) return false;
+        SourceLocation ExpLoc = SM.getExpansionLoc(RawLoc);
+        FileID FID = SM.getFileID(ExpLoc);
+        auto It = RegionsByFile.find(FID);
+        if (It == RegionsByFile.end()) return false;
+        unsigned Off = SM.getFileOffset(ExpLoc);
+        for (const SteadyInterval &Iv : It->second) {
+            if (Iv.BeginOffset < Off && Off < Iv.EndOffset) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    // 1. Check every global/static/TLS VarDecl declared inside an active steady region.
+    for (const VarDecl *VD : UserGlobalStorageVars) {
+        if (!isLocInSteadyRegion(VD->getLocation())) continue;
+        if (isSteadyAllowedGlobalVar(*Context, VD)) continue;
+        SourceLocation FileLoc = SM.getExpansionLoc(VD->getLocation());
+        unsigned Line = SM.getSpellingLineNumber(FileLoc);
+        unsigned Col  = SM.getSpellingColumnNumber(FileLoc);
+        reportError(
+            FileLoc,
+            "VeriObjC Violation: Steady-region phase barrier violated: non-capability mutable or non-deeply-const static '%0' ('%1') declared in steady region at %2:%3; pass mutable state via parameters/ivars or boot-reserved capabilities in a 'veriObjC(cold, effect_io)' region."
+        ) << VD->getName() << VD->getType().getAsString() << Line << Col;
+    }
+
+    // 2. Check every callable defined inside an active steady region.
+    static constexpr std::pair<llvm::StringRef, llvm::StringRef> kForbiddenSteadyDeclTags[] = {
+        {"objc_cold",                 "veriObjC(cold)"},
+        {"objc_effect_io",            "veriObjC(effect_io)"},
+        {"objc_effect_blocking",      "veriObjC(effect_blocking)"},
+        {"objc_effect_alloc",         "veriObjC(effect_alloc)"},
+        {"objc_effect_shared_retain", "veriObjC(effect_shared_retain)"},
+    };
+
+    auto resolveObjCTargets = [&](const ObjCMessageExpr *SendExpr,
+                                  llvm::SmallVectorImpl<std::pair<const ObjCInterfaceDecl *, const ObjCMethodDecl *>> &Out) {
+        const ObjCInterfaceDecl *SendRecv = SendExpr->getReceiverInterface();
+        if (!SendRecv) return;
+        Selector Sel = SendExpr->getSelector();
+        bool IsInst = SendExpr->isInstanceMessage();
+        bool SendSuper = (SendExpr->getReceiverKind() == ObjCMessageExpr::SuperInstance ||
+                          SendExpr->getReceiverKind() == ObjCMessageExpr::SuperClass);
+        llvm::SmallVector<const ObjCInterfaceDecl *, 8> CandClasses;
+        CandClasses.push_back(SendRecv);
+        if (!SendSuper && !isFinalClass(SendRecv)) {
+            for (const ObjCInterfaceDecl *KnownID : KnownInterfaces) {
+                if (isSubclassOfInterface(KnownID, SendRecv)) {
+                    CandClasses.push_back(KnownID);
+                }
+            }
+        }
+        llvm::DenseSet<const ObjCInterfaceDecl *> SeenOwners;
+        for (const ObjCInterfaceDecl *Cand : CandClasses) {
+            for (const ObjCInterfaceDecl *Cur = Cand; Cur; Cur = Cur->getSuperClass()) {
+                const ObjCInterfaceDecl *Def = Cur->getDefinition() ? Cur->getDefinition() : Cur;
+                const ObjCImplementationDecl *Impl = KnownImplementations.lookup(Def->getCanonicalDecl());
+                const ObjCMethodDecl *ImplMD = Impl ? Impl->getMethod(Sel, IsInst) : nullptr;
+                const ObjCMethodDecl *IfaceMD = Def->getMethod(Sel, IsInst);
+                if (ImplMD || IfaceMD) {
+                    if (SeenOwners.insert(Def->getCanonicalDecl()).second) {
+                        Out.push_back({Def, ImplMD ? ImplMD : IfaceMD});
+                    }
+                    break;
+                }
+            }
+        }
+    };
+
+    for (const Decl *Callable : AllUserBodyCallables) {
+        if (!isLocInSteadyRegion(Callable->getLocation())) continue;
+        std::string CallerName = formatCallableDisplayName(Callable);
+        SourceLocation DefLoc = SM.getExpansionLoc(Callable->getLocation());
+
+        bool HasForbiddenDeclAttr = false;
+        for (const auto &[Tag, Canon] : kForbiddenSteadyDeclTags) {
+            if (hasEffectiveCallableAnnotation(Callable, Tag)) {
+                unsigned Line = SM.getSpellingLineNumber(DefLoc);
+                unsigned Col  = SM.getSpellingColumnNumber(DefLoc);
+                reportError(
+                    DefLoc,
+                    "VeriObjC Violation: Steady-region phase barrier violated: '%0' defined inside steady region at %1:%2 declares forbidden '%3'; move boot/OS/cold routines outside 'veriObjC(steady_begin)'..'veriObjC(steady_end)'."
+                ) << CallerName << Line << Col << Canon;
+                HasForbiddenDeclAttr = true;
+                break;
+            }
+        }
+        if (HasForbiddenDeclAttr) continue;
+
+        llvm::DenseSet<const Decl *> VisitedBodies;
+        VisitedBodies.insert(Callable->getCanonicalDecl());
+        llvm::DenseSet<unsigned> ReportedSites;
+
+        auto emitCallHazard = [&](SourceLocation SiteLoc, llvm::StringRef HazardTag, llvm::StringRef TargetLabel) {
+            SourceLocation FileLoc = SM.getFileLoc(SiteLoc);
+            if (!ReportedSites.insert(FileLoc.getRawEncoding()).second) return;
+            unsigned Line = SM.getSpellingLineNumber(FileLoc);
+            unsigned Col  = SM.getSpellingColumnNumber(FileLoc);
+            reportError(
+                FileLoc,
+                "VeriObjC Violation: Steady-region phase barrier violated: steady callable '%0' invokes %1 routine '%2' at %3:%4; move OS/cold/I/O work to a 'veriObjC(cold, effect_io)' region."
+            ) << CallerName << HazardTag << TargetLabel << Line << Col;
+        };
+
+        std::function<void(const Stmt *, SourceLocation, bool)> walkSteadyBody =
+            [&](const Stmt *S, SourceLocation RootSite, bool IsRootBody) {
+                if (!S) return;
+                if (const auto *DRE = dyn_cast<DeclRefExpr>(S)) {
+                    if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl());
+                        VD && VD->hasGlobalStorage() &&
+                        !isLocInSteadyRegion(VD->getLocation()) &&
+                        !isSteadyAllowedGlobalVar(*Context, VD)) {
+                        SourceLocation Site = IsRootBody ? DRE->getExprLoc() : RootSite;
+                        SourceLocation FileLoc = SM.getFileLoc(Site);
+                        if (ReportedSites.insert(FileLoc.getRawEncoding()).second) {
+                            unsigned Line = SM.getSpellingLineNumber(FileLoc);
+                            unsigned Col  = SM.getSpellingColumnNumber(FileLoc);
+                            reportError(
+                                FileLoc,
+                                "VeriObjC Violation: Steady-region phase barrier violated: steady callable '%0' references external mutable non-capability global '%1' ('%2') at %3:%4; thread state explicitly from a 'veriObjC(cold, effect_io)' bootstrap region."
+                            ) << CallerName << VD->getName() << VD->getType().getAsString() << Line << Col;
+                        }
+                    }
+                }
+
+                if (const auto *CE = dyn_cast<CallExpr>(S)) {
+                    SourceLocation Site = IsRootBody ? CE->getExprLoc() : RootSite;
+                    if (const FunctionDecl *CalleeFD = CE->getDirectCallee()) {
+                        llvm::StringRef Eff = classifyCallEffect(CalleeFD);
+                        if (hasVeriObjCAnnotation(CalleeFD, "objc_cold")) {
+                            emitCallHazard(Site, "@cold", CalleeFD->getName());
+                        } else if (Eff == "@alloc" || Eff == "@blocking" ||
+                                   Eff == "@shared-retain" || Eff == "@io") {
+                            emitCallHazard(Site, Eff, CalleeFD->getName());
+                        } else if (Eff.empty() && !CalleeFD->hasBody() && CalleeFD->getBuiltinID() == 0 &&
+                                   !isInRuntimeHeader(CalleeFD->getLocation()) &&
+                                   !hasIntersectedRedeclAnnotation(CalleeFD, "objc_nolatency") &&
+                                   !hasIntersectedRedeclAnnotation(CalleeFD, "objc_pure") &&
+                                   !hasVeriObjCAnnotation(CalleeFD, "objc_vconstexpr")) {
+                            emitCallHazard(Site, "@unannotated-extern", CalleeFD->getName());
+                        } else {
+                            const FunctionDecl *BodyFD = nullptr;
+                            if (CalleeFD->hasBody(BodyFD) && BodyFD &&
+                                !isInRuntimeHeader(BodyFD->getLocation()) &&
+                                VisitedBodies.insert(BodyFD->getCanonicalDecl()).second) {
+                                walkSteadyBody(BodyFD->getBody(), Site, /*IsRootBody=*/false);
+                            }
+                        }
+                    } else if (const Expr *IndCallee = CE->getCallee();
+                               IndCallee && !IndCallee->getType()->isBlockPointerType()) {
+                        FnEffectProfile IndProf = resolveIndirectCalleeProfile(*Context, IndCallee);
+                        if (IndProf.IsFnPtr) {
+                            std::string IndLabel = describeIndirectExprLabel(IndCallee);
+                            llvm::StringRef BadKind;
+                            if (!IndProf.IsQualified) BadKind = "@unqualified-fn-ptr";
+                            else if (IndProf.Permissions & kFnPermCold) BadKind = "@cold";
+                            else if (IndProf.Permissions & kFnPermBlocking) BadKind = "@blocking";
+                            else if (IndProf.Permissions & kFnPermAlloc) BadKind = "@alloc";
+                            else if (IndProf.Permissions & kFnPermSharedRetain) BadKind = "@shared-retain";
+                            else if (IndProf.Permissions & kFnPermIo) BadKind = "@io";
+                            else if (!(IndProf.Guarantees & kFnGuarNolatency)) BadKind = "@non-nolatency-fn-ptr";
+                            if (!BadKind.empty()) {
+                                emitCallHazard(Site, BadKind, IndLabel);
+                            }
+                        }
+                    }
+                } else if (const auto *OME = dyn_cast<ObjCMessageExpr>(S)) {
+                    SourceLocation Site = IsRootBody ? OME->getExprLoc() : RootSite;
+                    llvm::SmallVector<std::pair<const ObjCInterfaceDecl *, const ObjCMethodDecl *>, 8> Targets;
+                    resolveObjCTargets(OME, Targets);
+                    static constexpr std::pair<llvm::StringRef, llvm::StringRef> kSteadyMethodHazardTags[] = {
+                        {"objc_cold",                 "@cold"},
+                        {"objc_effect_alloc",         "@alloc"},
+                        {"objc_effect_blocking",      "@blocking"},
+                        {"objc_effect_shared_retain", "@shared-retain"},
+                        {"objc_effect_io",            "@io"},
+                    };
+                    for (const auto &[Owner, TargetMD] : Targets) {
+                        if (!TargetMD || isInRuntimeHeader(TargetMD->getLocation())) continue;
+                        std::string TgtDisp = formatCallableDisplayName(TargetMD);
+                        llvm::StringRef MethodHazard;
+                        for (const auto &[AnnTag, HazLabel] : kSteadyMethodHazardTags) {
+                            if (hasEffectiveCallableAnnotation(TargetMD, AnnTag)) {
+                                MethodHazard = HazLabel;
+                                break;
+                            }
+                        }
+                        if (!MethodHazard.empty()) {
+                            emitCallHazard(Site, MethodHazard, TgtDisp);
+                        } else if (TargetMD->hasBody()) {
+                            if (VisitedBodies.insert(TargetMD->getCanonicalDecl()).second) {
+                                walkSteadyBody(TargetMD->getBody(), Site, /*IsRootBody=*/false);
+                            }
+                        } else if (!hasEffectiveCallableAnnotation(TargetMD, "objc_nolatency") &&
+                                   !hasEffectiveCallableAnnotation(TargetMD, "objc_pure")) {
+                            emitCallHazard(Site, "@unannotated-extern", TgtDisp);
+                        }
+                    }
+                }
+
+                for (const Stmt *Child : S->children()) {
+                    walkSteadyBody(Child, RootSite, IsRootBody);
+                }
+            };
+
+        walkSteadyBody(Callable->getBody(), DefLoc, /*IsRootBody=*/true);
     }
 }
 

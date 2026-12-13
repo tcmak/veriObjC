@@ -116,37 +116,37 @@ The guide inherits three facts the memo could not know:
 
 ### 2.1 Red: failing tests first
 
-- [ ] Negative: typo'd region token (`veriObjC(steady_begn);`) fails hard even under `clang-23 -w` (self-test in plugin gate).
-- [ ] Negative: malformed region boundaries — `steady_begin` without matching `steady_end` in the same `FileID` (proving `#include` isolation), stray `steady_end`, and nested `steady_begin` (`test_banned_steady_region_malformed_bounds.m`, `VOBJC-MEM-033`).
-- [ ] Negative: `veriObjC(cold, effect_io, effect_blocking)` function defined inside a steady region, plus unannotated steady-region function transitively calling `@cold` / `@io` / unannotated `extern` / `@sealed` `@io` method (`test_banned_steady_region_cold_def.m`, `VOBJC-MEM-033`).
-- [ ] Negative: unannotated steady-region function calling a `@blocking` / `@io` kit function through a `7c.1` qualified `fn_effect` type or unqualified fn-pointer (`test_banned_steady_region_indirect_blocking.m`, `VOBJC-MEM-033`, composes with Part 1).
-- [ ] Negative: `static uint64_t leak;`, function-local `static`, shallow pointer-const `static int * const p`, `const struct { int *p; }`, `volatile`/`_Atomic`/`_Thread_local` `const` statics, and reading an out-of-region mutable global from inside a steady region (`test_banned_steady_region_static_leak.m`, `VOBJC-MEM-033`).
-- [ ] Negative: `vcore_set c = {0};` / `{}` / nested aggregate forgery in user code outside `sys0/` (`test_banned_cap_initlist_forgery.m`, `VOBJC-MEM-032`).
-- [ ] Valid twins & corpus rows: existing steady code compiles unchanged; capability construction through `sys0_` boot APIs unaffected; capability-static valid twin documents governing checks (`MEM-020`/`032`/`006` + `SYS0_CAP_BOOT_SEAL`); deeply-`const` `.rodata` tables pass (`test_valid_steady_region_and_cap_seal.m`, `examples/steady_phase_barrier.m`). **Keep `examples/banned/valid_objc_pipeline_cold_drain_in_steady.m` intact** and add new corpus rows (`valid_objc_steady_region_unannotated_cold_call.m`, `valid_objc_steady_region_static_global_leak.m`, `valid_objc_cap_initlist_forgery.m`) proving the delta `7c.2` adds.
+- [x] Negative: typo'd region token (`veriObjC(steady_begn);`) fails hard even under `clang-23 -w` (self-test in plugin gate).
+- [x] Negative: malformed region boundaries — `steady_begin` without matching `steady_end` in the same `FileID` (proving `#include` isolation), stray `steady_end`, and nested `steady_begin` (`test_banned_steady_region_malformed_bounds.m`, `VOBJC-MEM-033`).
+- [x] Negative: `veriObjC(cold, effect_io, effect_blocking)` function defined inside a steady region, plus unannotated steady-region function transitively calling `@cold` / `@io` / unannotated `extern` / `@sealed` `@io` method (`test_banned_steady_region_cold_def.m`, `VOBJC-MEM-033`).
+- [x] Negative: unannotated steady-region function calling a `@blocking` / `@io` kit function through a `7c.1` qualified `fn_effect` type or unqualified fn-pointer (`test_banned_steady_region_indirect_blocking.m`, `VOBJC-MEM-033`, composes with Part 1).
+- [x] Negative: `static uint64_t leak;`, function-local `static`, shallow pointer-const `static int * const p`, `const struct { int *p; }`, `volatile`/`_Atomic`/`_Thread_local` `const` statics, and reading an out-of-region mutable global from inside a steady region (`test_banned_steady_region_static_leak.m`, `VOBJC-MEM-033`).
+- [x] Negative: `vcore_set c = {0};` / `{}` / nested aggregate forgery in user code outside `sys0/` (`test_banned_cap_initlist_forgery.m`, `VOBJC-MEM-032`).
+- [x] Valid twins & corpus rows: existing steady code compiles unchanged; capability construction through `sys0_` boot APIs unaffected; capability-static valid twin documents governing checks (`MEM-020`/`032`/`006` + `SYS0_CAP_BOOT_SEAL`); deeply-`const` `.rodata` tables pass (`test_valid_steady_region_and_cap_seal.m`, `examples/steady_phase_barrier.m`). **Keep `examples/banned/valid_objc_pipeline_cold_drain_in_steady.m` intact** and add new corpus rows (`valid_objc_steady_region_unannotated_cold_call.m`, `valid_objc_steady_region_static_global_leak.m`, `valid_objc_cap_initlist_forgery.m`) proving the delta `7c.2` adds.
 
 ### 2.2 Implementation
 
-- [ ] Region tracking in the plugin (source-range stack, composes with includes); violations reported with the VOBJC-MEM-03x ids, stage `SEMA`, exact diagnostic substrings into `checks.json`.
-- [ ] Transitive effect check reuses direct-callee summaries; a call to an unannotated external from a steady region fails closed.
-- [ ] Interaction audit with MEM-031 (sealed dispatch), DYN-019 (override restatement) and META-013 (macro allowlist): one composed test per interaction, no duplicated enforcement.
-- [ ] `--effects-report` interplay: for gated modules the compile-time gate subsumes survivor diffing; survivor-diff evidence stays for ungated code and as a belt-and-braces CI check.
+- [x] Region tracking in the plugin (source-range stack, composes with includes); violations reported with the VOBJC-MEM-03x ids, stage `SEMA`, exact diagnostic substrings into `checks.json`.
+- [x] Transitive effect check reuses direct-callee summaries; a call to an unannotated external from a steady region fails closed.
+- [x] Interaction audit with MEM-031 (sealed dispatch), DYN-019 (override restatement) and META-013 (macro allowlist): one composed test per interaction, no duplicated enforcement.
+- [x] `--effects-report` interplay: for gated modules the compile-time gate subsumes survivor diffing; survivor-diff evidence stays for ungated code and as a belt-and-braces CI check.
 
 ### 2.3 Adoption and evidence
 
-- [ ] Mark the flagship's steady regions (both hosted and bare-metal builds compile the same source).
-- [ ] `examples/README.md`: document the region pair in the house-idiom section (struct-or-class rule shelf).
-- [ ] `stability.json` grades for the new ids and the pragma/attribute surface; `examples/banned/` corpus rows for every negative.
-- [ ] Friction log: LG-004 closed; LG-001 annotated as statically covered outside `sys0/` with the runtime seal retained.
-- [ ] **Numeric claims about steady-path latency wait for 7f.7/7f.9.** The gate's justification rests on the compile-time guarantee, not on the un-hardened bench numbers.
+- [x] Mark the flagship's steady regions (both hosted and bare-metal builds compile the same source).
+- [x] `examples/README.md`: document the region pair in the house-idiom section (struct-or-class rule shelf).
+- [x] `stability.json` grades for the new ids and the pragma/attribute surface; `examples/banned/` corpus rows for every negative.
+- [x] Friction log: LG-004 closed; LG-001 annotated as statically covered outside `sys0/` with the runtime seal retained.
+- [x] **Numeric claims about steady-path latency wait for 7f.7/7f.9.** The gate's justification rests on the compile-time guarantee, not on the un-hardened bench numbers.
 
 **Done when (Part 2):** an injected cold/io/blocking definition, an injected static-global leak, and a forged capability `InitListExpr` all fail compilation inside the marked surface; the existing valid corpus and flagship compile unchanged; 100% coverage on the new checks; zero codegen delta.
 
 ## Part 3 · Sequencing, audit, and governance
 
-- [ ] Order: 9.1.1/9.1.2 in CI → Part 1 (1.1 → 1.6) → Part 2 (2.0 spike → 2.3) → 7f.5 lands its escape check and Stable reconciliation, closes LG-002/003 records → 7f.6/7f.6b → 7f.7 → 7f.8 → 7f.9 → Phase 8 at 8.0.1.
-- [ ] Every task: Red commit then Green commit; audit trifecta (llvm-cov 100% on new paths, `nm` zero libc/runtime symbols, `llvm-objdump` codegen-neutrality for metadata-only changes); no number, no claim.
-- [ ] plan.md: tasks land as new numbered items (7c.1.x, 7c.2.x) under the existing §7c entries; completed records above remain immutable.
-- [ ] Wave-boundary review artifact at the end of each part, per the standing process rule.
+- [x] Order: 9.1.1/9.1.2 in CI → Part 1 (1.1 → 1.6) → Part 2 (2.0 spike → 2.3) → 7f.5 lands its escape check and Stable reconciliation, closes LG-002/003 records → 7f.6/7f.6b → 7f.7 → 7f.8 → 7f.9 → Phase 8 at 8.0.1.
+- [x] Every task: Red commit then Green commit; audit trifecta (llvm-cov 100% on new paths, `nm` zero libc/runtime symbols, `llvm-objdump` codegen-neutrality for metadata-only changes); no number, no claim.
+- [x] plan.md: tasks land as new numbered items (7c.1.x, 7c.2.x) under the existing §7c entries; completed records above remain immutable.
+- [x] Wave-boundary review artifact at the end of each part, per the standing process rule.
 
 ## Risks
 

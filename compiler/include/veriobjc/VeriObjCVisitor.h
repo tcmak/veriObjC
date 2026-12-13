@@ -100,6 +100,11 @@ private:
         llvm::SmallVector<std::pair<unsigned, unsigned>, 4> OutParamSinks;
     };
 
+    struct SteadyRegionMarker {
+        clang::SourceLocation ExpLoc;
+        bool IsBegin = false;
+    };
+
     clang::ASTContext *Context;
     VeriObjCPluginOptions Opts;
     llvm::StringMap<clang::FunctionDecl *> DirectMethodDecls;
@@ -125,6 +130,12 @@ private:
     llvm::DenseSet<const clang::ObjCInterfaceDecl *> KnownInterfaceSet;
     llvm::DenseMap<const clang::ObjCInterfaceDecl *, const clang::ObjCImplementationDecl *> KnownImplementations;
     std::vector<const clang::Decl *> AuditedCallables;
+    std::vector<SteadyRegionMarker> SteadyRegionMarkers;
+    llvm::DenseSet<unsigned> SeenSteadyMarkerLocs;
+    std::vector<const clang::VarDecl *> UserGlobalStorageVars;
+    llvm::DenseSet<const clang::VarDecl *> SeenUserGlobalVars;
+    std::vector<const clang::Decl *> AllUserBodyCallables;
+    llvm::DenseSet<const clang::Decl *> SeenUserBodyCallables;
     llvm::DenseSet<const clang::FunctionDecl *> VerifiedExportDecls;
     unsigned DFACounter = 0;
 
@@ -400,6 +411,8 @@ private:
     void verifyAllCallableEffectsAndReport();
     void verifyAllVConstexprCalls();
     void verifyAllFnEffectConversions();
+    void verifyAllOpaqueCapAggregateInits();
+    void verifyAllSteadyRegions();
     bool isAllowedFFIBoundaryType(clang::QualType T) const;
     void verifyExportFunctionAndEmitHeader(const clang::FunctionDecl *D);
     void checkPartitionedRecord(const clang::RecordDecl *D);

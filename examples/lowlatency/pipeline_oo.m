@@ -57,6 +57,8 @@ enum hft_oo_driver_rc {
     HFT_OO_RC_GUARD_REPLAY_VERIFY_FAIL        = 44
 };
 
+veriObjC(steady_begin);
+
 veriObjC(pure, nolatency)
 static HftConstByteSpan make_const_byte_span_(const uint8_t *buf, size_t len) {
     return (HftConstByteSpan){ .data = buf, .len = len };
@@ -80,6 +82,8 @@ static bool enqueue_synthetic_order_range_(
     }
     return true;
 }
+
+veriObjC(steady_end);
 
 veriObjC(cold, effect_io, effect_blocking)
 static bool verify_oo_full_and_checkpoint_replay_(

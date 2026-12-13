@@ -1,5 +1,7 @@
 #include "../HftOrderBook.h"
 
+veriObjC(steady_begin);
+
 veriObjC(pure, nolatency)
 static inline void hft_oo_accumulate_order_into_tob_(
     const struct hft_book_order *ord,
@@ -23,7 +25,11 @@ static inline void hft_oo_accumulate_order_into_tob_(
     }
 }
 
+veriObjC(steady_end);
+
 @implementation HftOrderBook
+
+veriObjC(steady_begin);
 
 veriObjC(nolatency)
 static inline struct hft_book_order *hft_book_slot_at_(
@@ -110,6 +116,8 @@ static inline void hft_book_slide_idle_timer_horizon_(
     (void)vtimer_wheel_advance(&self->timers, now, dummy, HFT_OO_MAX_ORDERS, &n);
 }
 
+veriObjC(steady_end);
+
 - (bool)initWithArena:(struct veriobjc_stack *)arena
             startTick:(vticks)start_tick veriObjC(cold) {
     if (!arena || vblocklist_init(&self->orders, arena) != VBLOCKLIST_OK) {
@@ -126,6 +134,8 @@ static inline void hft_book_slide_idle_timer_horizon_(
     self->expired_count          = 0u;
     return true;
 }
+
+veriObjC(steady_begin);
 
 - (HftBookAddResult)addOrder:(struct hft_ev_add_payload)add
                         side:(uint16_t)side
@@ -454,6 +464,8 @@ static inline void hft_book_slide_idle_timer_horizon_(
     }
     return true;
 }
+
+veriObjC(steady_end);
 
 // Offline replay-only restore: timers remain disarmed (`HFT_TIMER_NONE`) because
 // checkpoint replay consumes recorded `HFT_JSRC_TIMER_EXPIRE` entries from the journal.

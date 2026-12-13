@@ -16,10 +16,24 @@ struct sneaky_ptr_wrapper {
     int *mut_ptr;
 };
 
+__attribute__((objc_root_class))
+veriObjC(sealed, final)
+@interface MutableIvarBox {
+@public
+    uint32_t counter;
+}
+@end
+
+@implementation MutableIvarBox
+@end
+
 veriObjC(steady_begin);
 
 // 1. Mutable file-scope static inside steady region
 static uint64_t leak = 0ULL;
+
+// 1b. `const` ObjC object pointer (ivars remain mutable across steady turns!)
+static MutableIvarBox * const kConstObjPtrWithMutableIvars = (MutableIvarBox *)0;
 
 // 3a. Pointer-const with mutable pointee (`++*shallow_const_ptr` mutates state!)
 static int * const shallow_const_ptr = &g_mutable_pointee_target;
@@ -50,7 +64,8 @@ uint64_t steady_region_function_local_and_side_door(uint64_t delta) {
          + (uint64_t)(*kWrappedMutPtr.mut_ptr)
          + (uint64_t)kVolatileMmioShadow
          + (uint64_t)kAtomicCounter
-         + (uint64_t)kTlsConstSlot;
+         + (uint64_t)kTlsConstSlot
+         + (uint64_t)(kConstObjPtrWithMutableIvars != (MutableIvarBox *)0);
 }
 
 veriObjC(steady_end);

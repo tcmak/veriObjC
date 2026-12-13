@@ -13,6 +13,8 @@
     return true;
 }
 
+veriObjC(steady_begin);
+
 - (HftPollResult)poll:(vticks)now budget:(uint32_t)budget veriObjC(nolatency) {
     if (!self->book || !self->ledger) {
         return vresult_err(HftPollResult, HFT_POLL_ERR_INVALID_STATE);
@@ -52,5 +54,7 @@
     }
     return vresult_ok(HftPollResult, expired_n);
 }
+
+veriObjC(steady_end);
 
 @end

@@ -9,6 +9,8 @@
     return true;
 }
 
+veriObjC(steady_begin);
+
 - (uint64_t)lastEventTick veriObjC(pure, nolatency) {
     return self->last_event_tick;
 }
@@ -110,5 +112,7 @@ static inline HftLedgerResult hft_ledger_append_source_(
     return vjournal_to_bytes(&self->journal, out_buf, out_cap, out_written) == VJOURNAL_OK &&
            *out_written > 0u;
 }
+
+veriObjC(steady_end);
 
 @end

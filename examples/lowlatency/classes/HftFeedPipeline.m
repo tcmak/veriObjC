@@ -55,6 +55,8 @@
     return true;
 }
 
+veriObjC(steady_begin);
+
 - (HftStepResult)enqueueWireFrame:(struct hft_wire_frame)frame veriObjC(nolatency) {
     if (!self->rx_poll) {
         return vresult_err(HftStepResult, HFT_POLL_ERR_INVALID_STATE);
@@ -204,6 +206,8 @@ static inline void hft_pipeline_stamp_ledger_summary_(
     }
     return [self->ledger exportJournalVobj:out_buf cap:out_cap written:out_written];
 }
+
+veriObjC(steady_end);
 
 - (bool)drainColdAuditWithWait:(struct hft_oo_cold_wait_config *)wait_cfg
                     outDrained:(uint32_t *)out_drained veriObjC(cold, effect_io, effect_blocking) {

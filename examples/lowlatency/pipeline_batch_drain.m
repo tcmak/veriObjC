@@ -20,6 +20,8 @@ struct veriObjC(flat) hft_batch_drain_metrics {
 };
 
 // Steady `@nolatency` path submits fills and polls acks with zero OS/blocking calls
+veriObjC(steady_begin);
+
 veriObjC(nolatency)
 static bool steady_feed_trade_and_poll(
     HftFeedPipeline *pipeline,
@@ -30,6 +32,8 @@ static bool steady_feed_trade_and_poll(
 ) {
     return hft_step_ok([pipeline hotStep:hft_frame_trade(order_id, price_ticks, lots, wire_seq)]);
 }
+
+veriObjC(steady_end);
 
 veriObjC(cold, effect_io, effect_blocking)
 int run_pipeline_batch_drain_with_metrics(
