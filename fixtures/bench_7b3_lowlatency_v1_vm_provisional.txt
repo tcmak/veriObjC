@@ -1,0 +1,13 @@
+# Task 7f.9 Pre-Phase-8 Provisional VM/Container Host Benchmark Artifact (v1)
+# Decision A3 Claim Gate: Recorded in a virtualized/un-isolated environment.
+# Cycle distributions below are recorded-only; Phase 8 and Task 7b.5 (v2) may
+# cite deterministic -O2 instruction counts from fixtures/hotloop_insn_budget_v1.json,
+# NEVER cycle deltas from this provisional file until isolated bare-metal
+# fixtures/bench_7b3_lowlatency_v1.txt supersedes it.
+# Reproduce: bash scripts/record_bench_v1.sh
+provenance: cpu_model=Intel(R)_Core(TM)_i5-8500T_CPU_@_2.10GHz environment=vm-container core_isolation=none samples=10000 compiler=clang-23_-std=gnu23_-O2 date=2026-12-13
+bench_id=lowlatency_7b_hft_pipeline_8step_v1 lanes=1 work_units=8 baseline=v1_oo_multi_tu_baseline samples=10000 min=4250 p50=4352 p99=7088 p999=59900 max=163444 teardown=16 cycle_claim=recorded-only
+gate_report: bench=lowlatency_7b_hft_pipeline_8step_v1 commit=7f.7-v1 metric=all status=PASS
+bench_id=lowlatency_7b_false_sharing_unpadded_v1 lanes=4 work_units=1024 baseline=unpadded_4thread_shared_64b samples=10000 min=1872 p50=2242 p99=2500 p999=46574 max=60456 teardown=1 cycle_claim=recorded-only
+bench_id=lowlatency_7b_false_sharing_padded_64b_v1 lanes=4 work_units=1024 baseline=unpadded_4thread_shared_64b samples=10000 min=1862 p50=2006 p99=2142 p999=35320 max=133232 teardown=1 cycle_claim=recorded-only
+bench_id=lowlatency_7b_partitioned_4lane_512p_v1 lanes=4 work_units=512 baseline=serial_splitmix64_512p samples=10000 min=1236 p50=1510 p99=1594 p999=24836 max=107496 teardown=1 cycle_claim=recorded-only

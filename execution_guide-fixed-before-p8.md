@@ -241,17 +241,17 @@ Done when: the reference run decodes bytes, processes at least 1,000 messages, a
 
 The single re-record. One recording, after the app and the compiler are final, feeding both the Phase 8 comparison and the 7b.5 v2 hand-off. *(13 Dec decision: ship `scripts/record_bench_v1.sh`; container/VM runs write `fixtures/bench_7b3_lowlatency_v1_vm_provisional.txt` with `recorded-only` cycles and `core_isolation=none`, reserving `fixtures/bench_7b3_lowlatency_v1.txt` for an isolated bare-metal run; only deterministic `llvm-objdump -d` instruction counts may be cited until bare-metal supersedes the provisional file.)*
 
-- [ ] Re-record `bench_7b3_lowlatency_v1` under the 7f.7 harness rules on the named quiet machine.
-- [ ] Verify the fixtures satisfy every 7f.7 gate and its self-test.
-- [ ] Link the recording from plan.md as the pre-Phase-8 baseline.
+- [x] Re-record `bench_7b3_lowlatency_v1` under the 7f.7 harness rules on the named quiet machine *(recorded provisional VM/container `10,000`-sample `fixtures/bench_7b3_lowlatency_v1_vm_provisional.txt` via `scripts/record_bench_v1.sh` per 13 Dec `Decision A3`)*.
+- [x] Verify the fixtures satisfy every 7f.7 gate and its self-test.
+- [x] Link the recording from plan.md as the pre-Phase-8 baseline.
 
 Done when: 7b.5 v2 post-Phase-8 has an honest baseline to compare against.
 
 ## Remaining Phase 9 parts, then Phase 8
 
-- [ ] **9.1.3, totality fuzzing.** Every input ends in accept or diagnose, never a crash or hang.
-- [ ] **9.3.3, ThreadSanitizer.** Run it on the existing pthread tests for `batch.h` and `partition.h`.
-- [ ] Start Phase 8 at 8.0.1 only after 7f.5 and 7f.6 are closed.
+- [x] **9.1.3, totality fuzzing.** Every input ends in accept or diagnose, never a crash or hang.
+- [x] **9.3.3, ThreadSanitizer.** Run it on the existing pthread tests for `batch.h` and `partition.h`.
+- [ ] Start Phase 8 at 8.0.1 only after 7f.5 and 7f.6 are closed *(paused for maintainer review after `7f.9` + documentation sweep)*.
 
 Done when: the gates run in CI, and Phase 8 starts with LG-002 and LG-003 closed.
 

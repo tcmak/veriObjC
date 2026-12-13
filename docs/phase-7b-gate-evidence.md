@@ -21,6 +21,14 @@ Recorded via `<host/bench_harness.h>` (`rt_bench_read_cycles`, `rt_bench_compute
 
 *(See also the multi-threaded contended false-sharing probe in [`fixtures/bench_7e2_false_sharing.txt`](../fixtures/bench_7e2_false_sharing.txt) recorded in Task `7e.2`.)*
 
+### 1.1 Task `7f.9` Pre-Phase-8 Hardened Re-Record & Provisional / Bare-Metal Claim Gate (`Decision A3`)
+
+Reproduced in 1 command via [`scripts/record_bench_v1.sh`](../scripts/record_bench_v1.sh) across **`10,000` samples per benchmark** (`RT_BENCH_MIN_SAMPLES_P999 = 10000`, 4 concurrent spin-barrier worker threads via `rt_bench_run_contended_lanes`, measurement-derived `rt_latency_derive_cpu_budget`, zero `dsp_mode` / `dollar_cents` filler) and verified on every CTest run in [`TestBenchHarness.cpp`](../tests/unit_rt/TestBenchHarness.cpp):
+
+- **VM / Container / Un-Isolated Artifact ([`fixtures/bench_7b3_lowlatency_v1_vm_provisional.txt`](../fixtures/bench_7b3_lowlatency_v1_vm_provisional.txt)):** Recorded with `environment=vm-container core_isolation=none samples=10000` and `cycle_claim=recorded-only`.
+- **Isolated Bare-Metal Slot ([`fixtures/bench_7b3_lowlatency_v1.txt`](../fixtures/bench_7b3_lowlatency_v1.txt)):** `scripts/record_bench_v1.sh` writes to `bench_7b3_lowlatency_v1.txt` **only** when `environment=bare-metal` **and** `core_isolation != none` (`isolcpus=...`), preventing accidental VM pollution.
+- **Normative Claim Gate (`Decision A3`):** Phase 8 and Task `7b.5` (`v2`) may cite deterministic `-O2` `llvm-objdump -d` instruction and memory-operand counts from [`fixtures/hotloop_insn_budget_v1.json`](../fixtures/hotloop_insn_budget_v1.json) freely, **never** cycle deltas from `bench_7b3_lowlatency_v1_vm_provisional.txt` until an isolated bare-metal `bench_7b3_lowlatency_v1.txt` recording supersedes it.
+
 ---
 
 ## 2. Survivor Report Audit (`--effects-report`, `--branch-report`, `--mono-report`)
