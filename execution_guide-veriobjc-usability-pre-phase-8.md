@@ -146,16 +146,16 @@ Amendments:
 
 The generated checks table already holds a fix for each check (Fable counted 74; read the real number from `checks.json`). The aim is to bring that fix to the terminal, where the error appears.
 
-- [ ] Capture full compiler output for the ten most common checks; review each. Current state is unverified: the checks table holds generic substrings, not terminal output.
-- [ ] **Diagnostic format, locked Dec 13.** Emit, with the existing message text byte-identical so every `diagnostic_substring` contract and negative test survives untouched:
+- [x] Capture full compiler output for the ten most common checks; review each. Current state is unverified: the checks table holds generic substrings, not terminal output.
+- [x] **Diagnostic format, locked Dec 13.** Emit, with the existing message text byte-identical so every `diagnostic_substring` contract and negative test survives untouched:
   - Error: `[VOBJC-MEM-010] <existing message>`
   - Note: `VeriObjC approved replacement: <checks.json replacement> (see 'veriobjc-cc --explain VOBJC-MEM-010')`
   Amendments to agy's proposal: the note text is new registry-controlled surface, so use the checks table's own vocabulary ("approved replacement", not a second name for it); emit the note **only when the entry has a non-empty replacement** (never print an empty one); and add a CI test asserting every plugin diagnostic begins with `[<ID>]`, that the ID exists in `checks.json`, and that the old substrings still match. A FixItHint for mechanical cases is a later tightening, not part of this step.
-- [ ] Registry process for the format change: plan.md amendment, Red→Green, and the new format asserted in the first-week errors page.
-- [ ] `veriobjc-cc --explain <ID>` generated from `checks.json`: rule, replacement, path of a passing example.
-- [ ] Give every check a passing example (Fable counts about 22 of 74 without one; recount from `checks.json`).
-- [ ] "First-week errors" page: the ten most likely diagnostics, before/after code, each backed by a test.
-- [ ] **This step is the Phase 8 gate**: `--explain` and ID-bearing diagnostics must exist before Block 8.1 adds new check ids.
+- [x] Registry process for the format change: plan.md amendment, Red→Green, and the new format asserted in the first-week errors page.
+- [x] `veriobjc-cc --explain <ID>` generated from `checks.json`: rule, replacement, path of a passing example.
+- [x] Give every check a passing example (Fable counts about 22 of 74 without one; recount from `checks.json`).
+- [x] "First-week errors" page: the ten most likely diagnostics, before/after code, each backed by a test.
+- [x] **This step is the Phase 8 gate**: `--explain` and ID-bearing diagnostics must exist before Block 8.1 adds new check ids.
 
 **Done when:** every diagnostic carries its ID; a test runs `--explain` for every `checks.json` entry; every check lists a passing example.
 

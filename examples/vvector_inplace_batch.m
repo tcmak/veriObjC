@@ -17,6 +17,24 @@ veriObjC(sealed, final)
 @implementation OrderBatchItem
 @end
 
+__attribute__((objc_root_class))
+veriObjC(flat, sealed, final)
+@interface FlatOrderTag {
+@public
+    uint32_t batch_seq;
+}
+@end
+
+@implementation FlatOrderTag
+@end
+
+typedef vinterface_by_value(FlatOrderTag) FlatOrderTagByVal;
+
+static FlatOrderTagByVal make_flat_order_tag_by_value(uint32_t seq) {
+    FlatOrderTagByVal tag = { seq };
+    return tag;
+}
+
 VVector_decl(int32_t, 4);
 VVector_decl(OrderBatchVec8, OrderBatchItem *, 8);
 
@@ -86,6 +104,11 @@ int32_t run_vvector_batch_demo(void) {
         *first_slot,
         *second_slot
     );
+
+    FlatOrderTagByVal flat_tag = make_flat_order_tag_by_value(1u);
+    if (flat_tag.__vobj_byval_slot != 1u) {
+        return 0;
+    }
 
     VVector(int32_t, 4) batch;
     vvector_init(&batch);

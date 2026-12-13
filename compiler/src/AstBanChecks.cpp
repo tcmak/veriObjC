@@ -175,7 +175,8 @@ bool VeriObjCVisitor::VisitDecl(Decl *D) {
         if (!isKnownVeriObjCAnnotation(Ann)) {
             unsigned Line = SM.getSpellingLineNumber(ExpLoc);
             unsigned Col = SM.getSpellingColumnNumber(ExpLoc);
-            reportError(
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-META-012",
                 ExpLoc,
                 "VeriObjC Violation: Unknown VeriObjC annotation '%0' on '%1' at %2:%3; use canonical '%4' instead of raw annotate(\"...\")."
             ) << Ann << getDeclName() << Line << Col << suggestCanonicalVeriObjCAnnotation(Ann, IsTypeAttr);
@@ -232,7 +233,8 @@ bool VeriObjCVisitor::VisitDecl(Decl *D) {
         if (!NonCanonicalDesc.empty()) {
             unsigned Line = SM.getSpellingLineNumber(ExpLoc);
             unsigned Col = SM.getSpellingColumnNumber(ExpLoc);
-            reportError(
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-META-013",
                 ExpLoc,
                 "VeriObjC Violation: Non-canonical VeriObjC annotation spelling '%0' on '%1' at %2:%3; use canonical '%4' (and never reference private '_VERIOBJC_*' plumbing directly)."
             ) << NonCanonicalDesc << getDeclName() << Line << Col
@@ -449,7 +451,11 @@ bool VeriObjCVisitor::validateRegexSyntax(llvm::StringRef Pattern, SourceLocatio
                           Pattern[i + 1] >= '1' && Pattern[i + 1] <= '9');
         bool IsLookaround = (Pattern[i] == '(' && i + 1 < Pattern.size() && Pattern[i + 1] == '?');
         if (IsBackref || IsLookaround) {
-            reportError(Loc, "VeriObjC Violation: No DFA can exist for this pattern: Banned backreference or lookaround in vregex pattern '%0'. Rewrite as a pure regular expression for O(1)-per-byte DFA execution.") << Pattern;
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-META-007",
+                Loc,
+                "VeriObjC Violation: No DFA can exist for this pattern: Banned backreference or lookaround in vregex pattern '%0'. Rewrite as a pure regular expression for O(1)-per-byte DFA execution."
+            ) << Pattern;
             return false;
         }
     }
@@ -458,16 +464,28 @@ bool VeriObjCVisitor::validateRegexSyntax(llvm::StringRef Pattern, SourceLocatio
     for (size_t i = 0; i < Pattern.size(); ++i) {
         if (Pattern[i] == '\\') { ++i; continue; }
         if (Pattern[i] == '(' && ++Depth > 8) {
-            reportError(Loc, "VeriObjC Violation: vregex pattern '%0' exceeds maximum group nesting depth (8) or has unbalanced parentheses.") << Pattern;
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-META-008",
+                Loc,
+                "VeriObjC Violation: vregex pattern '%0' exceeds maximum group nesting depth (8) or has unbalanced parentheses."
+            ) << Pattern;
             return false;
         }
         if (Pattern[i] == ')' && --Depth < 0) {
-            reportError(Loc, "VeriObjC Violation: vregex pattern '%0' exceeds maximum group nesting depth (8) or has unbalanced parentheses.") << Pattern;
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-META-008",
+                Loc,
+                "VeriObjC Violation: vregex pattern '%0' exceeds maximum group nesting depth (8) or has unbalanced parentheses."
+            ) << Pattern;
             return false;
         }
     }
     if (Depth != 0) {
-        reportError(Loc, "VeriObjC Violation: vregex pattern '%0' exceeds maximum group nesting depth (8) or has unbalanced parentheses.") << Pattern;
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-META-008",
+            Loc,
+            "VeriObjC Violation: vregex pattern '%0' exceeds maximum group nesting depth (8) or has unbalanced parentheses."
+        ) << Pattern;
         return false;
     }
     return true;
@@ -517,7 +535,11 @@ bool VeriObjCVisitor::compileRegexToMinimizedDFA(llvm::StringRef Pattern, Source
             if (!NextSet.empty()) addEpsilonClosure(NFA, NextSet);
             int32_t NextID = getOrAddSubset(NextSet);
             if (NextID < 0) {
-                reportError(Loc, "VeriObjC Violation: vregex pattern '%0' exceeded compile-time DFA state/byte budget.") << Pattern;
+                VERIOBJC_REPORT_CHECK(
+                    "VOBJC-META-008",
+                    Loc,
+                    "VeriObjC Violation: vregex pattern '%0' exceeded compile-time DFA state/byte budget."
+                ) << Pattern;
                 return false;
             }
             RawTrans[idx][b] = static_cast<uint32_t>(NextID);
@@ -557,8 +579,11 @@ bool VeriObjCVisitor::compileRegexToMinimizedDFA(llvm::StringRef Pattern, Source
     }
 
     if (NumClasses * 256u > 4096u) {
-        reportError(Loc, "VeriObjC Violation: Byte budget exceeded for vregex pattern '%0' (%1 states, %2 bytes exceeds 4096-byte DFA table budget).")
-            << Pattern << NumClasses << (NumClasses * 256u);
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-META-008",
+            Loc,
+            "VeriObjC Violation: Byte budget exceeded for vregex pattern '%0' (%1 states, %2 bytes exceeds 4096-byte DFA table budget)."
+        ) << Pattern << NumClasses << (NumClasses * 256u);
         return false;
     }
 
@@ -921,7 +946,8 @@ void VeriObjCVisitor::verifyAllVConstexprCalls() {
         if (!CalleeFD->hasBody()) {
             unsigned Line = SM.getSpellingLineNumber(ExpLoc);
             unsigned Col = SM.getSpellingColumnNumber(ExpLoc);
-            reportError(
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-META-016",
                 ExpLoc,
                 "VeriObjC Violation: Bodyless vconstexpr call to '%0' in '%1' at %2:%3: whole-TU vconstexpr evaluation requires a statically visible function definition in the translation unit."
             ) << CalleeFD->getName() << CallerDisplay << Line << Col;
@@ -936,7 +962,8 @@ void VeriObjCVisitor::verifyAllVConstexprCalls() {
             bool ArgConst = evalVConstexprExpr(Arg, EmptyEnv, ArgState, 1, V);
             if (ArgState.FuelExhausted) {
                 const FunctionDecl *BlameFD = ArgState.ActiveFD ? ArgState.ActiveFD : CalleeFD;
-                reportError(
+                VERIOBJC_REPORT_CHECK(
+                    "VOBJC-META-005",
                     CE->getExprLoc(),
                     "VeriObjC Violation: Fuel exhausted: vconstexpr evaluation of '%0' exhausted compile-time fuel budget (%1 steps, depth %2)."
                 ) << BlameFD->getName() << ArgState.StepsUsed << ArgState.MaxDepthSeen;
@@ -953,7 +980,8 @@ void VeriObjCVisitor::verifyAllVConstexprCalls() {
         (void)evalVConstexprCall(CalleeFD, ArgVals, EvalState, 1, ResultVal);
         if (EvalState.FuelExhausted) {
             const FunctionDecl *BlameFD = EvalState.ActiveFD ? EvalState.ActiveFD : CalleeFD;
-            reportError(
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-META-005",
                 CE->getExprLoc(),
                 "VeriObjC Violation: Fuel exhausted: vconstexpr evaluation of '%0' exhausted compile-time fuel budget (%1 steps, depth %2)."
             ) << BlameFD->getName() << EvalState.StepsUsed << EvalState.MaxDepthSeen;
@@ -1023,8 +1051,11 @@ void VeriObjCVisitor::verifyStreamZipCall(CallExpr *E) {
     }
     int64_t W1 = 0, W2 = 0;
     if (evalConstPair(E->getArg(1), E->getArg(3), W1, W2) && W1 != W2) {
-        reportError(E->getExprLoc(), "VeriObjC Violation: Stream width mismatch in zip: stream A has width %0 but stream B has width %1.")
-            << static_cast<int>(W1) << static_cast<int>(W2);
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-HW-001",
+            E->getExprLoc(),
+            "VeriObjC Violation: Stream width mismatch in zip: stream A has width %0 but stream B has width %1."
+        ) << static_cast<int>(W1) << static_cast<int>(W2);
     }
 }
 
@@ -1035,8 +1066,11 @@ void VeriObjCVisitor::verifyReduceLatencyCall(CallExpr *E) {
     int64_t Expected = 0;
     while ((1LL << Expected) < WidthN) Expected++;
     if (Cycles != Expected) {
-        reportError(E->getExprLoc(), "VeriObjC Violation: Adder tree latency mismatch: width %0 requires %1 cycles (clog2), but %2 cycles were declared.")
-            << static_cast<int>(WidthN) << static_cast<int>(Expected) << static_cast<int>(Cycles);
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-HW-001",
+            E->getExprLoc(),
+            "VeriObjC Violation: Adder tree latency mismatch: width %0 requires %1 cycles (clog2), but %2 cycles were declared."
+        ) << static_cast<int>(WidthN) << static_cast<int>(Expected) << static_cast<int>(Cycles);
     }
 }
 
@@ -1318,7 +1352,8 @@ void VeriObjCVisitor::inspectCallSiteEffects(const CallExpr *CE, const Decl *Cal
         if (!CalleeProf.IsQualified) {
             if (IsNolatency || IsPure) {
                 llvm::StringRef CtxStr = IsPure ? "@pure" : "@nolatency";
-                reportError(
+                VERIOBJC_REPORT_CHECK(
+                    "VOBJC-META-014",
                     FileLoc,
                     "VeriObjC Violation: Unqualified indirect call via '%0' in %1 '%2' at %3:%4; qualify the function-pointer type with 'veriObjC(fn_effect(...))'."
                 ) << CalleeLabel << CtxStr << CallerName << Line << Col;
@@ -1333,12 +1368,16 @@ void VeriObjCVisitor::inspectCallSiteEffects(const CallExpr *CE, const Decl *Cal
         }
 
         if ((CalleeProf.Permissions & kFnPermSharedRetain) && !IsColdCaller) {
-            reportError(FileLoc, "VeriObjC Violation: @shared retain permitted only in @cold quarantine context (called '%0' outside @cold).")
-                << CalleeLabel;
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-MEM-011",
+                FileLoc,
+                "VeriObjC Violation: @shared retain permitted only in @cold quarantine context (called '%0' outside @cold)."
+            ) << CalleeLabel;
             return;
         }
         if ((CalleeProf.Permissions & kFnPermCold) && !IsColdCaller) {
-            reportError(
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-MEM-006",
                 FileLoc,
                 "VeriObjC Violation: @cold function '%0' cannot be called from non-@cold function '%1'; mark the caller 'veriObjC(cold)'."
             ) << CalleeLabel << CallerName;
@@ -1347,21 +1386,32 @@ void VeriObjCVisitor::inspectCallSiteEffects(const CallExpr *CE, const Decl *Cal
         if (!IsNolatency && !IsPure) return;
 
         if (CalleeProf.Permissions & kFnPermBlocking) {
-            reportError(FileLoc, "VeriObjC Violation: Banned blocking I/O in @nolatency context: '%0' disrupts deterministic execution.")
-                << CalleeLabel;
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-MEM-010",
+                FileLoc,
+                "VeriObjC Violation: Banned blocking I/O in @nolatency context: '%0' disrupts deterministic execution."
+            ) << CalleeLabel;
         } else if (IsNolatency && (CalleeProf.Permissions & kFnPermAlloc)) {
-            reportError(FileLoc, "VeriObjC Violation: @alloc not permitted in @nolatency context: heap allocation '%0' is banned.")
-                << CalleeLabel;
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-MEM-004",
+                FileLoc,
+                "VeriObjC Violation: @alloc not permitted in @nolatency context: heap allocation '%0' is banned."
+            ) << CalleeLabel;
         } else if (IsPure && (CalleeProf.Permissions != 0u)) {
-            reportError(FileLoc, "VeriObjC Violation: Effectful call '%0' (%1) is not permitted in a @pure context.")
-                << CalleeLabel << primaryPermissionEffectTag(CalleeProf.Permissions);
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-MEM-035",
+                FileLoc,
+                "VeriObjC Violation: Effectful call '%0' (%1) is not permitted in a @pure context."
+            ) << CalleeLabel << primaryPermissionEffectTag(CalleeProf.Permissions);
         } else if (IsPure && !(CalleeProf.Guarantees & kFnGuarPure)) {
-            reportError(
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-META-014",
                 FileLoc,
                 "VeriObjC Violation: Unqualified indirect call via '%0' in @pure '%1' at %2:%3; '@pure' caller requires 'veriObjC(fn_effect(pure))' on '%0'."
             ) << CalleeLabel << CallerName << Line << Col;
         } else if (IsNolatency && !(CalleeProf.Guarantees & kFnGuarNolatency)) {
-            reportError(
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-META-014",
                 FileLoc,
                 "VeriObjC Violation: Unqualified indirect call via '%0' in @nolatency '%1' at %2:%3; '@nolatency' caller requires 'veriObjC(fn_effect(nolatency))' on '%0'."
             ) << CalleeLabel << CallerName << Line << Col;
@@ -1382,12 +1432,16 @@ void VeriObjCVisitor::inspectCallSiteEffects(const CallExpr *CE, const Decl *Cal
     std::string CallerName = formatCallableDisplayName(CallerDecl);
 
     if (Eff == "@shared-retain" && !IsColdCaller) {
-        reportError(CE->getExprLoc(), "VeriObjC Violation: @shared retain permitted only in @cold quarantine context (called '%0' outside @cold).")
-            << Name;
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-MEM-011",
+            CE->getExprLoc(),
+            "VeriObjC Violation: @shared retain permitted only in @cold quarantine context (called '%0' outside @cold)."
+        ) << Name;
         return;
     }
     if (hasVeriObjCAnnotation(CalleeFD, "objc_cold") && !IsColdCaller) {
-        reportError(
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-MEM-006",
             CE->getExprLoc(),
             "VeriObjC Violation: @cold function '%0' cannot be called from non-@cold function '%1'; mark the caller 'veriObjC(cold)'."
         ) << Name << CallerName;
@@ -1396,21 +1450,33 @@ void VeriObjCVisitor::inspectCallSiteEffects(const CallExpr *CE, const Decl *Cal
     if (!IsNolatency && !IsPure) return;
 
     if (Eff == "@blocking") {
-        reportError(CE->getExprLoc(), "VeriObjC Violation: Banned blocking I/O in @nolatency context: '%0' disrupts deterministic execution.")
-            << Name;
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-MEM-010",
+            CE->getExprLoc(),
+            "VeriObjC Violation: Banned blocking I/O in @nolatency context: '%0' disrupts deterministic execution."
+        ) << Name;
     } else if (IsNolatency && Eff == "@alloc") {
-        reportError(CE->getExprLoc(), "VeriObjC Violation: @alloc not permitted in @nolatency context: heap allocation '%0' is banned.")
-            << Name;
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-MEM-004",
+            CE->getExprLoc(),
+            "VeriObjC Violation: @alloc not permitted in @nolatency context: heap allocation '%0' is banned."
+        ) << Name;
     } else if (IsPure && !Eff.empty()) {
-        reportError(CE->getExprLoc(), "VeriObjC Violation: Effectful call '%0' (%1) is not permitted in a @pure context.")
-            << Name << Eff;
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-MEM-035",
+            CE->getExprLoc(),
+            "VeriObjC Violation: Effectful call '%0' (%1) is not permitted in a @pure context."
+        ) << Name << Eff;
     } else if (Eff.empty() && !CalleeFD->hasBody() && CalleeFD->getBuiltinID() == 0 &&
                !isInRuntimeHeader(CalleeFD->getLocation()) &&
                !hasIntersectedRedeclAnnotation(CalleeFD, "objc_nolatency") &&
                !hasIntersectedRedeclAnnotation(CalleeFD, "objc_pure") &&
                !hasVeriObjCAnnotation(CalleeFD, "objc_vconstexpr")) {
-        reportError(CE->getExprLoc(), "VeriObjC Violation: Unannotated extern function '%0' defaults to @cold and cannot be called from a @nolatency context.")
-            << Name;
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-MEM-007",
+            CE->getExprLoc(),
+            "VeriObjC Violation: Unannotated extern function '%0' defaults to @cold and cannot be called from a @nolatency context."
+        ) << Name;
     }
 }
 
@@ -1651,7 +1717,8 @@ void VeriObjCVisitor::inspectMessageSendEffects(const ObjCMessageExpr *OME, cons
             }
 
             if (Violated) {
-                reportError(
+                VERIOBJC_REPORT_CHECK(
+                    "VOBJC-MEM-031",
                     SendLoc,
                     "VeriObjC Violation: Sealed message send '[%0 %1]' in %2 '%3' at %4:%5 can dispatch to '%6[%7 %1]', which performs %8 ('%9')."
                 ) << RecvCls->getName() << SelStr << CallerCtx << CallerName
@@ -1940,7 +2007,8 @@ void VeriObjCVisitor::verifyAllFnEffectConversions() {
             std::string ReqPerms = formatFnMaskTokens(0u, DstProf.Permissions);
             std::string ReqGuars = formatFnMaskTokens(DstProf.Guarantees, 0u);
 
-            reportError(
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-META-015",
                 FileLoc,
                 "VeriObjC Violation: Incompatible function-effect conversion of '%0' (%1) to '%2' (%3) in '%4' at %5:%6; target requires permissions <= %7 and guarantees >= %8."
             ) << SrcLabel << SrcDesc << DstTy.getAsString() << DstDesc
@@ -2120,7 +2188,8 @@ void VeriObjCVisitor::verifyAllOpaqueCapAggregateInits() {
         if (!EmittedCapDiags.insert(Key).second) return;
         unsigned Line = SM.getSpellingLineNumber(FileLoc);
         unsigned Col  = SM.getSpellingColumnNumber(FileLoc);
-        reportError(
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-MEM-032",
             FileLoc,
             "VeriObjC Violation: Forged opaque capability aggregate initializer for '%0' in '%1' at %2:%3; construct capabilities exclusively via '@cold @io' 'sys0_boot_*' reservation APIs."
         ) << CapTy.getAsString() << OwnerName << Line << Col;
@@ -2193,7 +2262,8 @@ void VeriObjCVisitor::verifyAllSteadyRegions() {
             if (M.IsBegin) {
                 if (HasOpen) {
                     unsigned OpenLine = SM.getSpellingLineNumber(OpenM.ExpLoc);
-                    reportError(
+                    VERIOBJC_REPORT_CHECK(
+                        "VOBJC-MEM-033",
                         M.ExpLoc,
                         "VeriObjC Violation: Steady-region phase barrier violated: nested 'veriObjC(steady_begin)' in '%0' at %1:%2 (region already opened at line %3); close the active region with 'veriObjC(steady_end)' first."
                     ) << FileName << Line << Col << OpenLine;
@@ -2203,7 +2273,8 @@ void VeriObjCVisitor::verifyAllSteadyRegions() {
                 }
             } else {
                 if (!HasOpen) {
-                    reportError(
+                    VERIOBJC_REPORT_CHECK(
+                        "VOBJC-MEM-033",
                         M.ExpLoc,
                         "VeriObjC Violation: Steady-region phase barrier violated: unmatched 'veriObjC(steady_end)' in '%0' at %1:%2 without a preceding 'veriObjC(steady_begin)' in the same file."
                     ) << FileName << Line << Col;
@@ -2220,7 +2291,8 @@ void VeriObjCVisitor::verifyAllSteadyRegions() {
             llvm::StringRef FileName = llvm::sys::path::filename(SM.getFilename(OpenM.ExpLoc));
             unsigned OpenLine = SM.getSpellingLineNumber(OpenM.ExpLoc);
             unsigned OpenCol  = SM.getSpellingColumnNumber(OpenM.ExpLoc);
-            reportError(
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-MEM-033",
                 OpenM.ExpLoc,
                 "VeriObjC Violation: Steady-region phase barrier violated: unclosed 'veriObjC(steady_begin)' in '%0' at %1:%2 reaches end of file without a matching 'veriObjC(steady_end)' in the same file."
             ) << FileName << OpenLine << OpenCol;
@@ -2249,7 +2321,8 @@ void VeriObjCVisitor::verifyAllSteadyRegions() {
         SourceLocation FileLoc = SM.getExpansionLoc(VD->getLocation());
         unsigned Line = SM.getSpellingLineNumber(FileLoc);
         unsigned Col  = SM.getSpellingColumnNumber(FileLoc);
-        reportError(
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-MEM-033",
             FileLoc,
             "VeriObjC Violation: Steady-region phase barrier violated: non-capability mutable or non-deeply-const static '%0' ('%1') declared in steady region at %2:%3; pass mutable state via parameters/ivars or boot-reserved capabilities in a 'veriObjC(cold, effect_io)' region."
         ) << VD->getName() << VD->getType().getAsString() << Line << Col;
@@ -2308,7 +2381,8 @@ void VeriObjCVisitor::verifyAllSteadyRegions() {
             if (hasEffectiveCallableAnnotation(Callable, Tag)) {
                 unsigned Line = SM.getSpellingLineNumber(DefLoc);
                 unsigned Col  = SM.getSpellingColumnNumber(DefLoc);
-                reportError(
+                VERIOBJC_REPORT_CHECK(
+                    "VOBJC-MEM-033",
                     DefLoc,
                     "VeriObjC Violation: Steady-region phase barrier violated: '%0' defined inside steady region at %1:%2 declares forbidden '%3'; move boot/OS/cold routines outside 'veriObjC(steady_begin)'..'veriObjC(steady_end)'."
                 ) << CallerName << Line << Col << Canon;
@@ -2327,7 +2401,8 @@ void VeriObjCVisitor::verifyAllSteadyRegions() {
             if (!ReportedSites.insert(FileLoc.getRawEncoding()).second) return;
             unsigned Line = SM.getSpellingLineNumber(FileLoc);
             unsigned Col  = SM.getSpellingColumnNumber(FileLoc);
-            reportError(
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-MEM-033",
                 FileLoc,
                 "VeriObjC Violation: Steady-region phase barrier violated: steady callable '%0' invokes %1 routine '%2' at %3:%4; move OS/cold/I/O work to a 'veriObjC(cold, effect_io)' region."
             ) << CallerName << HazardTag << TargetLabel << Line << Col;
@@ -2346,7 +2421,8 @@ void VeriObjCVisitor::verifyAllSteadyRegions() {
                         if (ReportedSites.insert(FileLoc.getRawEncoding()).second) {
                             unsigned Line = SM.getSpellingLineNumber(FileLoc);
                             unsigned Col  = SM.getSpellingColumnNumber(FileLoc);
-                            reportError(
+                            VERIOBJC_REPORT_CHECK(
+                                "VOBJC-MEM-033",
                                 FileLoc,
                                 "VeriObjC Violation: Steady-region phase barrier violated: steady callable '%0' references external mutable non-capability global '%1' ('%2') at %3:%4; thread state explicitly from a 'veriObjC(cold, effect_io)' bootstrap region."
                             ) << CallerName << VD->getName() << VD->getType().getAsString() << Line << Col;
@@ -2511,7 +2587,8 @@ void VeriObjCVisitor::verifyAllSameFileSealedHierarchies() {
         unsigned RootLine = SM.getSpellingLineNumber(RootLoc);
         unsigned RootCol  = SM.getSpellingColumnNumber(RootLoc);
 
-        reportError(
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-META-017",
             SubLoc,
             "VeriObjC Violation: Out-of-file @sealed subclass '%0' in '%1' at %2:%3 extends @sealed root '%4' declared in '%5' at %6:%7; declare every @interface in a @sealed hierarchy within the same FileID as its @sealed root so all translation units emit ODR-identical static dispatch tables."
         ) << ID->getName() << SubFile << SubLine << SubCol
@@ -2581,7 +2658,8 @@ void VeriObjCVisitor::verifyAllObjCMethodOverrideContracts() {
                         SourceLocation Loc = OwnImplMD->getLocation();
                         unsigned Line = SM.getSpellingLineNumber(Loc);
                         unsigned Col  = SM.getSpellingColumnNumber(Loc);
-                        reportError(
+                        VERIOBJC_REPORT_CHECK(
+                            "VOBJC-DYN-019",
                             Loc,
                             "VeriObjC Violation: Method override contract mismatch: '%0[%1 %2]' at %3:%4 adds '%5' not declared on '@interface %6'; @implementation definitions cannot widen effects or @cold quarantine."
                         ) << Sign << ID->getName() << SelStr << Line << Col << Canon << ID->getName();
@@ -2596,7 +2674,8 @@ void VeriObjCVisitor::verifyAllObjCMethodOverrideContracts() {
                         SourceLocation Loc = PrimarySubMD->getLocation();
                         unsigned Line = SM.getSpellingLineNumber(Loc);
                         unsigned Col  = SM.getSpellingColumnNumber(Loc);
-                        reportError(
+                        VERIOBJC_REPORT_CHECK(
+                            "VOBJC-DYN-019",
                             Loc,
                             "VeriObjC Violation: Method override contract mismatch: '%0[%1 %2]' at %3:%4 omits required '%5' from '%0[%6 %2]'; overrides must explicitly restate base/protocol annotations."
                         ) << Sign << ID->getName() << SelStr << Line << Col << Canon << BaseOwnerName;
@@ -2611,7 +2690,8 @@ void VeriObjCVisitor::verifyAllObjCMethodOverrideContracts() {
                         SourceLocation Loc = BlameMD->getLocation();
                         unsigned Line = SM.getSpellingLineNumber(Loc);
                         unsigned Col  = SM.getSpellingColumnNumber(Loc);
-                        reportError(
+                        VERIOBJC_REPORT_CHECK(
+                            "VOBJC-DYN-019",
                             Loc,
                             "VeriObjC Violation: Method override contract mismatch: '%0[%1 %2]' at %3:%4 adds '%5' not declared on '%0[%6 %2]'; overrides cannot widen effects or @cold quarantine."
                         ) << Sign << ID->getName() << SelStr << Line << Col << Canon << BaseOwnerName;
@@ -2661,14 +2741,20 @@ void VeriObjCVisitor::verifyExportFunctionAndEmitHeader(const FunctionDecl *D) {
         return;
     }
     if (!isAllowedFFIBoundaryType(D->getReturnType())) {
-        reportError(D->getLocation(), "VeriObjC Violation: Banned cross-boundary ownership: @export function '%0' cannot return non-flat type across FFI boundary.")
-            << D->getName();
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-MEM-008",
+            D->getLocation(),
+            "VeriObjC Violation: Banned cross-boundary ownership: @export function '%0' cannot return non-flat type across FFI boundary."
+        ) << D->getName();
         return;
     }
     for (const ParmVarDecl *PVD : D->parameters()) {
         if (!isAllowedFFIBoundaryType(PVD->getType())) {
-            reportError(PVD->getLocation(), "VeriObjC Violation: Banned cross-boundary ownership: @export function '%0' parameter '%1' is non-flat across FFI boundary.")
-                << D->getName() << PVD->getName();
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-MEM-008",
+                PVD->getLocation(),
+                "VeriObjC Violation: Banned cross-boundary ownership: @export function '%0' parameter '%1' is non-flat across FFI boundary."
+            ) << D->getName() << PVD->getName();
             return;
         }
     }
@@ -2738,8 +2824,11 @@ void VeriObjCVisitor::handleMonoInstantiateCall(CallExpr *E) {
     Entry.UniqueCount++;
     Entry.CodeBytes += static_cast<uint32_t>(Bytes);
     if (Entry.UniqueCount > static_cast<unsigned>(Budget)) {
-        reportError(E->getExprLoc(), "VeriObjC Violation: Monomorphization budget exceeded in package '%0' for generic '%1' (%2 instantiations exceeds limit %3).")
-            << Pkg << Gen << Entry.UniqueCount << static_cast<unsigned>(Budget);
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-META-010",
+            E->getExprLoc(),
+            "VeriObjC Violation: Monomorphization budget exceeded in package '%0' for generic '%1' (%2 instantiations exceeds limit %3)."
+        ) << Pkg << Gen << Entry.UniqueCount << static_cast<unsigned>(Budget);
     }
 }
 
@@ -2787,8 +2876,11 @@ bool VeriObjCVisitor::verifyTaskDAGAndComputeWCET(SourceLocation DefaultLoc, uin
     for (const std::string &N : Nodes) {
         if (Color[N] == 0 && !dfs(dfs, N)) {
             SourceLocation Loc = DAGEdges.back().Loc.isValid() ? DAGEdges.back().Loc : DefaultLoc;
-            reportError(Loc, "VeriObjC Violation: Cycle detected in static task DAG involving node '%0' — deadlock-freedom proof failed.")
-                << CycleNode;
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-MEM-013",
+                Loc,
+                "VeriObjC Violation: Cycle detected in static task DAG involving node '%0' — deadlock-freedom proof failed."
+            ) << CycleNode;
             return false;
         }
         OutWCET = std::max(OutWCET, LongestFrom[N]);
@@ -2805,7 +2897,11 @@ bool VeriObjCVisitor::VisitVarDecl(VarDecl *D) {
     if (const auto *AT = T->getAs<AutoType>()) {
         const auto *ICE = dyn_cast_or_null<ImplicitCastExpr>(D->getInit());
         if (ICE && ICE->getCastKind() == CK_ArrayToPointerDecay) {
-            reportError(D->getLocation(), "VeriObjC Violation: Implicit array-to-pointer decay is banned under 'auto' local type inference.");
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-META-006",
+                D->getLocation(),
+                "VeriObjC Violation: Implicit array-to-pointer decay is banned under 'auto' local type inference."
+            );
         }
         if (QualType Deduced = AT->getDeducedType(); !Deduced.isNull()) {
             D->setType(Deduced);
@@ -2816,8 +2912,11 @@ bool VeriObjCVisitor::VisitVarDecl(VarDecl *D) {
         const RecordDecl *RD = RT->getDecl()->getDefinition();
         if (RD && hasVeriObjCAnnotation(RD, "objc_inplace_only") && D->getInit()) {
             if (isa<DeclRefExpr>(D->getInit()->IgnoreParenImpCasts())) {
-                reportError(D->getLocation(), "VeriObjC Violation: Intermediate copy of built-in-place type '%0' is banned; thread destination slot via veriobjc_push_inplace.")
-                    << RD->getName();
+                VERIOBJC_REPORT_CHECK(
+                    "VOBJC-MEM-012",
+                    D->getLocation(),
+                    "VeriObjC Violation: Intermediate copy of built-in-place type '%0' is banned; thread destination slot via veriobjc_push_inplace."
+                ) << RD->getName();
             }
         }
     }
@@ -2841,8 +2940,11 @@ bool VeriObjCVisitor::VisitSwitchStmt(SwitchStmt *SS) {
     }
     for (const EnumConstantDecl *ECD : ED->enumerators()) {
         if (!HandledValues.contains(ECD->getInitVal().getSExtValue())) {
-            reportError(SS->getSwitchLoc(), "VeriObjC Violation: Non-exhaustive vmatch on vvariant '%0': missing case '%1'.")
-                << VariantName << ECD->getName();
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-META-009",
+                SS->getSwitchLoc(),
+                "VeriObjC Violation: Non-exhaustive vmatch on vvariant '%0': missing case '%1'."
+            ) << VariantName << ECD->getName();
         }
     }
     return true;
@@ -2853,18 +2955,30 @@ bool VeriObjCVisitor::VisitParmVarDecl(ParmVarDecl *D) {
     if (T->isObjCIdType()) reportBannedId(D->getLocation());
     checkLightweightGenerics(T, D->getLocation());
     if (isInferredSignatureType(T)) {
-        reportError(D->getLocation(), "VeriObjC Violation: Banned inference in signature position: 'auto' is not permitted in function or method parameters.");
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-META-006",
+            D->getLocation(),
+            "VeriObjC Violation: Banned inference in signature position: 'auto' is not permitted in function or method parameters."
+        );
     }
     return true;
 }
 
 bool VeriObjCVisitor::VisitFunctionDecl(FunctionDecl *D) {
     if (hasVeriObjCAnnotation(D, "objc_specialize")) {
-        reportError(D->getLocation(), "VeriObjC Violation: Banned specialization/probing: ad-hoc generic specialization or SFINAE probing is forbidden; use explicit 'where' constraints.");
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-META-003",
+            D->getLocation(),
+            "VeriObjC Violation: Banned specialization/probing: ad-hoc generic specialization or SFINAE probing is forbidden; use explicit 'where' constraints."
+        );
     }
     if (hasVeriObjCAnnotation(D, "objc_export")) {
         if (isInferredSignatureType(D->getReturnType())) {
-            reportError(D->getLocation(), "VeriObjC Violation: Banned inference in signature position: 'auto' return type is not permitted on @export functions.");
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-META-006",
+                D->getLocation(),
+                "VeriObjC Violation: Banned inference in signature position: 'auto' return type is not permitted on @export functions."
+            );
         } else {
             verifyExportFunctionAndEmitHeader(D);
         }
@@ -2873,19 +2987,31 @@ bool VeriObjCVisitor::VisitFunctionDecl(FunctionDecl *D) {
 }
 
 bool VeriObjCVisitor::VisitObjCCategoryDecl(ObjCCategoryDecl *D) {
-    reportError(D->getLocation(), "VeriObjC Violation: Banned categories: Objective-C category '%0' violates closed-world dispatch.") << D->getName();
+    VERIOBJC_REPORT_CHECK(
+        "VOBJC-DYN-008",
+        D->getLocation(),
+        "VeriObjC Violation: Banned categories: Objective-C category '%0' violates closed-world dispatch."
+    ) << D->getName();
     return true;
 }
 
 bool VeriObjCVisitor::VisitObjCPropertyImplDecl(ObjCPropertyImplDecl *D) {
     if (D->getPropertyImplementation() == ObjCPropertyImplDecl::Dynamic) {
-        reportError(D->getLocation(), "VeriObjC Violation: Banned dynamic property synthesis: '@dynamic' properties are forbidden in closed-world VeriObjC.");
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-DYN-010",
+            D->getLocation(),
+            "VeriObjC Violation: Banned dynamic property synthesis: '@dynamic' properties are forbidden in closed-world VeriObjC."
+        );
     }
     return true;
 }
 
 bool VeriObjCVisitor::VisitObjCAtTryStmt(ObjCAtTryStmt *S) {
-    reportError(S->getAtTryLoc(), "VeriObjC Violation: Banned exception unwinding: '@try/@catch/@throw' DWARF unwinding is forbidden; use 'return err from f'.");
+    VERIOBJC_REPORT_CHECK(
+        "VOBJC-DYN-014",
+        S->getAtTryLoc(),
+        "VeriObjC Violation: Banned exception unwinding: '@try/@catch/@throw' DWARF unwinding is forbidden; use 'return err from f'."
+    );
     return true;
 }
 
@@ -2896,7 +3022,11 @@ bool VeriObjCVisitor::VisitStmtExpr(StmtExpr *E) {
         !SM.isInSystemMacro(Loc) &&
         !SM.isInSystemHeader(SM.getSpellingLoc(Loc)) &&
         !isInRuntimeHeader(Loc)) {
-        reportError(Loc, "VeriObjC Violation: Banned computation macro: preprocessor statement-expression codegen is forbidden; use vconstexpr.");
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-META-004",
+            Loc,
+            "VeriObjC Violation: Banned computation macro: preprocessor statement-expression codegen is forbidden; use vconstexpr."
+        );
     }
     return true;
 }
@@ -2904,7 +3034,11 @@ bool VeriObjCVisitor::VisitStmtExpr(StmtExpr *E) {
 bool VeriObjCVisitor::VisitObjCMethodDecl(ObjCMethodDecl *D) {
     if ((isa<ObjCProtocolDecl>(D->getDeclContext()) || hasVeriObjCAnnotation(D, "objc_export")) &&
         isInferredSignatureType(D->getReturnType())) {
-        reportError(D->getLocation(), "VeriObjC Violation: Banned inference in signature position: 'auto' return type is not permitted on protocol or @export methods.");
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-META-006",
+            D->getLocation(),
+            "VeriObjC Violation: Banned inference in signature position: 'auto' return type is not permitted on protocol or @export methods."
+        );
     }
     return true;
 }
@@ -2962,7 +3096,8 @@ void VeriObjCVisitor::checkPartitionedRecord(const RecordDecl *D) {
                 SourceLocation Loc = FD->getLocation();
                 unsigned Line = SM.getSpellingLineNumber(Loc);
                 unsigned Col = SM.getSpellingColumnNumber(Loc);
-                reportError(
+                VERIOBJC_REPORT_CHECK(
+                    "VOBJC-MEM-030",
                     Loc,
                     "VeriObjC Violation: Cross-thread @partitioned struct '%0' field '%1' shares cache line (element size %2B, alignment %3B < %4B at %5:%6); wrap per-worker slots in vcacheline_slot_def or valign_cacheline."
                 ) << StructName << FD->getName() << static_cast<unsigned>(ElemBytes)
@@ -2978,7 +3113,8 @@ void VeriObjCVisitor::checkPartitionedRecord(const RecordDecl *D) {
                 SourceLocation Loc = FD->getLocation();
                 unsigned Line = SM.getSpellingLineNumber(Loc);
                 unsigned Col = SM.getSpellingColumnNumber(Loc);
-                reportError(
+                VERIOBJC_REPORT_CHECK(
+                    "VOBJC-MEM-030",
                     Loc,
                     "VeriObjC Violation: Cross-thread @partitioned struct '%0' field '%1' shares cache line (field size %2B, alignment %3B < %4B at %5:%6); mark per-worker fields valign_cacheline or vcacheline_slot_def."
                 ) << StructName << FD->getName() << static_cast<unsigned>(FieldBytes)
@@ -3107,7 +3243,8 @@ bool VeriObjCVisitor::VisitCastExpr(CastExpr *CE) {
 
     unsigned Line = SM.getSpellingLineNumber(ExpLoc);
     unsigned Col = SM.getSpellingColumnNumber(ExpLoc);
-    reportError(
+    VERIOBJC_REPORT_CHECK(
+        "VOBJC-DYN-018",
         ExpLoc,
         "VeriObjC Violation: Banned raw or unchecked pointer cast to @sealed/@final class '%0' from '%1' at %2:%3; allocate tagged instances via 'veriobjc_alloc_sealed(%0, stack)'."
     ) << DstID->getName() << DirectSub->getType().getAsString() << Line << Col;
@@ -3121,9 +3258,17 @@ bool VeriObjCVisitor::VisitCallExpr(CallExpr *E) {
     llvm::StringRef Name = FD->getName();
     if (Name == "NSClassFromString" || Name == "class_copyMethodList" ||
         Name == "objc_getClass" || Name == "objc_msgSend") {
-        reportError(E->getExprLoc(), "VeriObjC Violation: Banned Apple runtime reflection: Banned use of dynamic runtime reflection or swizzling function '%0'.") << Name;
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-DYN-006",
+            E->getExprLoc(),
+            "VeriObjC Violation: Banned Apple runtime reflection: Banned use of dynamic runtime reflection or swizzling function '%0'."
+        ) << Name;
     } else if (Name == "method_exchangeImplementations" || Name == "class_replaceMethod") {
-        reportError(E->getExprLoc(), "VeriObjC Violation: Banned runtime method surgery: Banned use of dynamic runtime reflection or swizzling function '%0'.") << Name;
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-DYN-007",
+            E->getExprLoc(),
+            "VeriObjC Violation: Banned runtime method surgery: Banned use of dynamic runtime reflection or swizzling function '%0'."
+        ) << Name;
     } else if (Name == "dispatch_async" || Name == "pthread_create") {
         llvm::StringRef CallFile = Context->getSourceManager().getFilename(
             Context->getSourceManager().getExpansionLoc(E->getExprLoc())
@@ -3132,12 +3277,24 @@ bool VeriObjCVisitor::VisitCallExpr(CallExpr *E) {
             Name == "pthread_create" &&
             (CallFile.contains("/host/include/") || CallFile.starts_with("host/include/"));
         if (!IsHostHarnessHelper) {
-            reportError(E->getExprLoc(), "VeriObjC Violation: Banned runtime scheduling on constrained paths: '%0' spawns dynamic threads or queues.") << Name;
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-DYN-013",
+                E->getExprLoc(),
+                "VeriObjC Violation: Banned runtime scheduling on constrained paths: '%0' spawns dynamic threads or queues."
+            ) << Name;
         }
     } else if (Name == "free") {
-        reportError(E->getExprLoc(), "VeriObjC Violation: Banned allocator mixing: C heap 'free' cannot be mixed with VeriObjC arenas or pools.");
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-MEM-009",
+            E->getExprLoc(),
+            "VeriObjC Violation: Banned allocator mixing: C heap 'free' cannot be mixed with VeriObjC arenas or pools."
+        );
     } else if (Name == "malloc" || Name == "calloc" || Name == "realloc") {
-        reportError(E->getExprLoc(), "VeriObjC Violation: @alloc not permitted in @nolatency context: heap allocation '%0' is banned.") << Name;
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-MEM-004",
+            E->getExprLoc(),
+            "VeriObjC Violation: @alloc not permitted in @nolatency context: heap allocation '%0' is banned."
+        ) << Name;
     } else if (Name == "veriobjc_channel_send" && E->getNumArgs() >= 2) {
         QualType ArgTy = E->getArg(1)->IgnoreParenCasts()->getType();
         if (ArgTy->isPointerType()) {
@@ -3149,8 +3306,11 @@ bool VeriObjCVisitor::VisitCallExpr(CallExpr *E) {
     } else if (Name == "__veriobjc_check_context_cap" && E->getNumArgs() >= 2) {
         int64_t Req = 0, Cap = 0;
         if (evalConstPair(E->getArg(0), E->getArg(1), Req, Cap) && Req > Cap) {
-            reportError(E->getExprLoc(), "VeriObjC Violation: Context cap exceeded — compile error: requested %0 tokens exceeds declared ContextCap of %1.")
-                << static_cast<int>(Req) << static_cast<int>(Cap);
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-HW-002",
+                E->getExprLoc(),
+                "VeriObjC Violation: Context cap exceeded — compile error: requested %0 tokens exceeds declared ContextCap of %1."
+            ) << static_cast<int>(Req) << static_cast<int>(Cap);
         }
     } else if (Name == "__veriobjc_verify_reduce_latency" && E->getNumArgs() >= 2) {
         verifyReduceLatencyCall(E);
@@ -3167,7 +3327,11 @@ bool VeriObjCVisitor::VisitObjCMessageExpr(ObjCMessageExpr *E) {
         const Expr *Stripped = Recv->IgnoreParenImpCasts();
         if (Stripped->isNullPointerConstant(*Context, Expr::NPC_ValueDependentIsNull) != Expr::NPCK_NotNull ||
             Recv->getType()->getNullability() == NullabilityKind::Nullable) {
-            reportError(E->getExprLoc(), "VeriObjC Violation: Banned nil messaging on unproven pointer; prove non-null or use vvariant.");
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-DYN-005",
+                E->getExprLoc(),
+                "VeriObjC Violation: Banned nil messaging on unproven pointer; prove non-null or use vvariant."
+            );
             return true;
         }
     }
@@ -3175,26 +3339,45 @@ bool VeriObjCVisitor::VisitObjCMessageExpr(ObjCMessageExpr *E) {
     std::string SelStr = E->getSelector().getAsString();
     llvm::StringRef SelRef(SelStr);
     if (SelRef == "setValue:forKey:" || SelRef == "valueForKey:" || SelRef.starts_with("addObserver:")) {
-        reportError(E->getSelectorStartLoc(), "VeriObjC Violation: Banned key-value coding/observation: selector '%0' requires dynamic runtime introspection.") << SelStr;
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-DYN-009",
+            E->getSelectorStartLoc(),
+            "VeriObjC Violation: Banned key-value coding/observation: selector '%0' requires dynamic runtime introspection."
+        ) << SelStr;
         return true;
     }
     if (SelRef.starts_with("performSelector:")) {
-        reportError(E->getSelectorStartLoc(), "VeriObjC Violation: Banned deferred dynamic dispatch: '%0' cannot be statically resolved.") << SelStr;
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-DYN-011",
+            E->getSelectorStartLoc(),
+            "VeriObjC Violation: Banned deferred dynamic dispatch: '%0' cannot be statically resolved."
+        ) << SelStr;
         return true;
     }
     if (SelRef.starts_with("detachNewThreadSelector:")) {
-        reportError(E->getSelectorStartLoc(), "VeriObjC Violation: Banned runtime scheduling on constrained paths: '%0' spawns dynamic threads.") << SelStr;
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-DYN-013",
+            E->getSelectorStartLoc(),
+            "VeriObjC Violation: Banned runtime scheduling on constrained paths: '%0' spawns dynamic threads."
+        ) << SelStr;
         return true;
     }
 
     ObjCInterfaceDecl *ReceiverClass = E->getReceiverInterface();
     if (!ReceiverClass) {
-        reportError(E->getExprLoc(), "VeriObjC Violation: Dynamic message dispatch requires an explicitly typed receiver.");
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-DYN-003",
+            E->getExprLoc(),
+            "VeriObjC Violation: Dynamic message dispatch requires an explicitly typed receiver."
+        );
         return true;
     }
     if (!E->getMethodDecl()) {
-        reportError(E->getSelectorStartLoc(), "VeriObjC Violation: Unresolved selector '%0' on class '%1'. Closed-world dispatch requires all methods to be statically declared.")
-            << SelStr << ReceiverClass->getName();
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-DYN-004",
+            E->getSelectorStartLoc(),
+            "VeriObjC Violation: Unresolved selector '%0' on class '%1'. Closed-world dispatch requires all methods to be statically declared."
+        ) << SelStr << ReceiverClass->getName();
     }
     return true;
 }

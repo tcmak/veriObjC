@@ -374,7 +374,8 @@
     "VOBJC-META-015": "Experimental",
     "VOBJC-MEM-032": "Experimental",
     "VOBJC-MEM-033": "Experimental",
-    "VOBJC-MEM-034": "Experimental"
+    "VOBJC-MEM-034": "Experimental",
+    "VOBJC-MEM-035": "Experimental"
   },
   "cli_flags": {
     "--smt-verify": "Stable",
@@ -386,6 +387,7 @@
     "--opaque-report": "Experimental",
     "--mono-report": "Stable",
     "--export-header-stdout": "Stable",
+    "--explain": "Experimental",
     "--version": "Stable",
     "--help": "Stable"
   },
@@ -456,6 +458,7 @@
         "checks_json_refs": [
           "VOBJC-MEM-007",
           "VOBJC-MEM-008",
+          "VOBJC-MEM-035",
           "VOBJC-META-012",
           "VOBJC-META-013",
           "VOBJC-META-014",

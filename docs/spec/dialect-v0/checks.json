@@ -17,7 +17,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_id_usage.m"
       ],
-      "replacement": "Concrete nominal class pointers or @sealed protocols"
+      "replacement": "Concrete nominal class pointers or veriObjC(sealed) protocols",
+      "positive_examples": [
+        "examples/sealed_synth_hierarchy.m"
+      ]
     },
     {
       "id": "VOBJC-DYN-002",
@@ -32,7 +35,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_nsobject_inheritance.m"
       ],
-      "replacement": "Freestanding @owned or @sealed root classes"
+      "replacement": "Freestanding veriObjC(sealed) or veriObjC(sealed, final) root classes",
+      "positive_examples": [
+        "examples/sealed_synth_hierarchy.m"
+      ]
     },
     {
       "id": "VOBJC-DYN-003",
@@ -47,7 +53,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_untyped_messaging.m"
       ],
-      "replacement": "Closed-world nominal receiver types"
+      "replacement": "Closed-world nominal receiver types",
+      "positive_examples": [
+        "examples/sealed_synth_hierarchy.m"
+      ]
     },
     {
       "id": "VOBJC-DYN-004",
@@ -60,7 +69,10 @@
         "tests/plugin/negative/test_banned_unresolved_msg.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "Statically declared @interface methods"
+      "replacement": "Statically declared @interface methods",
+      "positive_examples": [
+        "examples/sealed_synth_hierarchy.m"
+      ]
     },
     {
       "id": "VOBJC-DYN-005",
@@ -75,7 +87,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_nil_messaging.m"
       ],
-      "replacement": "Explicit non-null proof or vvariant sum types"
+      "replacement": "Explicit non-null proof or vvariant sum types",
+      "positive_examples": [
+        "examples/vvariant_order_events.m"
+      ]
     },
     {
       "id": "VOBJC-DYN-006",
@@ -90,7 +105,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_runtime_reflection.m"
       ],
-      "replacement": "Compile-time @reflect structural queries and static dispatch"
+      "replacement": "Compile-time veriobjc_reflect_offset structural queries and static dispatch",
+      "positive_examples": [
+        "examples/static_dag_soa_pipeline.m"
+      ]
     },
     {
       "id": "VOBJC-DYN-007",
@@ -105,7 +123,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_category_swizzle.m"
       ],
-      "replacement": "Immutable compile-time sealed dispatch tables"
+      "replacement": "Immutable compile-time sealed dispatch tables",
+      "positive_examples": [
+        "examples/sealed_synth_hierarchy.m"
+      ]
     },
     {
       "id": "VOBJC-DYN-008",
@@ -120,7 +141,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_category.m"
       ],
-      "replacement": "Primary @interface declarations and @sealed protocols"
+      "replacement": "Primary @interface declarations and veriObjC(sealed) protocols",
+      "positive_examples": [
+        "examples/sealed_synth_hierarchy.m"
+      ]
     },
     {
       "id": "VOBJC-DYN-009",
@@ -135,7 +159,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_kvc_roundtrip.m"
       ],
-      "replacement": "Compile-time veriobjc_reflect_offset and vweak handles"
+      "replacement": "Compile-time veriobjc_reflect_offset and veriobjc_gen_pool handles",
+      "positive_examples": [
+        "examples/static_dag_soa_pipeline.m"
+      ]
     },
     {
       "id": "VOBJC-DYN-010",
@@ -150,7 +177,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_dynamic_property.m"
       ],
-      "replacement": "Statically laid-out ivars"
+      "replacement": "Statically laid-out ivars",
+      "positive_examples": [
+        "examples/lowlatency/pipeline_oo.m"
+      ]
     },
     {
       "id": "VOBJC-DYN-011",
@@ -165,7 +195,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_perform_selector.m"
       ],
-      "replacement": "Direct calls, static task DAGs, or vtimer_wheel_schedule"
+      "replacement": "Direct calls, static task DAGs, or vtimer_wheel_schedule",
+      "positive_examples": [
+        "examples/timer_wheel_deadlines.m"
+      ]
     },
     {
       "id": "VOBJC-DYN-012",
@@ -180,7 +213,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_lightweight_generics.m"
       ],
-      "replacement": "Constrained monomorphized vgeneric interfaces"
+      "replacement": "Constrained monomorphized vgeneric interfaces",
+      "positive_examples": [
+        "examples/constrained_generic_vault.m"
+      ]
     },
     {
       "id": "VOBJC-DYN-013",
@@ -197,7 +233,11 @@
         "examples/banned/valid_objc_gcd_pipeline.m",
         "examples/banned/valid_objc_partition_dynamic_spawn.m"
       ],
-      "replacement": "Boot-pinned core topology, vrunloop, or static vasync DAGs"
+      "replacement": "Boot-pinned core topology, vrunloop, or static vasync DAGs",
+      "positive_examples": [
+        "examples/partitioned_parallel_determinism.m",
+        "examples/runloop_step_pollables.m"
+      ]
     },
     {
       "id": "VOBJC-DYN-014",
@@ -212,7 +252,11 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_try_catch.m"
       ],
-      "replacement": "vresult error unions or veriobjc_return_err_from"
+      "replacement": "vresult error unions or veriobjc_return_err_from",
+      "positive_examples": [
+        "examples/multiframe_packet_parser.m",
+        "examples/vresult_checked_parse.m"
+      ]
     },
     {
       "id": "VOBJC-DYN-015",
@@ -227,7 +271,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_unsealed_inheritance.m"
       ],
-      "replacement": "veriObjC(sealed) on base classes and veriObjC(sealed, final) on leaves"
+      "replacement": "veriObjC(sealed) on base classes and veriObjC(sealed, final) on leaves",
+      "positive_examples": [
+        "examples/sealed_synth_hierarchy.m"
+      ]
     },
     {
       "id": "VOBJC-DYN-016",
@@ -240,7 +287,10 @@
         "tests/plugin/negative/test_banned_final_inheritance.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "Compose or inherit from a @sealed non-final base class"
+      "replacement": "Compose collaborators or inherit from a veriObjC(sealed) non-final base class",
+      "positive_examples": [
+        "examples/sealed_synth_hierarchy.m"
+      ]
     },
     {
       "id": "VOBJC-DYN-017",
@@ -253,7 +303,10 @@
         "tests/plugin/negative/test_banned_unsealed_protocol.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "veriObjC(sealed) on protocol declarations"
+      "replacement": "veriObjC(sealed) on protocol declarations",
+      "positive_examples": [
+        "examples/sealed_synth_hierarchy.m"
+      ]
     },
     {
       "id": "VOBJC-DYN-018",
@@ -270,7 +323,10 @@
         "examples/banned/valid_objc_raw_cast_to_sealed.m",
         "examples/banned/valid_objc_sealed_alloc_bad_size_or_tag.m"
       ],
-      "replacement": "veriobjc_alloc_sealed(Cls, stack) and safe derived-to-base upcasts"
+      "replacement": "veriobjc_alloc_sealed(Cls, stack) and safe derived-to-base upcasts",
+      "positive_examples": [
+        "examples/sealed_mixed_scope.m"
+      ]
     },
     {
       "id": "VOBJC-DYN-019",
@@ -285,7 +341,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_override_missing_effect_annotation.m"
       ],
-      "replacement": "Explicitly restate base/protocol veriObjC(...) constraints on every subclass override without widening effects"
+      "replacement": "Explicitly restate base/protocol veriObjC(...) constraints on every subclass override without widening effects",
+      "positive_examples": [
+        "examples/sealed_pollable_effect_dispatch.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-001",
@@ -320,7 +379,11 @@
         "examples/banned/valid_objc_sealed_upcast_escape.m",
         "examples/banned/valid_objc_view_escapes_root.m"
       ],
-      "replacement": "Keep references within VERIOBJC_SCOPED_STACK lifetime, copy flat values out, or use veriobjc_gen_pool handles"
+      "replacement": "Keep references within VERIOBJC_SCOPED_STACK lifetime, copy flat values out, or use veriobjc_gen_pool handles",
+      "positive_examples": [
+        "examples/audio_pipeline.m",
+        "examples/sealed_mixed_scope.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-002",
@@ -335,7 +398,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_escaping_block.m"
       ],
-      "replacement": "Non-escaping function blocks monomorphized at compile time"
+      "replacement": "Non-escaping function blocks monomorphized at compile time",
+      "positive_examples": [
+        "examples/non_escaping_block_pipeline.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-003",
@@ -348,7 +414,10 @@
         "tests/plugin/negative/test_banned_nonflat_channel.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "Recursively pointer-free objc_flat value structs or self-relative offsets"
+      "replacement": "Recursively pointer-free veriObjC(flat) value structs or self-relative offsets",
+      "positive_examples": [
+        "examples/linear_channel_router.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-004",
@@ -362,7 +431,11 @@
         "tests/plugin/negative/test_banned_runloop_alloc_in_step.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "veriobjc_stack arenas, veriobjc_pool, or static staging buffers"
+      "replacement": "veriobjc_stack arenas, veriobjc_pool, or static staging buffers",
+      "positive_examples": [
+        "examples/audio_pipeline.m",
+        "examples/kernel_dma_batch.c"
+      ]
     },
     {
       "id": "VOBJC-MEM-005",
@@ -383,7 +456,11 @@
         "examples/banned/valid_objc_use_after_move_array_slot.m",
         "examples/banned/valid_objc_use_after_move_field_alias.m"
       ],
-      "replacement": "Single-consumption linear transfer via veriobjc_move or branch-symmetric moves"
+      "replacement": "Single-consumption linear transfer via veriobjc_move or branch-symmetric moves",
+      "positive_examples": [
+        "examples/cfg_branch_move_router.m",
+        "examples/linear_channel_router.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-006",
@@ -411,7 +488,11 @@
         "examples/banned/valid_objc_journal_host_load_in_nolatency.m",
         "examples/banned/valid_objc_pipeline_cold_drain_in_steady.m"
       ],
-      "replacement": "Quarantine boot calibration, capability reservation, and host file staging inside veriobjc_cold functions"
+      "replacement": "Quarantine boot calibration, capability reservation, and host file staging inside veriObjC(cold) functions",
+      "positive_examples": [
+        "examples/capability_boot_to_steady.m",
+        "examples/host_staged_file_loader.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-007",
@@ -427,7 +508,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_isystem_extern_in_nolatency.m"
       ],
-      "replacement": "Annotate verified FFI declarations or call external C helpers inside veriobjc_cold init"
+      "replacement": "Annotate verified FFI declarations or call external C helpers inside veriObjC(cold) init",
+      "positive_examples": [
+        "examples/isystem_c99_frame_stage.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-008",
@@ -441,7 +525,10 @@
         "tests/plugin/negative/test_ffi_stack_ref_export.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "Pass flat value structs or opaque generation-counted handles across @export boundaries"
+      "replacement": "Pass flat value structs or opaque generation-counted handles across @export boundaries",
+      "positive_examples": [
+        "examples/canonical_veriobjc_annotations.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-009",
@@ -456,7 +543,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_alloc_mixing.m"
       ],
-      "replacement": "VERIOBJC_SCOPED_STACK single-store resets and veriobjc_gen_pool_free"
+      "replacement": "VERIOBJC_SCOPED_STACK single-store resets and veriobjc_gen_pool_free",
+      "positive_examples": [
+        "examples/kernel_dma_batch.c"
+      ]
     },
     {
       "id": "VOBJC-MEM-010",
@@ -476,7 +566,11 @@
         "examples/banned/valid_objc_runloop_blocking_in_step.m",
         "examples/banned/valid_objc_timer_blocking_in_nolatency.m"
       ],
-      "replacement": "Non-blocking vdma_ring, vspsc_channel, vrunloop_step, and vtimer_spin_until"
+      "replacement": "Non-blocking vdma_ring, vspsc_channel, vrunloop_step, and vtimer_spin_until",
+      "positive_examples": [
+        "examples/runloop_step_pollables.m",
+        "examples/vio_loopback_ring.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-011",
@@ -491,7 +585,11 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_shared_nolatency.m"
       ],
-      "replacement": "Scoped data stacks, veriobjc_pool, or vweak handles"
+      "replacement": "Scoped data stacks (VERIOBJC_SCOPED_STACK), veriobjc_pool, or veriobjc_gen_pool handles",
+      "positive_examples": [
+        "examples/audio_pipeline.m",
+        "examples/kernel_dma_batch.c"
+      ]
     },
     {
       "id": "VOBJC-MEM-012",
@@ -504,7 +602,10 @@
         "tests/plugin/negative/test_banned_temp_copy_inplace.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "Destination-slot construction via veriobjc_push_inplace"
+      "replacement": "Destination-slot construction via veriobjc_push_inplace",
+      "positive_examples": [
+        "examples/static_dag_soa_pipeline.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-013",
@@ -517,7 +618,10 @@
         "tests/plugin/negative/test_banned_dag_cycle.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "Acyclic static task topologies with bounded critical-path WCET"
+      "replacement": "Acyclic static task topologies with bounded critical-path WCET",
+      "positive_examples": [
+        "examples/static_dag_soa_pipeline.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-014",
@@ -534,7 +638,10 @@
         "examples/banned/valid_objc_orderbook_unchecked_add_vresult.m",
         "examples/banned/valid_objc_unchecked_vresult.m"
       ],
-      "replacement": "Guard '.value' reads with if (res.is_ok) or if (!res.is_ok) return"
+      "replacement": "Guard '.value' reads with if (res.is_ok) or if (!res.is_ok) return",
+      "positive_examples": [
+        "examples/vresult_checked_parse.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-015",
@@ -549,7 +656,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_two_stack_arrays.m"
       ],
-      "replacement": "Separate veriobjc_stack instances or disjoint nested VERIOBJC_SCOPED_STACK lifetimes"
+      "replacement": "Separate veriobjc_stack instances or disjoint nested VERIOBJC_SCOPED_STACK lifetimes",
+      "positive_examples": [
+        "examples/vstack_array_growth.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-016",
@@ -565,7 +675,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_vvector_overflow.m"
       ],
-      "replacement": "Size VVector_decl / VVector capacity N >= worst-case burst count"
+      "replacement": "Size VVector_decl / VVector capacity N >= worst-case burst count",
+      "positive_examples": [
+        "examples/vvector_inplace_batch.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-017",
@@ -580,7 +693,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_nonflat_interface_by_value.m"
       ],
-      "replacement": "Mark value-carried interfaces @flat @final @sealed or pass arena pointers"
+      "replacement": "Mark value-carried interfaces veriObjC(flat, sealed, final) or pass arena pointers",
+      "positive_examples": [
+        "examples/vvector_inplace_batch.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-018",
@@ -595,7 +711,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_vhash_load_ceiling.m"
       ],
-      "replacement": "Size power-of-two vhash_flat_def capacity so max entries <= 3/4 * CapPow2"
+      "replacement": "Size power-of-two vhash_flat_def capacity so max entries <= 3/4 * CapPow2",
+      "positive_examples": [
+        "examples/vflat_and_hash_lookup.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-019",
@@ -610,7 +729,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_spsc_two_producers.m"
       ],
-      "replacement": "Dedicate one vspsc_channel per producer-consumer pair"
+      "replacement": "Dedicate one vspsc_channel per producer-consumer pair",
+      "positive_examples": [
+        "examples/vchannel_atomic_telemetry.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-020",
@@ -627,7 +749,11 @@
         "examples/banned/valid_objc_capability_direct_access.m",
         "examples/banned/valid_objc_unacquired_vatomic.m"
       ],
-      "replacement": "Use vatomic_acquire linear guards or <sys0/mem.h>/<sys0/mmu.h> capability accessors"
+      "replacement": "Use vatomic_acquire linear guards or <sys0/mem.h>/<sys0/mmu.h> capability accessors",
+      "positive_examples": [
+        "examples/capability_boot_to_steady.m",
+        "examples/vchannel_atomic_telemetry.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-021",
@@ -642,7 +768,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_dma_ring_overflow.m"
       ],
-      "replacement": "Size vdma_ring_def RingCap >= burst bound or drain between bursts"
+      "replacement": "Size vdma_ring_def RingCap >= burst bound or drain between bursts",
+      "positive_examples": [
+        "examples/vio_loopback_ring.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-022",
@@ -657,7 +786,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_vasync_poll_ring.m"
       ],
-      "replacement": "Interrupt-driven vasync_irq_wake or bounded vrunloop_step / vtimer_spin_until"
+      "replacement": "Interrupt-driven vasync_irq_wake or bounded vrunloop_step / vtimer_spin_until",
+      "positive_examples": [
+        "examples/vexecution_irq_pipeline.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-023",
@@ -672,7 +804,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_raw_simd_intrinsic.m"
       ],
-      "replacement": "Portable <vstd/simd.h> vector types and operations"
+      "replacement": "Portable <vstd/simd.h> vector types and operations",
+      "positive_examples": [
+        "examples/vsimd_packet_checksum.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-024",
@@ -685,7 +820,11 @@
         "tests/plugin/negative/test_banned_unbounded_for_in.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "Iterate over VVector or fixed-capacity array-backed containers"
+      "replacement": "Iterate over VVector or fixed-capacity array-backed containers",
+      "positive_examples": [
+        "examples/simd_range_filter.m",
+        "examples/vvector_inplace_batch.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-025",
@@ -698,7 +837,10 @@
         "tests/plugin/negative/test_banned_uncaught_err_from.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "Ensure every call path raising 'from f' originates inside target function 'f'"
+      "replacement": "Ensure every call path raising 'from f' originates inside target function 'f'",
+      "positive_examples": [
+        "examples/multiframe_packet_parser.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-026",
@@ -711,7 +853,10 @@
         "tests/plugin/negative/test_banned_clock_domain_mix.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "Convert explicitly via sys0_ticks_to_ns / sys0_ns_to_ticks using a calibrated sys0_clock_cal"
+      "replacement": "Convert explicitly via sys0_ticks_to_ns / sys0_ns_to_ticks using a calibrated sys0_clock_cal",
+      "positive_examples": [
+        "examples/clock_domain_calibration.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-027",
@@ -726,7 +871,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_blocklist_capacity_overflow.m"
       ],
-      "replacement": "Size vblocklist_def(Name, T, BlockCap, MaxBlocks) for the worst-case bound or rewind scratch marks"
+      "replacement": "Size vblocklist_def(Name, T, BlockCap, MaxBlocks) for the worst-case bound or rewind scratch marks",
+      "positive_examples": [
+        "examples/blocklist_mark_rewind.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-028",
@@ -741,7 +889,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_blocklist_ptr_across_rewind.m"
       ],
-      "replacement": "Consume element pointers and vspan views before vblocklist_rewind or re-acquire after rewind"
+      "replacement": "Consume element pointers and vspan views before vblocklist_rewind or re-acquire after rewind",
+      "positive_examples": [
+        "examples/blocklist_mark_rewind.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-029",
@@ -756,7 +907,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_blocklist_rewind_past_newer_mark.m"
       ],
-      "replacement": "Rewind vblocklist_mark_t handles in strict nested LIFO order (inner marks before outer marks)"
+      "replacement": "Rewind vblocklist_mark_t handles in strict nested LIFO order (inner marks before outer marks)",
+      "positive_examples": [
+        "examples/blocklist_mark_rewind.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-030",
@@ -771,7 +925,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_unpadded_partitioned_struct.m"
       ],
-      "replacement": "Wrap per-worker state in vcacheline_slot_def or annotate per-worker fields valign_cacheline (<vstd/pad.h>)"
+      "replacement": "Wrap per-worker state in vcacheline_slot_def or annotate per-worker fields valign_cacheline (<vstd/pad.h>)",
+      "positive_examples": [
+        "examples/pad_partitioned_counters.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-031",
@@ -788,7 +945,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_sealed_dispatch_blocking_in_nolatency.m"
       ],
-      "replacement": "Keep all @sealed overrides effect-compatible with steady callers and quarantine @cold/@blocking methods to veriObjC(cold)"
+      "replacement": "Keep all @sealed overrides effect-compatible with steady callers and quarantine @cold/@blocking methods to veriObjC(cold)",
+      "positive_examples": [
+        "examples/sealed_pollable_effect_dispatch.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-032",
@@ -803,7 +963,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_cap_initlist_forgery.m"
       ],
-      "replacement": "Construct capabilities exclusively in @cold @io boot code via sys0_boot_reserve_cores, sys0_boot_reserve_arena, sys0_boot_map_dma, or sys0_boot_map_from_arena"
+      "replacement": "Construct capabilities exclusively in @cold @io boot code via sys0_boot_reserve_cores, sys0_boot_reserve_arena, sys0_boot_map_dma, or sys0_boot_map_from_arena",
+      "positive_examples": [
+        "examples/capability_boot_to_steady.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-033",
@@ -822,7 +985,10 @@
         "examples/banned/valid_objc_steady_region_static_global_leak.m",
         "examples/banned/valid_objc_steady_region_unannotated_cold_call.m"
       ],
-      "replacement": "Close veriObjC(steady_begin) with veriObjC(steady_end) in the same file, move @cold/@io/@blocking work to boot/cold regions, and pass mutable state via parameters/ivars or sealed capabilities"
+      "replacement": "Close veriObjC(steady_begin) with veriObjC(steady_end) in the same file, move @cold/@io/@blocking work to boot/cold regions, and pass mutable state via parameters/ivars or sealed capabilities",
+      "positive_examples": [
+        "examples/steady_phase_barrier.m"
+      ]
     },
     {
       "id": "VOBJC-MEM-034",
@@ -837,7 +1003,29 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_escape_via_indirect_call.m"
       ],
-      "replacement": "Copy reduced results into veriObjC(flat) value structs, use veriobjc_gen_pool handles, or pass outer/static (Depth 0) storage across callbacks"
+      "replacement": "Copy reduced results into veriObjC(flat) value structs, use veriobjc_gen_pool handles, or pass outer/static (Depth 0) storage across callbacks",
+      "positive_examples": [
+        "examples/indirect_call_escape_quarantine.m"
+      ]
+    },
+    {
+      "id": "VOBJC-MEM-035",
+      "category": "memory_ownership",
+      "stage": "AST",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject direct or indirect effectful calls (veriObjC(effect_io), veriObjC(effect_fence), veriObjC(effect_alloc), veriObjC(effect_blocking), veriObjC(effect_shared_retain)) inside a veriObjC(pure) callable.",
+      "diagnostic_substring": "is not permitted in a @pure context",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_effectful_call_in_pure.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_effectful_call_in_pure.m"
+      ],
+      "positive_examples": [
+        "examples/canonical_veriobjc_annotations.m",
+        "examples/fn_effect_kit_callbacks.m"
+      ],
+      "replacement": "Keep veriObjC(pure) functions strictly side-effect-free or move effectful calls to callers declaring the required veriObjC(effect_*) permission"
     },
     {
       "id": "VOBJC-META-001",
@@ -850,7 +1038,10 @@
         "tests/plugin/negative/test_banned_unconstrained_generic.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "Declare explicit @sealed upper bounds (<T : SealedBound *>)"
+      "replacement": "Declare explicit veriObjC(sealed) upper bounds (<T : SealedBound *>)",
+      "positive_examples": [
+        "examples/constrained_generic_vault.m"
+      ]
     },
     {
       "id": "VOBJC-META-002",
@@ -865,7 +1056,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_vvector_unsealed_arg.m"
       ],
-      "replacement": "Annotate concrete type arguments with veriObjC(sealed)"
+      "replacement": "Annotate concrete type arguments with veriObjC(sealed)",
+      "positive_examples": [
+        "examples/constrained_generic_vault.m"
+      ]
     },
     {
       "id": "VOBJC-META-003",
@@ -878,7 +1072,11 @@
         "tests/plugin/negative/test_banned_specialization.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "Definition-site constrained vgeneric or closed vtrait tables"
+      "replacement": "Definition-site constrained vgeneric or closed vtrait tables",
+      "positive_examples": [
+        "examples/constrained_generic_vault.m",
+        "examples/static_dag_soa_pipeline.m"
+      ]
     },
     {
       "id": "VOBJC-META-004",
@@ -891,7 +1089,10 @@
         "tests/plugin/negative/test_banned_computation_macro.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "Fueled vconstexpr inline functions"
+      "replacement": "Fueled vconstexpr inline functions",
+      "positive_examples": [
+        "examples/vconstexpr_tick_table.m"
+      ]
     },
     {
       "id": "VOBJC-META-005",
@@ -905,7 +1106,10 @@
         "tests/plugin/negative/test_banned_vconstexpr_fuel.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "Bounded recursion/loops within MAX_STEPS = 4096, MAX_DEPTH = 64"
+      "replacement": "Bounded recursion/loops within MAX_STEPS = 4096, MAX_DEPTH = 64",
+      "positive_examples": [
+        "examples/vconstexpr_tick_table.m"
+      ]
     },
     {
       "id": "VOBJC-META-006",
@@ -919,7 +1123,10 @@
         "tests/plugin/negative/test_banned_auto_param.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "Explicit nominal parameter and return types"
+      "replacement": "Explicit nominal parameter and return types",
+      "positive_examples": [
+        "examples/vstrong_order_types.m"
+      ]
     },
     {
       "id": "VOBJC-META-007",
@@ -932,7 +1139,10 @@
         "tests/plugin/negative/test_banned_backref_regex.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "Pure regular expressions compilable to O(1)-per-byte .rodata DFAs"
+      "replacement": "Pure regular expressions compilable to O(1)-per-byte .rodata DFAs",
+      "positive_examples": [
+        "examples/fix_protocol_dfa_router.m"
+      ]
     },
     {
       "id": "VOBJC-META-008",
@@ -945,7 +1155,10 @@
         "tests/plugin/negative/test_regex_state_explosion.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "Factor or Bound vregex state count <= 16 minimized states (4096 bytes)"
+      "replacement": "Factor or Bound vregex state count <= 16 minimized states (4096 bytes)",
+      "positive_examples": [
+        "examples/fix_protocol_dfa_router.m"
+      ]
     },
     {
       "id": "VOBJC-META-009",
@@ -961,7 +1174,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_vvariant_added_case.m"
       ],
-      "replacement": "Handle every vvariant enum tag explicitly in vmatch"
+      "replacement": "Handle every vvariant enum tag explicitly in vmatch",
+      "positive_examples": [
+        "examples/vvariant_order_events.m"
+      ]
     },
     {
       "id": "VOBJC-META-010",
@@ -974,7 +1190,10 @@
         "tests/plugin/negative/test_banned_mono_budget.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "Deduplicate specializations or size package monomorphization budget explicitly"
+      "replacement": "Deduplicate specializations or size package monomorphization budget explicitly",
+      "positive_examples": [
+        "examples/static_dag_soa_pipeline.m"
+      ]
     },
     {
       "id": "VOBJC-META-011",
@@ -992,7 +1211,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_contract_counterexample.m"
       ],
-      "replacement": "Strengthen @pre guards or fix arithmetic/bounds logic so Z3 proves UNSAT_PROVEN"
+      "replacement": "Strengthen veriObjC(pre(\"...\")) guards or fix arithmetic/bounds logic so Z3 proves UNSAT_PROVEN",
+      "positive_examples": [
+        "examples/vcontracts_bounds_proof.m"
+      ]
     },
     {
       "id": "VOBJC-META-012",
@@ -1007,7 +1229,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_unknown_veriobjc_annotate.m"
       ],
-      "replacement": "Canonical veriObjC(...) annotations (veriObjC(cold), veriObjC(pure), veriObjC(nolatency), veriObjC(export), veriObjC(steady_begin)/veriObjC(steady_end), and veriObjC(fn_effect(...)) in function-pointer type position)"
+      "replacement": "Canonical veriObjC(...) annotations (veriObjC(cold), veriObjC(pure), veriObjC(nolatency), veriObjC(export), veriObjC(steady_begin)/veriObjC(steady_end), and veriObjC(fn_effect(...)) in function-pointer type position)",
+      "positive_examples": [
+        "examples/canonical_veriobjc_annotations.m"
+      ]
     },
     {
       "id": "VOBJC-META-013",
@@ -1025,7 +1250,10 @@
         "examples/banned/valid_objc_noncanonical_annotation_spelling.m",
         "examples/banned/valid_objc_spoofed_kit_def_macro.m"
       ],
-      "replacement": "Single canonical veriObjC(...) surface (plus whitelisted vconstexpr/vtrait/layout keywords and rt/vstd *_def macros including vrunloop_sealed_def)"
+      "replacement": "Single canonical veriObjC(...) surface (plus whitelisted vconstexpr/vtrait/layout keywords and rt/vstd *_def macros including vrunloop_sealed_def)",
+      "positive_examples": [
+        "examples/canonical_veriobjc_annotations.m"
+      ]
     },
     {
       "id": "VOBJC-META-014",
@@ -1040,7 +1268,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_unqualified_indirect_call_in_nolatency.m"
       ],
-      "replacement": "Qualify function-pointer typedefs/parameters with veriObjC(fn_effect(nolatency)) or veriObjC(fn_effect(pure, nolatency))"
+      "replacement": "Qualify function-pointer typedefs/parameters with veriObjC(fn_effect(nolatency)) or veriObjC(fn_effect(pure, nolatency))",
+      "positive_examples": [
+        "examples/fn_effect_kit_callbacks.m"
+      ]
     },
     {
       "id": "VOBJC-META-015",
@@ -1058,7 +1289,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_runloop_cold_callback_registration.m"
       ],
-      "replacement": "Annotate callbacks explicitly with veriObjC(...) matching the target veriObjC(fn_effect(...)) guarantees and permissions"
+      "replacement": "Annotate callbacks explicitly with veriObjC(...) matching the target veriObjC(fn_effect(...)) guarantees and permissions",
+      "positive_examples": [
+        "examples/fn_effect_kit_callbacks.m"
+      ]
     },
     {
       "id": "VOBJC-META-016",
@@ -1071,7 +1305,10 @@
         "tests/plugin/negative/test_banned_vconstexpr_missing_body.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "Provide an in-TU or header-inline vconstexpr function definition"
+      "replacement": "Provide an in-TU or header-inline vconstexpr function definition",
+      "positive_examples": [
+        "examples/vconstexpr_tick_table.m"
+      ]
     },
     {
       "id": "VOBJC-META-017",
@@ -1086,7 +1323,10 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_out_of_header_sealed_subclass.m"
       ],
-      "replacement": "Declare every @interface in a @sealed hierarchy within the exact same FileID as its @sealed root @interface"
+      "replacement": "Declare every @interface in a @sealed hierarchy within the exact same FileID as its @sealed root @interface",
+      "positive_examples": [
+        "examples/multi_tu_sealed_dispatch.m"
+      ]
     },
     {
       "id": "VOBJC-HW-001",
@@ -1099,7 +1339,10 @@
         "tests/plugin/negative/test_banned_stream_width_mismatch.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "Zip vstream_def types with identical static lane counts"
+      "replacement": "Zip vstream_def types with identical static lane counts",
+      "positive_examples": [
+        "examples/ternary_glu_block.m"
+      ]
     },
     {
       "id": "VOBJC-HW-002",
@@ -1107,7 +1350,7 @@
       "stage": "AST",
       "source_file": "compiler/src/ContainerChecks.cpp",
       "summary": "Reject static token/KV-arena indices exceeding the declared ContextCap ceiling.",
-      "diagnostic_substring": "Context cap exceeded \u2014 compile error",
+      "diagnostic_substring": "Context cap exceeded — compile error",
       "plugin_negative_tests": [
         "tests/plugin/negative/test_banned_context_overflow.m",
         "tests/plugin/negative/test_banned_kv_arena_overflow.m"
@@ -1115,7 +1358,11 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_kv_arena_overflow.m"
       ],
-      "replacement": "Bound token positions strictly below vstream_kv_arena_def ContextCap"
+      "replacement": "Bound token positions strictly below vstream_kv_arena_def ContextCap",
+      "positive_examples": [
+        "examples/ternary_glu_block.m",
+        "examples/vternary_stream_block.m"
+      ]
     },
     {
       "id": "VOBJC-HW-003",
@@ -1128,7 +1375,10 @@
         "tests/plugin/negative/test_banned_zero_dsp_helper_mul.m"
       ],
       "ban_corpus_tests": [],
-      "replacement": "Branchless shift, CMUX, and popcount reductions (<vstd/ternary.h>)"
+      "replacement": "Branchless shift, CMUX, and popcount reductions (<vstd/ternary.h>)",
+      "positive_examples": [
+        "examples/ternary_glu_block.m"
+      ]
     },
     {
       "id": "VOBJC-HW-004",
@@ -1145,7 +1395,10 @@
         "examples/banned/valid_objc_hw_kernel_extern_call.m",
         "examples/banned/valid_objc_hw_kernel_fnptr_call.m"
       ],
-      "replacement": "Statically visible inline/in-TU helper bodies or vconstexpr constants"
+      "replacement": "Statically visible inline/in-TU helper bodies or vconstexpr constants",
+      "positive_examples": [
+        "examples/ternary_glu_block.m"
+      ]
     }
   ]
 }

@@ -1076,7 +1076,8 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
         unsigned RawLoc = Loc.getRawEncoding();
         if (EmittedBlocklistDiags.emplace(RawLoc, VarName.str()).second) {
             unsigned Line = Context->getSourceManager().getSpellingLineNumber(Loc);
-            reportError(
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-MEM-028",
                 Loc,
                 "VeriObjC Violation: Dangling vblocklist pointer used after vblocklist_rewind: '%0' (derived from '%1') in function '%2' at line %3."
             ) << VarName << BlName << FnName << Line;
@@ -1088,7 +1089,8 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
         std::string Key = "lifo:" + BlName.str() + ":" + MarkName.str();
         if (EmittedBlocklistDiags.emplace(RawLoc, Key).second) {
             unsigned Line = Context->getSourceManager().getSpellingLineNumber(Loc);
-            reportError(
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-MEM-029",
                 Loc,
                 "VeriObjC Violation: vblocklist rewind violates LIFO mark order on '%0' using mark '%1' in function '%2' at line %3."
             ) << BlName << MarkName << FnName << Line;
@@ -2028,10 +2030,17 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
                             unsigned RawLoc = Arg->getExprLoc().getRawEncoding();
                             if (EmittedEscapeDiags.insert(RawLoc).second) {
                                 if (!ArgP.RootName.empty() && ArgP.RootName != "veriobjc_stack_alloc") {
-                                    reportError(Arg->getExprLoc(), "VeriObjC Violation: Banned cross-boundary ownership: data-stack reference '%0' cannot cross an FFI boundary.")
-                                        << ArgP.RootName;
+                                    VERIOBJC_REPORT_CHECK(
+                                        "VOBJC-MEM-008",
+                                        Arg->getExprLoc(),
+                                        "VeriObjC Violation: Banned cross-boundary ownership: data-stack reference '%0' cannot cross an FFI boundary."
+                                    ) << ArgP.RootName;
                                 } else {
-                                    reportError(Arg->getExprLoc(), "VeriObjC Violation: Banned cross-boundary ownership: data-stack reference cannot cross an FFI boundary.");
+                                    VERIOBJC_REPORT_CHECK(
+                                        "VOBJC-MEM-008",
+                                        Arg->getExprLoc(),
+                                        "VeriObjC Violation: Banned cross-boundary ownership: data-stack reference cannot cross an FFI boundary."
+                                    );
                                 }
                             }
                         }
@@ -2095,7 +2104,8 @@ void VeriObjCVisitor::analyzeFunctionCFGDataflow(Stmt *Body, DeclContext *DC) {
                             unsigned Col  = SM.getSpellingColumnNumber(FileLoc);
                             unsigned DiagDepth = ArgP.Depth > 0u ? ArgP.Depth : 1u;
                             llvm::StringRef Root = ArgP.RootName.empty() ? llvm::StringRef("veriobjc_stack_alloc") : llvm::StringRef(ArgP.RootName);
-                            reportError(
+                            VERIOBJC_REPORT_CHECK(
+                                "VOBJC-MEM-034",
                                 FileLoc,
                                 "VeriObjC Violation: Escaping data-stack reference '%0' (rooted at scope depth %1) cannot be passed to indirect function-pointer call '%2' in '%3' at %4:%5; copy flat values out or pass outer/static storage."
                             ) << Root << DiagDepth << IndLabel << FnName << Line << Col;
@@ -2300,12 +2310,14 @@ void VeriObjCVisitor::verifyAllHwKernelsZeroDsp() {
             DirectIt != DirectDspOps.end() && !DirectIt->second.empty()) {
             for (const DspOpSite &Site : DirectIt->second) {
                 if (Site.IsOpaqueCall) {
-                    reportError(
+                    VERIOBJC_REPORT_CHECK(
+                        "VOBJC-HW-004",
                         Site.Loc,
                         "VeriObjC Violation: Hardware kernel '%0' contains %1 at line %2; closed-world 0-DSP verification requires statically visible callee bodies."
                     ) << Kernel.KernelName << Site.OpStr << Site.Line;
                 } else {
-                    reportError(
+                    VERIOBJC_REPORT_CHECK(
+                        "VOBJC-HW-003",
                         Site.Loc,
                         "VeriObjC Violation: Hardware kernel '%0' contains runtime multiplication or division ('%1' at line %2); ternary datapaths must use 0 DSPs."
                     ) << Kernel.KernelName << Site.OpStr << Site.Line;
@@ -2342,12 +2354,14 @@ void VeriObjCVisitor::verifyAllHwKernelsZeroDsp() {
             if (isCalleeBodyMissing(Cur.Callee)) {
                 unsigned Line = Context->getSourceManager().getSpellingLineNumber(Cur.CallSiteLoc);
                 if (Cur.IsDirectEdge) {
-                    reportError(
+                    VERIOBJC_REPORT_CHECK(
+                        "VOBJC-HW-004",
                         Cur.RootCallLoc,
                         "VeriObjC Violation: Hardware kernel '%0' calls bodyless external function '%1' at line %2; closed-world 0-DSP verification requires statically visible callee bodies."
                     ) << Kernel.KernelName << getDeclDisplayName(Cur.Callee) << Line;
                 } else {
-                    reportError(
+                    VERIOBJC_REPORT_CHECK(
+                        "VOBJC-HW-004",
                         Cur.RootCallLoc,
                         "VeriObjC Violation: Hardware kernel '%0' transitively invokes bodyless external function '%1' at line %2 via '%3'; closed-world 0-DSP verification requires statically visible callee bodies."
                     ) << Kernel.KernelName << getDeclDisplayName(Cur.Callee) << Line << Cur.Chain;
@@ -2358,12 +2372,14 @@ void VeriObjCVisitor::verifyAllHwKernelsZeroDsp() {
             if (auto OpIt = DirectDspOps.find(Cur.Callee); OpIt != DirectDspOps.end() && !OpIt->second.empty()) {
                 const DspOpSite &Site = OpIt->second.front();
                 if (Site.IsOpaqueCall) {
-                    reportError(
+                    VERIOBJC_REPORT_CHECK(
+                        "VOBJC-HW-004",
                         Cur.RootCallLoc,
                         "VeriObjC Violation: Hardware kernel '%0' transitively invokes %1 in '%2' at line %3 via '%4'; closed-world 0-DSP verification requires statically visible callee bodies."
                     ) << Kernel.KernelName << Site.OpStr << getDeclDisplayName(Cur.Callee) << Site.Line << Cur.Chain;
                 } else {
-                    reportError(
+                    VERIOBJC_REPORT_CHECK(
+                        "VOBJC-HW-003",
                         Cur.RootCallLoc,
                         "VeriObjC Violation: Hardware kernel '%0' transitively invokes DSP arithmetic ('%1' in '%2' at line %3 via '%4'); ternary datapaths must use 0 DSPs."
                     ) << Kernel.KernelName << Site.OpStr << getDeclDisplayName(Cur.Callee) << Site.Line << Cur.Chain;
@@ -2418,8 +2434,11 @@ void VeriObjCVisitor::verifyMultiFrameErrorReturns() {
 
                 auto EdgeIt = CallEdges.find(CurFD);
                 if (EdgeIt == CallEdges.end() || EdgeIt->second.empty()) {
-                    reportError(ReportLoc, "VeriObjC Violation: Uncaught multi-frame error return 'from %0' in function '%1' outside active '%0' frame.")
-                        << Req.TargetFrame << CurFD->getName();
+                    VERIOBJC_REPORT_CHECK(
+                        "VOBJC-MEM-025",
+                        ReportLoc,
+                        "VeriObjC Violation: Uncaught multi-frame error return 'from %0' in function '%1' outside active '%0' frame."
+                    ) << Req.TargetFrame << CurFD->getName();
                 } else {
                     for (const auto &Edge : EdgeIt->second) Worklist.push_back(Edge);
                 }

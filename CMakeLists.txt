@@ -401,6 +401,9 @@ install(DIRECTORY hw/include/hw
 install(DIRECTORY host/include/
     DESTINATION include/veriobjc/host
 )
+install(FILES docs/spec/dialect-v0/checks.json
+    DESTINATION share/veriobjc
+)
 
 # Test target for plugin verification script
 add_test(NAME plugin_tests

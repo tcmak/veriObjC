@@ -691,8 +691,11 @@ void VeriObjCVisitor::checkLightweightGenerics(QualType T, SourceLocation Loc) {
 
     if (ID->getName() == "NSArray" || ID->getName() == "NSDictionary" ||
         ID->getName() == "NSSet" || (!isSealedClass(ID) && !isFinalClass(ID))) {
-        reportError(Loc, "VeriObjC Violation: Banned erased generic hints: lightweight generic specialization on '%0' is type-erased; use constrained vgeneric.")
-            << ID->getName();
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-DYN-012",
+            Loc,
+            "VeriObjC Violation: Banned erased generic hints: lightweight generic specialization on '%0' is type-erased; use constrained vgeneric."
+        ) << ID->getName();
         return;
     }
 
@@ -700,8 +703,11 @@ void VeriObjCVisitor::checkLightweightGenerics(QualType T, SourceLocation Loc) {
         const auto *ArgOPT = ArgTy->getAs<ObjCObjectPointerType>();
         const ObjCInterfaceDecl *ArgID = ArgOPT ? ArgOPT->getInterfaceDecl() : nullptr;
         if (ArgID && !isSealedClass(ArgID) && !isFinalClass(ArgID)) {
-            reportError(Loc, "VeriObjC Violation: Invalid vgeneric type argument '%0': type arguments to constrained generics must be @sealed classes.")
-                << ArgID->getName();
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-META-002",
+                Loc,
+                "VeriObjC Violation: Invalid vgeneric type argument '%0': type arguments to constrained generics must be @sealed classes."
+            ) << ArgID->getName();
         }
     }
 }
@@ -720,35 +726,58 @@ bool VeriObjCVisitor::VisitObjCInterfaceDecl(ObjCInterfaceDecl *D) {
     }
     for (const ObjCInterfaceDecl *Super = D->getSuperClass(); Super; Super = Super->getSuperClass()) {
         if (Super->getName() == "NSObject") {
-            reportError(D->getLocation(), "VeriObjC Violation: Banned inheritance from 'NSObject'. VeriObjC classes are freestanding and must not inherit from the dynamic Apple runtime.");
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-DYN-002",
+                D->getLocation(),
+                "VeriObjC Violation: Banned inheritance from 'NSObject'. VeriObjC classes are freestanding and must not inherit from the dynamic Apple runtime."
+            );
             return true;
         }
     }
 
     if (const ObjCInterfaceDecl *Super = D->getSuperClass()) {
         if (isFinalClass(Super)) {
-            reportError(D->getLocation(), "VeriObjC Violation: Cannot inherit from final class '%0' marked 'veriObjC(final)'.") << Super->getName();
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-DYN-016",
+                D->getLocation(),
+                "VeriObjC Violation: Cannot inherit from final class '%0' marked 'veriObjC(final)'."
+            ) << Super->getName();
             return true;
         }
         if (!isSealedClass(Super)) {
-            reportError(Super->getLocation(), "VeriObjC Violation: Polymorphic class '%0' in an inheritance hierarchy must be marked 'veriObjC(sealed)'.") << Super->getName();
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-DYN-015",
+                Super->getLocation(),
+                "VeriObjC Violation: Polymorphic class '%0' in an inheritance hierarchy must be marked 'veriObjC(sealed)'."
+            ) << Super->getName();
         }
         if (!isSealedClass(D) && !isFinalClass(D)) {
-            reportError(D->getLocation(), "VeriObjC Violation: Polymorphic class '%0' in an inheritance hierarchy must be marked 'veriObjC(sealed)'.") << D->getName();
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-DYN-015",
+                D->getLocation(),
+                "VeriObjC Violation: Polymorphic class '%0' in an inheritance hierarchy must be marked 'veriObjC(sealed)'."
+            ) << D->getName();
         }
     }
 
     for (const ObjCProtocolDecl *Proto : D->protocols()) {
         if (!hasVeriObjCAnnotation(Proto, "objc_sealed")) {
-            reportError(Proto->getLocation(), "VeriObjC Violation: Protocol '%0' must be marked 'veriObjC(sealed)' for closed-world dispatch.") << Proto->getName();
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-DYN-017",
+                Proto->getLocation(),
+                "VeriObjC Violation: Protocol '%0' must be marked 'veriObjC(sealed)' for closed-world dispatch."
+            ) << Proto->getName();
         }
     }
 
     if (ObjCTypeParamList *TPL = D->getTypeParamListAsWritten()) {
         for (ObjCTypeParamDecl *TPD : *TPL) {
             if (!hasValidSealedGenericBound(TPD)) {
-                reportError(TPD->getLocation(), "VeriObjC Violation: Unconstrained type parameter: Generic type parameter '%0' on '%1' must have an explicit sealed constraint bound (unconstrained generics are banned).")
-                    << TPD->getName() << D->getName();
+                VERIOBJC_REPORT_CHECK(
+                    "VOBJC-META-001",
+                    TPD->getLocation(),
+                    "VeriObjC Violation: Unconstrained type parameter: Generic type parameter '%0' on '%1' must have an explicit sealed constraint bound (unconstrained generics are banned)."
+                ) << TPD->getName() << D->getName();
             }
         }
     }
@@ -794,8 +823,11 @@ bool VeriObjCVisitor::VisitObjCInterfaceDecl(ObjCInterfaceDecl *D) {
             OtherRoot = It->second.SuperName;
         }
         if (OtherRoot == Root->getName()) {
-            reportError(D->getLocation(), "VeriObjC Violation: 16-bit @sealed type tag collision (%0) between '%1' and '%2' in hierarchy '%3'.")
-                << static_cast<unsigned>(Rec.TypeTag) << Rec.Name << Other.Name << Root->getName();
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-DYN-015",
+                D->getLocation(),
+                "VeriObjC Violation: 16-bit @sealed type tag collision (%0) between '%1' and '%2' in hierarchy '%3'."
+            ) << static_cast<unsigned>(Rec.TypeTag) << Rec.Name << Other.Name << Root->getName();
         }
     }
 
@@ -892,7 +924,11 @@ Stmt *VeriObjCVisitor::buildLoweredForCollection(ObjCForCollectionStmt *OFS, Dec
     const ConstantArrayType *CAT = nullptr;
     ObjCIvarDecl *FoundIvar = findBoundedArrayIvar(Coll, ElemVD, CAT);
     if (!FoundIvar || !CAT) {
-        reportError(OFS->getForLoc(), "VeriObjC Violation: Range-based for loop requires a container with a statically bounded array field.");
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-MEM-024",
+            OFS->getForLoc(),
+            "VeriObjC Violation: Range-based for loop requires a container with a statically bounded array field."
+        );
         return nullptr;
     }
 

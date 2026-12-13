@@ -1036,7 +1036,8 @@ void VeriObjCVisitor::verifyFunctionContractWithZ3(const FunctionDecl *FD) {
     const char *Z3Bin = Opts.Z3Path.empty() ? nullptr : Opts.Z3Path.c_str();
     if (!rt_z3_probe_version(Z3Bin, Opts.SmtTimeoutMs, SolverVer, sizeof(SolverVer), ProbeErr, sizeof(ProbeErr))) {
         llvm::StringRef ShownPath = Opts.Z3Path.empty() ? VERIOBJC_DEFAULT_Z3_PATH : llvm::StringRef(Opts.Z3Path);
-        reportError(
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-META-011",
             FD->getLocation(),
             "VeriObjC Violation: SMT solver unavailable (Z3_SOLVER_UNAVAILABLE) for function '%0' at %1:%2 (path '%3'): %4."
         ) << FD->getName() << Line << Col << ShownPath << ProbeErr;
@@ -1064,7 +1065,8 @@ void VeriObjCVisitor::verifyFunctionContractWithZ3(const FunctionDecl *FD) {
                          << " | Status: UNKNOWN_TIMEOUT\n";
         }
         if (Opts.SmtVerify) {
-            reportError(
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-META-011",
                 FD->getLocation(),
                 "VeriObjC Violation: SMT contract verification inconclusive (Z3_UNKNOWN_TIMEOUT) in function '%0' at %1:%2: body or '@post(%3)' exceeds bounded QF_BV encoding."
             ) << FD->getName() << Line << Col << CombinedPostStr;
@@ -1109,7 +1111,8 @@ void VeriObjCVisitor::verifyFunctionContractWithZ3(const FunctionDecl *FD) {
 
     if (Status == Z3_SOLVER_UNAVAILABLE) {
         llvm::StringRef ShownPath = Opts.Z3Path.empty() ? VERIOBJC_DEFAULT_Z3_PATH : llvm::StringRef(Opts.Z3Path);
-        reportError(
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-META-011",
             FD->getLocation(),
             "VeriObjC Violation: SMT solver unavailable (Z3_SOLVER_UNAVAILABLE) for function '%0' at %1:%2 (path '%3'): %4."
         ) << FD->getName() << Line << Col << ShownPath << Res.diagnostic_detail;
@@ -1144,7 +1147,8 @@ void VeriObjCVisitor::verifyFunctionContractWithZ3(const FunctionDecl *FD) {
             WitnessStr = "<model empty>";
         }
 
-        reportError(
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-META-011",
             FD->getLocation(),
             "VeriObjC Violation: SMT contract counterexample (Z3_SAT_COUNTEREXAMPLE) in function '%0' at %1:%2: postcondition '@post(%3)' violated under '@pre(%4)' with witness { %5 }."
         ) << FD->getName() << Line << Col << CombinedPostStr << CombinedPreStr << WitnessStr;
@@ -1152,7 +1156,8 @@ void VeriObjCVisitor::verifyFunctionContractWithZ3(const FunctionDecl *FD) {
     }
 
     if (Status != Z3_UNSAT_PROVEN) {
-        reportError(
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-META-011",
             FD->getLocation(),
             "VeriObjC Violation: SMT contract verification failed closed (Z3_UNKNOWN_TIMEOUT) in function '%0' at %1:%2 for '@post(%3)' (timeout: %4 ms)."
         ) << FD->getName() << Line << Col << CombinedPostStr << Opts.SmtTimeoutMs;
@@ -1169,7 +1174,8 @@ void VeriObjCVisitor::verifyAllContractedFunctions() {
         const char *Z3Bin = Opts.Z3Path.empty() ? nullptr : Opts.Z3Path.c_str();
         if (!rt_z3_probe_version(Z3Bin, Opts.SmtTimeoutMs, SolverVer, sizeof(SolverVer), ProbeErr, sizeof(ProbeErr))) {
             llvm::StringRef ShownPath = Opts.Z3Path.empty() ? VERIOBJC_DEFAULT_Z3_PATH : llvm::StringRef(Opts.Z3Path);
-            reportError(
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-META-011",
                 SourceLocation(),
                 "VeriObjC Violation: SMT solver unavailable (Z3_SOLVER_UNAVAILABLE) at path '%0': %1."
             ) << ShownPath << ProbeErr;

@@ -38,7 +38,8 @@ veriObjC(sealed, final)
         return 0;
     }
 
-    // Verify log2(512) = 9 reduce stages & context cap at compile time
+    // Verify equal stream widths, log2(512) = 9 reduce stages & context cap at compile time
+    vstream_zip(*x, *prev_x);
     uint32_t reduce_stages = veriobjc_clog2(512u);
     vstream_latency_contract(512u, reduce_stages);
     vstream_check_context(512u, 2048u);

@@ -9,6 +9,7 @@ SDK_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 if [ -f "$SDK_ROOT/lib/veriobjc/libVeriObjCPlugin.so" ] && [ -f "$SDK_ROOT/lib/veriobjc/libveriobjc_rt.a" ]; then
     PLUGIN_SO="$SDK_ROOT/lib/veriobjc/libVeriObjCPlugin.so"
     RT_ARCHIVE="$SDK_ROOT/lib/veriobjc/libveriobjc_rt.a"
+    CHECKS_JSON="$SDK_ROOT/share/veriobjc/checks.json"
     SDK_INC_FLAGS=(
         -I"$SDK_ROOT/include/veriobjc"
         -I"$SDK_ROOT/include/veriobjc/rt"
@@ -17,6 +18,7 @@ if [ -f "$SDK_ROOT/lib/veriobjc/libVeriObjCPlugin.so" ] && [ -f "$SDK_ROOT/lib/v
 else
     PLUGIN_SO="@CMAKE_BINARY_DIR@/libVeriObjCPlugin.so"
     RT_ARCHIVE="@CMAKE_BINARY_DIR@/libveriobjc_rt.a"
+    CHECKS_JSON="@CMAKE_CURRENT_SOURCE_DIR@/docs/spec/dialect-v0/checks.json"
     SDK_INC_FLAGS=(
         -I"@CMAKE_CURRENT_SOURCE_DIR@/rt/include"
         -I"@CMAKE_CURRENT_SOURCE_DIR@/vstd/include"
@@ -56,12 +58,58 @@ VeriObjC Verification & Audit Flags:
   --opaque-report            Emit per-function unanalyzed/opaque construct report
   --mono-report              Emit generic/block monomorphization budget report
   --export-header-stdout     Emit C ABI header for @export functions to stdout
+  --explain <ID>             Explain check <ID> (rule, approved replacement, passing example)
   --version                  Display veriobjc-cc and underlying Clang version
   -h, --help                 Display this help message
 
 Environment:
   VERIOBJC_CLANG             Override underlying clang-23 binary (current: $CLANG_BIN)
 EOF
+}
+
+explain_check() {
+    local check_id="$1"
+    if [ -z "$check_id" ]; then
+        echo "veriobjc-cc: error: missing check ID for '--explain' (example: veriobjc-cc --explain VOBJC-MEM-010)." >&2
+        exit 1
+    fi
+    if [ ! -f "$CHECKS_JSON" ]; then
+        echo "veriobjc-cc: error: VeriObjC check catalog not found at '$CHECKS_JSON'." >&2
+        exit 1
+    fi
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "veriobjc-cc: error: python3 is required for '--explain'." >&2
+        exit 1
+    fi
+    python3 - "$CHECKS_JSON" "$check_id" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+catalog_path, target_id = sys.argv[1], sys.argv[2].strip()
+data = json.loads(Path(catalog_path).read_text(encoding="utf-8"))
+for entry in data.get("checks", []):
+    if entry.get("id") == target_id:
+        print(f"{entry['id']} [{entry['stage']} / {entry['category']}]")
+        print(f"  Rule:                 {entry['summary']}")
+        repl = entry.get("replacement", "").strip()
+        if repl:
+            print(f"  Approved replacement: {repl}")
+        pos = entry.get("positive_examples", [])
+        if pos:
+            print(f"  Passing example(s):   {', '.join(pos)}")
+        extra = entry.get("extra_plugin_args", [])
+        if extra:
+            print(f"  Required flag(s):     {' '.join(extra)}")
+        sys.exit(0)
+
+print(
+    f"veriobjc-cc: error: unknown VeriObjC check ID '{target_id}' "
+    f"(not registered in {catalog_path}).",
+    file=sys.stderr,
+)
+sys.exit(1)
+PY
 }
 
 if [ "$#" -eq 0 ]; then
@@ -95,6 +143,19 @@ while [ "$i" -le "$#" ]; do
             "$CLANG_BIN" --version | head -n 1
             echo "Plugin:  $PLUGIN_SO"
             echo "Runtime: $RT_ARCHIVE"
+            exit 0
+            ;;
+        --explain=*)
+            explain_check "${arg#--explain=}"
+            exit 0
+            ;;
+        --explain)
+            if [ "$i" -ge "$#" ]; then
+                echo "veriobjc-cc: error: missing check ID after '--explain' (example: veriobjc-cc --explain VOBJC-MEM-010)." >&2
+                exit 1
+            fi
+            i=$((i + 1))
+            explain_check "${!i}"
             exit 0
             ;;
         -fobjc-runtime=gnustep*)

@@ -328,6 +328,8 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="Byte budget exceeded"
     elif [[ "$base_name" == test_banned_blocking_io* ]]; then
         EXPECTED_MSG="Banned blocking I/O in @nolatency context"
+    elif [[ "$base_name" == test_banned_effectful_call_in_pure* ]]; then
+        EXPECTED_MSG="is not permitted in a @pure context"
     elif [[ "$base_name" == test_banned_shared_nolatency* ]]; then
         EXPECTED_MSG="@shared retain permitted only in @cold"
     elif [[ "$base_name" == test_banned_ffi_nonflat_export* ]]; then

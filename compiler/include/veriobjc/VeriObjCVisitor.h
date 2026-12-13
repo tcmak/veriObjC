@@ -1,5 +1,7 @@
 #pragma once
 
+#include "veriobjc/GeneratedCheckRegistry.inc"
+
 #include <clang/AST/ASTContext.h>
 #include <clang/AST/Attr.h>
 #include <clang/AST/Decl.h>
@@ -19,7 +21,9 @@
 #include <llvm/ADT/StringRef.h>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -32,6 +36,77 @@ class Preprocessor;
 } // namespace clang
 
 namespace veriobjc {
+
+class VeriObjCDiagStream {
+private:
+    clang::DiagnosticsEngine *Diag;
+    clang::SourceLocation Loc;
+    std::string_view CheckID;
+    std::string_view Replacement;
+    std::optional<clang::DiagnosticBuilder> ErrBuilder;
+
+public:
+    VeriObjCDiagStream(
+        clang::DiagnosticsEngine &D,
+        clang::SourceLocation L,
+        unsigned ErrDiagID,
+        std::string_view CID,
+        std::string_view Repl
+    )
+        : Diag(&D),
+          Loc(L),
+          CheckID(CID),
+          Replacement(Repl),
+          ErrBuilder(D.Report(L, ErrDiagID)) {}
+
+    VeriObjCDiagStream(const VeriObjCDiagStream &) = delete;
+    VeriObjCDiagStream &operator=(const VeriObjCDiagStream &) = delete;
+
+    VeriObjCDiagStream(VeriObjCDiagStream &&Other) noexcept
+        : Diag(Other.Diag),
+          Loc(Other.Loc),
+          CheckID(Other.CheckID),
+          Replacement(Other.Replacement),
+          ErrBuilder(std::move(Other.ErrBuilder)) {
+        Other.Diag = nullptr;
+        Other.ErrBuilder.reset();
+    }
+
+    ~VeriObjCDiagStream() {
+        if (!ErrBuilder.has_value()) {
+            return;
+        }
+        // Flush primary error DiagnosticBuilder before opening the Note builder
+        // (Clang's DiagnosticsEngine forbids two active DiagnosticBuilders).
+        ErrBuilder.reset();
+        if (Diag && !Replacement.empty()) {
+            unsigned NoteID = Diag->getCustomDiagID(
+                clang::DiagnosticsEngine::Note,
+                "VeriObjC approved replacement: %0 (see 'veriobjc-cc --explain %1')"
+            );
+            Diag->Report(Loc, NoteID)
+                << llvm::StringRef(Replacement.data(), Replacement.size())
+                << llvm::StringRef(CheckID.data(), CheckID.size());
+        }
+    }
+
+    template <typename T>
+    VeriObjCDiagStream &operator<<(const T &Val) {
+        *ErrBuilder << Val;
+        return *this;
+    }
+};
+
+#define VERIOBJC_REPORT_CHECK(CheckIDLiteral, LocExpr, FmtLiteral)                     \
+    ([&]() -> ::veriobjc::VeriObjCDiagStream {                                         \
+        static_assert(                                                                 \
+            ::veriobjc::isRegisteredCheckId(CheckIDLiteral),                           \
+            "Unregistered VeriObjC check ID: add descriptor to checks.json first!"     \
+        );                                                                             \
+        return reportCheckImpl(                                                        \
+            (CheckIDLiteral), (LocExpr), "[" CheckIDLiteral "] " FmtLiteral            \
+        );                                                                             \
+    }())
 
 inline uint16_t computeVeriObjCTypeTag(llvm::StringRef ClsName) {
     if (ClsName.empty()) return 0u;
@@ -160,10 +235,16 @@ private:
     // -----------------------------------------------------------------------
 
     template <unsigned N>
-    clang::DiagnosticBuilder reportError(clang::SourceLocation Loc, const char (&Fmt)[N]) {
+    VeriObjCDiagStream reportCheckImpl(
+        std::string_view CheckID,
+        clang::SourceLocation Loc,
+        const char (&PrefixedFmt)[N]
+    ) {
         clang::DiagnosticsEngine &Diag = Context->getDiagnostics();
-        unsigned ID = Diag.getCustomDiagID(clang::DiagnosticsEngine::Error, Fmt);
-        return Diag.Report(Loc, ID);
+        unsigned ID = Diag.getCustomDiagID(clang::DiagnosticsEngine::Error, PrefixedFmt);
+        const RegisteredCheckEntry *Entry = lookupRegisteredCheck(CheckID);
+        std::string_view Repl = Entry ? Entry->Replacement : std::string_view{};
+        return VeriObjCDiagStream(Diag, Loc, ID, CheckID, Repl);
     }
 
     bool isInRuntimeHeader(clang::SourceLocation Loc) const {
@@ -361,11 +442,19 @@ private:
     }
 
     void reportBannedId(clang::SourceLocation Loc) {
-        reportError(Loc, "VeriObjC Violation: Banned use of generic 'id' type. Use strict nominal object typing.");
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-DYN-001",
+            Loc,
+            "VeriObjC Violation: Banned use of generic 'id' type. Use strict nominal object typing."
+        );
     }
 
     void reportEscapingBlock(clang::SourceLocation Loc) {
-        reportError(Loc, "VeriObjC Violation: Banned escaping function block: Escaping function block is banned. Function blocks must be non-escaping and monomorphized at compile time.");
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-MEM-002",
+            Loc,
+            "VeriObjC Violation: Banned escaping function block: Escaping function block is banned. Function blocks must be non-escaping and monomorphized at compile time."
+        );
     }
 
     void reportConsumedVar(
@@ -376,7 +465,8 @@ private:
         llvm::StringRef FnName
     ) {
         unsigned Line = Context->getSourceManager().getSpellingLineNumber(Loc);
-        reportError(
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-MEM-005",
             Loc,
             "VeriObjC Violation: Use of consumed linear variable '%0' (root '%1', state '%2') in function '%3' at line %4 after move or free."
         ) << VarName << RootName << StateName << FnName << Line;
@@ -390,7 +480,8 @@ private:
         llvm::StringRef FnName
     ) {
         unsigned Line = Context->getSourceManager().getSpellingLineNumber(Loc);
-        reportError(
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-MEM-001",
             Loc,
             "VeriObjC Violation: Escaping data-stack reference '%0' (rooted at scope depth %1) escapes to %2 in function '%3' at line %4."
         ) << RootName << RootDepth << SinkDesc << FnName << Line;

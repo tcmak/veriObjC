@@ -68,8 +68,11 @@ const FieldDecl *VeriObjCVisitor::findNonFlatField(QualType T) const {
 
 void VeriObjCVisitor::checkFlatPayloadType(QualType T, llvm::StringRef TypeName, SourceLocation Loc) {
     if (const FieldDecl *BadFD = findNonFlatField(T)) {
-        reportError(Loc, "VeriObjC Violation: Non-flat channel payload type '%0' contains pointer or reference field '%1'. Cross-core channels require flat values.")
-            << TypeName << BadFD->getName();
+        VERIOBJC_REPORT_CHECK(
+            "VOBJC-MEM-003",
+            Loc,
+            "VeriObjC Violation: Non-flat channel payload type '%0' contains pointer or reference field '%1'. Cross-core channels require flat values."
+        ) << TypeName << BadFD->getName();
     }
 }
 
@@ -233,7 +236,8 @@ void VeriObjCVisitor::verifyVResultDominanceCFG(Stmt *Body, DeclContext *DC) {
                     if (!BaseVD || St.ProvenOk.count(BaseVD) == 0u) {
                         unsigned RawLoc = ME->getMemberLoc().getRawEncoding();
                         if (EmittedVResultDiags.insert(RawLoc).second) {
-                            reportError(
+                            VERIOBJC_REPORT_CHECK(
+                                "VOBJC-MEM-014",
                                 ME->getMemberLoc(),
                                 "VeriObjC Violation: Unchecked vresult access on '%0': '.value' may only be accessed after proving '.is_ok' in an enclosing branch."
                             ) << (BaseVD ? BaseVD->getName() : "vresult");
@@ -339,14 +343,22 @@ void VeriObjCVisitor::analyzeVResultAndStackArrays(
 
     if (const auto *WS = dyn_cast<WhileStmt>(S)) {
         if (containsVAsyncReadyCall(WS->getCond())) {
-            reportError(WS->getWhileLoc(), "VeriObjC Violation: Banned polling ring in vasync pipeline: wake-up must be interrupt-driven without busy-wait loops.");
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-MEM-022",
+                WS->getWhileLoc(),
+                "VeriObjC Violation: Banned polling ring in vasync pipeline: wake-up must be interrupt-driven without busy-wait loops."
+            );
         }
     }
 
     if (const auto *ME = dyn_cast<MemberExpr>(S)) {
         llvm::StringRef MemName = ME->getMemberDecl()->getName();
         if (MemName == "payload_DoNotAccessDirectly") {
-            reportError(ME->getMemberLoc(), "VeriObjC Violation: Direct vatomic payload access without linear acquire guard.");
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-MEM-020",
+                ME->getMemberLoc(),
+                "VeriObjC Violation: Direct vatomic payload access without linear acquire guard."
+            );
         }
     }
 
@@ -358,8 +370,11 @@ void VeriObjCVisitor::analyzeVResultAndStackArrays(
                 if (extractAnnotatedCapacity(ID, "objc_vvector:", Cap)) {
                     uint32_t Count = ++VVectorPushCounts[VecVD];
                     if (Count > Cap) {
-                        reportError(OME->getExprLoc(), "VeriObjC Violation: vvector push exceeds static capacity %0 on '%1'.")
-                            << Cap << VecVD->getName();
+                        VERIOBJC_REPORT_CHECK(
+                            "VOBJC-MEM-016",
+                            OME->getExprLoc(),
+                            "VeriObjC Violation: vvector push exceeds static capacity %0 on '%1'."
+                        ) << Cap << VecVD->getName();
                     }
                 }
             }
@@ -371,8 +386,11 @@ void VeriObjCVisitor::analyzeVResultAndStackArrays(
         if (CalleeFD) {
             llvm::StringRef CalleeName = CalleeFD->getName();
             if (IsNoLatencyFn && isRawSimdIntrinsicName(CalleeName)) {
-                reportError(CE->getExprLoc(), "VeriObjC Violation: Raw SIMD intrinsic in @nolatency code is banned: '%0'; use <vstd/simd.h>.")
-                    << CalleeName;
+                VERIOBJC_REPORT_CHECK(
+                    "VOBJC-MEM-023",
+                    CE->getExprLoc(),
+                    "VeriObjC Violation: Raw SIMD intrinsic in @nolatency code is banned: '%0'; use <vstd/simd.h>."
+                ) << CalleeName;
             }
             if (CalleeName == "__vstack_array_init_raw" && CE->getNumArgs() >= 5) {
                 const VarDecl *ArrVD = extractVarDecl(CE->getArg(0));
@@ -380,8 +398,11 @@ void VeriObjCVisitor::analyzeVResultAndStackArrays(
                 if (ArrVD && StackVD) {
                     auto It = ActiveStackArray.find(StackVD);
                     if (It != ActiveStackArray.end() && It->second != ArrVD) {
-                        reportError(CE->getExprLoc(), "VeriObjC Violation: Second live vstack_array '%0' on data stack '%1' while '%2' is already active on top of the same stack.")
-                            << ArrVD->getName() << StackVD->getName() << It->second->getName();
+                        VERIOBJC_REPORT_CHECK(
+                            "VOBJC-MEM-015",
+                            CE->getExprLoc(),
+                            "VeriObjC Violation: Second live vstack_array '%0' on data stack '%1' while '%2' is already active on top of the same stack."
+                        ) << ArrVD->getName() << StackVD->getName() << It->second->getName();
                     } else {
                         ActiveStackArray[StackVD] = ArrVD;
                     }
@@ -394,8 +415,11 @@ void VeriObjCVisitor::analyzeVResultAndStackArrays(
                     if (extractVVectorCapacityFromRecord(RD, Cap)) {
                         uint32_t Count = ++VVectorPushCounts[VecVD];
                         if (Count > Cap) {
-                            reportError(CE->getExprLoc(), "VeriObjC Violation: vvector push exceeds static capacity %0 on '%1'.")
-                                << Cap << VecVD->getName();
+                            VERIOBJC_REPORT_CHECK(
+                                "VOBJC-MEM-016",
+                                CE->getExprLoc(),
+                                "VeriObjC Violation: vvector push exceeds static capacity %0 on '%1'."
+                            ) << Cap << VecVD->getName();
                         }
                     }
                 }
@@ -408,8 +432,11 @@ void VeriObjCVisitor::analyzeVResultAndStackArrays(
                         uint32_t MaxLoad = (Cap * 3u) >> 2u;
                         uint32_t Count = ++VHashInsertCounts[MapVD];
                         if (Count > MaxLoad) {
-                            reportError(CE->getExprLoc(), "VeriObjC Violation: vhash_flat load-factor ceiling exceeded on '%0' (max load %1 for capacity %2).")
-                                << MapVD->getName() << MaxLoad << Cap;
+                            VERIOBJC_REPORT_CHECK(
+                                "VOBJC-MEM-018",
+                                CE->getExprLoc(),
+                                "VeriObjC Violation: vhash_flat load-factor ceiling exceeded on '%0' (max load %1 for capacity %2)."
+                            ) << MapVD->getName() << MaxLoad << Cap;
                         }
                     }
                 }
@@ -417,8 +444,11 @@ void VeriObjCVisitor::analyzeVResultAndStackArrays(
                 if (const VarDecl *ChanVD = extractVarDecl(CE->getArg(0)); ChanVD && !EnclosingFnName.empty()) {
                     auto It = SPSCChannelProducer.find(ChanVD);
                     if (It != SPSCChannelProducer.end() && It->second != EnclosingFnName) {
-                        reportError(CE->getExprLoc(), "VeriObjC Violation: SPSC invariant violated on channel '%0': multiple producers ('%1' and '%2') detected.")
-                            << ChanVD->getName() << It->second << EnclosingFnName;
+                        VERIOBJC_REPORT_CHECK(
+                            "VOBJC-MEM-019",
+                            CE->getExprLoc(),
+                            "VeriObjC Violation: SPSC invariant violated on channel '%0': multiple producers ('%1' and '%2') detected."
+                        ) << ChanVD->getName() << It->second << EnclosingFnName;
                     } else {
                         SPSCChannelProducer[ChanVD] = EnclosingFnName.str();
                     }
@@ -432,8 +462,11 @@ void VeriObjCVisitor::analyzeVResultAndStackArrays(
                     if (extractAnnotatedCapacity(RD, "objc_kv_arena:", ContextCap) &&
                         CE->getArg(5)->EvaluateAsInt(Res, *Context) &&
                         Res.Val.getInt().getZExtValue() >= ContextCap) {
-                        reportError(CE->getExprLoc(), "VeriObjC Violation: Context cap exceeded — compile error: token index %0 exceeds ContextCap %1 on '%2'.")
-                            << static_cast<unsigned>(Res.Val.getInt().getZExtValue()) << ContextCap << ArenaVD->getName();
+                        VERIOBJC_REPORT_CHECK(
+                            "VOBJC-HW-002",
+                            CE->getExprLoc(),
+                            "VeriObjC Violation: Context cap exceeded — compile error: token index %0 exceeds ContextCap %1 on '%2'."
+                        ) << static_cast<unsigned>(Res.Val.getInt().getZExtValue()) << ContextCap << ArenaVD->getName();
                     }
                 }
             } else if (CalleeName == "__vdma_ring_submit_raw" && CE->getNumArgs() >= 1) {
@@ -444,8 +477,11 @@ void VeriObjCVisitor::analyzeVResultAndStackArrays(
                     if (extractAnnotatedCapacity(RD, "objc_vdma_ring:", RingCap)) {
                         uint32_t Count = ++VDmaRingCounts[RingVD];
                         if (Count > RingCap) {
-                            reportError(CE->getExprLoc(), "VeriObjC Violation: DMA ring capacity exceeded on '%0' (capacity %1).")
-                                << RingVD->getName() << RingCap;
+                            VERIOBJC_REPORT_CHECK(
+                                "VOBJC-MEM-021",
+                                CE->getExprLoc(),
+                                "VeriObjC Violation: DMA ring capacity exceeded on '%0' (capacity %1)."
+                            ) << RingVD->getName() << RingCap;
                         }
                     }
                 }
@@ -468,7 +504,8 @@ void VeriObjCVisitor::analyzeVResultAndStackArrays(
                         uint32_t TotalCap = BlockCap * MaxBlocks;
                         uint32_t Count = ++VBlocklistPushCounts[BlVD];
                         if (Count > TotalCap) {
-                            reportError(
+                            VERIOBJC_REPORT_CHECK(
+                                "VOBJC-MEM-027",
                                 CE->getExprLoc(),
                                 "VeriObjC Violation: vblocklist push exceeds static capacity %0 (BlockCap %1 * MaxBlocks %2) on '%3' in function '%4'."
                             ) << TotalCap << BlockCap << MaxBlocks << BlVD->getName()
@@ -512,8 +549,11 @@ void VeriObjCVisitor::checkInterfaceByValueRecord(const RecordDecl *D, SourceLoc
         }
 
         if (!Eligible) {
-            reportError(Loc, "VeriObjC Violation: Interface '%0' cannot be allocated or returned by value: only @flat @final @sealed interfaces support value semantics (VG-006).")
-                << IFaceName;
+            VERIOBJC_REPORT_CHECK(
+                "VOBJC-MEM-017",
+                Loc,
+                "VeriObjC Violation: Interface '%0' cannot be allocated or returned by value: only @flat @final @sealed interfaces support value semantics (VG-006)."
+            ) << IFaceName;
         }
     }
 
@@ -526,8 +566,11 @@ void VeriObjCVisitor::checkInterfaceByValueRecord(const RecordDecl *D, SourceLoc
                 if (const auto *OPT = ElemTy->getAs<ObjCObjectPointerType>()) {
                     if (const ObjCInterfaceDecl *ElemID = OPT->getInterfaceDecl()) {
                         if (!isSealedClass(ElemID) && !isFinalClass(ElemID)) {
-                            reportError(Loc, "VeriObjC Violation: Invalid vgeneric type argument '%0': type arguments to constrained generics must be @sealed classes.")
-                                << ElemID->getName();
+                            VERIOBJC_REPORT_CHECK(
+                                "VOBJC-META-002",
+                                Loc,
+                                "VeriObjC Violation: Invalid vgeneric type argument '%0': type arguments to constrained generics must be @sealed classes."
+                            ) << ElemID->getName();
                         }
                     }
                 }
