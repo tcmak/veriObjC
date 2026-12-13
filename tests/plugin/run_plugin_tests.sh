@@ -417,6 +417,13 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXPECTED_MSG="VeriObjC Violation: Sealed message send"
     elif [[ "$base_name" == test_banned_override_missing_effect_annotation* ]]; then
         EXPECTED_MSG="VeriObjC Violation: Method override contract mismatch"
+    elif [[ "$base_name" == test_banned_cap_initlist_forgery* ]]; then
+        EXPECTED_MSG="VeriObjC Violation: Forged opaque capability aggregate initializer"
+    elif [[ "$base_name" == test_banned_steady_region_* ]]; then
+        EXPECTED_MSG="VeriObjC Violation: Steady-region phase barrier violated"
+    else
+        echo "[FAIL] Unmapped negative test $base_name in run_plugin_tests.sh!"
+        exit 1
     fi
 
     EXTRA_PLUGIN_ARGS=()
@@ -424,18 +431,22 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         EXTRA_PLUGIN_ARGS=(-Xclang -plugin-arg-veriobjc-check -Xclang --smt-verify)
     fi
 
-    OUTPUT=$(clang-23 -std=gnu23 -fblocks -fobjc-exceptions \
-                      -Xclang -load -Xclang "$PLUGIN_PATH" \
-                      -Xclang -add-plugin -Xclang veriobjc-check \
-                      "${EXTRA_PLUGIN_ARGS[@]}" \
-                      -I"$REPO_ROOT/rt/include" \
-                      -I"$REPO_ROOT/vstd/include" \
-                      -I"$REPO_ROOT/sys0/include" \
-                      -I"$REPO_ROOT/hw/include" \
-                      -I"$REPO_ROOT/host/include" \
-                      -isystem "$REPO_ROOT/tests/plugin/isystem_ext" \
-                      -c "$test_file" \
-                      -o /dev/null 2>&1 || true)
+    if COMP_OK_OUT=$(clang-23 -std=gnu23 -fblocks -fobjc-exceptions \
+                              -Xclang -load -Xclang "$PLUGIN_PATH" \
+                              -Xclang -add-plugin -Xclang veriobjc-check \
+                              "${EXTRA_PLUGIN_ARGS[@]}" \
+                              -I"$REPO_ROOT/rt/include" \
+                              -I"$REPO_ROOT/vstd/include" \
+                              -I"$REPO_ROOT/sys0/include" \
+                              -I"$REPO_ROOT/hw/include" \
+                              -I"$REPO_ROOT/host/include" \
+                              -isystem "$REPO_ROOT/tests/plugin/isystem_ext" \
+                              -c "$test_file" \
+                              -o /dev/null 2>&1); then
+        echo "[FAIL] Negative Test $base_name unexpectedly SUCCEEDED under veriobjc-check!"
+        exit 1
+    fi
+    OUTPUT="$COMP_OK_OUT"
 
     if echo "$OUTPUT" | grep -q "$EXPECTED_MSG"; then
         if [[ "$base_name" == test_banned_smt_z3_counterexample* ]]; then
@@ -591,6 +602,51 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
                 fi
             done
         fi
+        if [[ "$base_name" == test_banned_cap_initlist_forgery* ]]; then
+            for req_tok in "vcore_set" "varena_cap" "vmap_cap" "sys0_boot_"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing expected opaque-cap forgery diagnostic token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_steady_region_cold_def* ]]; then
+            for req_tok in "reconfigureCold:" "steady_region_explicit_cold_def" "steady_region_transitive_cold_call" "steady_region_transitive_io_call" "steady_region_unannotated_extern_call" "steady_region_sealed_io_dispatch"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing expected steady-region callable violation token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_steady_region_indirect_blocking* ]]; then
+            for req_tok in "steady_region_calls_kit_blocking_wait_ptr" "steady_region_calls_io_qualified_ptr" "steady_region_calls_unqualified_ptr"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing expected steady-region indirect-call violation token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_steady_region_static_leak* ]]; then
+            for req_tok in "leak" "shallow_const_ptr" "mutable_ptr_to_const" "kWrappedMutPtr" "kVolatileMmioShadow" "kAtomicCounter" "kTlsConstSlot" "local_persist_seq" "g_outside_mutable_side_door"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing expected steady-region static/global leak token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
+        if [[ "$base_name" == test_banned_steady_region_malformed_bounds* ]]; then
+            for req_tok in "steady_region_unclosed_helper.h" "unmatched 'veriObjC(steady_end)'" "nested 'veriObjC(steady_begin)'" "unclosed 'veriObjC(steady_begin)'"; do
+                if ! echo "$OUTPUT" | grep -qF "$req_tok"; then
+                    echo "[FAIL] Missing expected malformed steady-region boundary token '$req_tok' in $base_name!"
+                    echo "$OUTPUT"
+                    exit 1
+                fi
+            done
+        fi
         echo "[PASS] Successfully caught violation in $base_name"
     else
         echo "[FAIL] Negative Test did NOT produce expected error diagnostic in $base_name!"
@@ -600,6 +656,27 @@ for test_file in "$REPO_ROOT"/tests/plugin/negative/*.m; do
         exit 1
     fi
 done
+
+# 3. Task 7c.2 (§2.1) Guardrail: Typo'd region token fails hard even under `-w`
+TMP_TYPO_M=$(mktemp /tmp/veriobjc_steady_typo_XXXXXX.m)
+cat > "$TMP_TYPO_M" << 'EOF'
+#include "veriobjc_runtime.h"
+veriObjC(steady_begn);
+static int f(int x) { return x; }
+veriObjC(steady_end);
+EOF
+if clang-23 -std=gnu23 -w -I"$REPO_ROOT/rt/include" -fsyntax-only "$TMP_TYPO_M" >/dev/null 2>&1; then
+    rm -f "$TMP_TYPO_M"
+    echo "[FAIL] Typo'd veriObjC(steady_begn) unexpectedly compiled under stock clang-23 -w!"
+    exit 1
+fi
+if clang-23 -std=gnu23 -w -Xclang -load -Xclang "$PLUGIN_PATH" -Xclang -add-plugin -Xclang veriobjc-check -I"$REPO_ROOT/rt/include" -fsyntax-only "$TMP_TYPO_M" >/dev/null 2>&1; then
+    rm -f "$TMP_TYPO_M"
+    echo "[FAIL] Typo'd veriObjC(steady_begn) unexpectedly compiled under veriobjc-check -w!"
+    exit 1
+fi
+rm -f "$TMP_TYPO_M"
+echo "[PASS] Typo'd veriObjC(steady_begn) fails hard even under -w (stock Clang & plugin)."
 
 echo "=== All Plugin Tests Passed! ==="
 exit 0

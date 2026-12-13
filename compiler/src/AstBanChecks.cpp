@@ -41,6 +41,9 @@ bool isKnownVeriObjCAnnotation(llvm::StringRef Ann) {
         "objc_vresult",
         "objc_vasync_task",
         "objc_vatomic",
+        "objc_opaque_cap",
+        "objc_steady_begin",
+        "objc_steady_end",
         "objc_partitioned",
         "veriobjc_vvector"
     };
@@ -77,6 +80,7 @@ bool isInternalContainerAnnotation(llvm::StringRef Ann) {
         "objc_vresult",
         "objc_vasync_task",
         "objc_vatomic",
+        "objc_opaque_cap",
         "veriobjc_vvector"
     };
     for (llvm::StringRef Tag : kExactInternal) {
@@ -179,6 +183,8 @@ llvm::StringRef suggestCanonicalVeriObjCAnnotation(llvm::StringRef Raw, bool IsT
     if (Raw.contains_insensitive("vvariant")) return "veriObjC(vvariant)";
     if (Raw.contains_insensitive("inplace")) return "veriObjC(inplace_only)";
     if (Raw.contains_insensitive("specialize")) return "veriObjC(specialize)";
+    if (Raw.contains_insensitive("steady_end")) return "veriObjC(steady_end)";
+    if (Raw.contains_insensitive("steady")) return "veriObjC(steady_begin)";
     return "veriObjC(...)";
 }
 

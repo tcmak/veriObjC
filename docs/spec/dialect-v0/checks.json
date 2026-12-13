@@ -782,6 +782,40 @@
       "replacement": "Keep all @sealed overrides effect-compatible with steady callers and quarantine @cold/@blocking methods to veriObjC(cold)"
     },
     {
+      "id": "VOBJC-MEM-032",
+      "category": "memory_ownership",
+      "stage": "SEMA",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Reject aggregate InitListExpr or nested ImplicitValueInitExpr construction of opaque boot capability types (vcore_set, varena_cap, vmap_cap) outside official sys0/ runtime headers (Task 7c.2 / LG-001 static half).",
+      "diagnostic_substring": "VeriObjC Violation: Forged opaque capability aggregate initializer",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_cap_initlist_forgery.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_cap_initlist_forgery.m"
+      ],
+      "replacement": "Construct capabilities exclusively in @cold @io boot code via sys0_boot_reserve_cores, sys0_boot_reserve_arena, sys0_boot_map_dma, or sys0_boot_map_from_arena"
+    },
+    {
+      "id": "VOBJC-MEM-033",
+      "category": "memory_ownership",
+      "stage": "SEMA",
+      "source_file": "compiler/src/AstBanChecks.cpp",
+      "summary": "Enforce per-FileID veriObjC(steady_begin) / veriObjC(steady_end) phase-gated regions: reject malformed/unclosed/nested region bounds, any steady-region callable declaring or transitively/indirectly performing @cold/@io/@blocking/@alloc/@shared-retain/unannotated-extern/unqualified-fnptr work, and any non-capability non-deeply-const static or reference to an out-of-region mutable global (Task 7c.2 / LG-004).",
+      "diagnostic_substring": "VeriObjC Violation: Steady-region phase barrier violated",
+      "plugin_negative_tests": [
+        "tests/plugin/negative/test_banned_steady_region_cold_def.m",
+        "tests/plugin/negative/test_banned_steady_region_indirect_blocking.m",
+        "tests/plugin/negative/test_banned_steady_region_malformed_bounds.m",
+        "tests/plugin/negative/test_banned_steady_region_static_leak.m"
+      ],
+      "ban_corpus_tests": [
+        "examples/banned/valid_objc_steady_region_static_global_leak.m",
+        "examples/banned/valid_objc_steady_region_unannotated_cold_call.m"
+      ],
+      "replacement": "Close veriObjC(steady_begin) with veriObjC(steady_end) in the same file, move @cold/@io/@blocking work to boot/cold regions, and pass mutable state via parameters/ivars or sealed capabilities"
+    },
+    {
       "id": "VOBJC-META-001",
       "category": "metaprogramming_contracts",
       "stage": "AST",
@@ -949,7 +983,7 @@
       "ban_corpus_tests": [
         "examples/banned/valid_objc_unknown_veriobjc_annotate.m"
       ],
-      "replacement": "Canonical veriObjC(...) annotations (veriObjC(cold), veriObjC(pure), veriObjC(nolatency), veriObjC(export), and veriObjC(fn_effect(...)) in function-pointer type position)"
+      "replacement": "Canonical veriObjC(...) annotations (veriObjC(cold), veriObjC(pure), veriObjC(nolatency), veriObjC(export), veriObjC(steady_begin)/veriObjC(steady_end), and veriObjC(fn_effect(...)) in function-pointer type position)"
     },
     {
       "id": "VOBJC-META-013",

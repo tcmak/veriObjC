@@ -99,10 +99,11 @@ int run_capability_boot_to_steady_demo(void) {
         return 1;
     }
 
-    // Verify zero-forged capability fails closed (LG-001 runtime seal barrier)
-    varena_cap forged = { { 0 } };
+    // Verify invalid / unreserved capability fails closed at runtime (`SYS0_CAP_BOOT_SEAL`;
+    // raw `{ { 0 } }` aggregate forgery is now rejected statically by VOBJC-MEM-032).
+    varena_cap invalid_reserved = sys0_boot_reserve_arena(NULL, 0u, SYS0_ARENA_FLAG_NONE);
     struct veriobjc_stack bad_stack;
-    if (sys0_arena_cap_bind_stack(forged, &bad_stack)) {
+    if (sys0_arena_cap_bind_stack(invalid_reserved, &bad_stack)) {
         return 2;
     }
     return 0;

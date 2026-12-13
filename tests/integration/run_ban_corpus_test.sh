@@ -219,6 +219,15 @@ for corpus_file in "$REPO_ROOT"/examples/banned/valid_objc_*.m; do
         valid_objc_runloop_cold_callback_registration.m)
             EXPECTED_DIAG="VeriObjC Violation: Incompatible function-effect conversion"
             ;;
+        valid_objc_cap_initlist_forgery.m)
+            EXPECTED_DIAG="VeriObjC Violation: Forged opaque capability aggregate initializer"
+            ;;
+        valid_objc_steady_region_unannotated_cold_call.m)
+            EXPECTED_DIAG="VeriObjC Violation: Steady-region phase barrier violated"
+            ;;
+        valid_objc_steady_region_static_global_leak.m)
+            EXPECTED_DIAG="VeriObjC Violation: Steady-region phase barrier violated"
+            ;;
         *)
             echo "[FAIL] Unmapped corpus file $base_name in Ban Registry!"
             exit 1

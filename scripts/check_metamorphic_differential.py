@@ -244,7 +244,8 @@ def extract_top_level_c_functions_outside_pp_conditionals(src: str) -> list[CFun
 
 def transform_reverse_c_functions(src: str) -> str | None:
     """Replace each top-level non-main C function with a clean forward prototype in-place
-    and emit the function definitions in REVERSED order right after the last replaced function."""
+    and emit reversed function definitions within each contiguous steady-region epoch
+    (never moving a function across a veriObjC(steady_begin) / veriObjC(steady_end) boundary)."""
     funcs = extract_top_level_c_functions_outside_pp_conditionals(src)
     if len(funcs) < 2:
         return None
@@ -253,15 +254,43 @@ def transform_reverse_c_functions(src: str) -> str | None:
     if len(set(names)) != len(names):
         return None
 
+    steady_markers = [
+        m.start()
+        for m in re.finditer(r"\bveriObjC\s*\(\s*steady_(?:begin|end)\s*\)", src)
+    ]
+
+    def epoch_of(pos: int) -> int:
+        ep = 0
+        for mk in steady_markers:
+            if mk < pos:
+                ep += 1
+            else:
+                break
+        return ep
+
+    groups: list[list[CFuncDef]] = []
+    for fn in funcs:
+        ep = epoch_of(fn.start_char)
+        if not groups or epoch_of(groups[-1][0].start_char) != ep:
+            groups.append([fn])
+        else:
+            groups[-1].append(fn)
+
+    if not any(len(g) >= 2 for g in groups):
+        return None
+
     pieces: list[str] = []
     cursor = 0
-    for idx, fn in enumerate(funcs):
-        pieces.append(src[cursor : fn.start_char])
-        pieces.append(fn.proto_text)
-        if idx == len(funcs) - 1:
-            pieces.append("\n\n")
-            pieces.append("\n\n".join(f.full_text for f in reversed(funcs)))
-        cursor = fn.end_char
+    for grp in groups:
+        if len(grp) < 2:
+            continue
+        for idx, fn in enumerate(grp):
+            pieces.append(src[cursor : fn.start_char])
+            pieces.append(fn.proto_text)
+            if idx == len(grp) - 1:
+                pieces.append("\n\n")
+                pieces.append("\n\n".join(f.full_text for f in reversed(grp)))
+            cursor = fn.end_char
     pieces.append(src[cursor:])
     out = "".join(pieces)
     return out if out != src else None

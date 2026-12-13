@@ -99,7 +99,7 @@ struct __sys0_core_set_payload {
     uint32_t numa_node;  // Preferred NUMA node
 };
 
-typedef struct {
+typedef struct __attribute__((annotate("objc_opaque_cap"))) {
     struct __sys0_core_set_payload payload_DoNotAccessDirectly;
 } vcore_set;
 
@@ -169,7 +169,7 @@ struct __sys0_arena_cap_payload {
     size_t   size;   // Capacity in bytes
 };
 
-typedef struct {
+typedef struct __attribute__((annotate("objc_opaque_cap"))) {
     struct __sys0_arena_cap_payload payload_DoNotAccessDirectly;
 } varena_cap;
 

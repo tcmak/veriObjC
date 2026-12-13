@@ -79,7 +79,7 @@ struct __sys0_map_cap_payload {
     size_t   size;       // Byte length
 };
 
-typedef struct {
+typedef struct __attribute__((annotate("objc_opaque_cap"))) {
     struct __sys0_map_cap_payload payload_DoNotAccessDirectly;
 } vmap_cap;
 

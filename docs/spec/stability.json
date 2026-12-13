@@ -370,7 +370,9 @@
     "VOBJC-HW-004": "Experimental",
     "VOBJC-META-016": "Experimental",
     "VOBJC-META-014": "Experimental",
-    "VOBJC-META-015": "Experimental"
+    "VOBJC-META-015": "Experimental",
+    "VOBJC-MEM-032": "Experimental",
+    "VOBJC-MEM-033": "Experimental"
   },
   "cli_flags": {
     "--smt-verify": "Stable",
@@ -719,6 +721,30 @@
           "VOBJC-META-012",
           "VOBJC-META-013"
         ]
+      },
+      {
+        "id": "steady_begin",
+        "tier": "Experimental",
+        "canonical_spelling": "veriObjC(steady_begin);",
+        "conceptual_doc_spelling": "@steady",
+        "plugin_tag": "objc_steady_begin",
+        "checks_json_refs": [
+          "VOBJC-MEM-033",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
+      },
+      {
+        "id": "steady_end",
+        "tier": "Experimental",
+        "canonical_spelling": "veriObjC(steady_end);",
+        "conceptual_doc_spelling": "@steady",
+        "plugin_tag": "objc_steady_end",
+        "checks_json_refs": [
+          "VOBJC-MEM-033",
+          "VOBJC-META-012",
+          "VOBJC-META-013"
+        ]
       }
     ],
     "internal_container_tags": [
@@ -745,6 +771,12 @@
         "owner_macro": "vatomic_def",
         "header": "vstd/include/vstd/atomic.h",
         "tier": "Stable"
+      },
+      {
+        "plugin_tag": "objc_opaque_cap",
+        "owner_macro": "vcore_set / varena_cap / vmap_cap",
+        "header": "sys0/include/sys0/mem.h",
+        "tier": "Experimental"
       },
       {
         "plugin_tag": "veriobjc_vvector",

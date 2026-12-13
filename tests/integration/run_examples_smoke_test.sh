@@ -149,7 +149,7 @@ for c_file in "$REPO_ROOT"/examples/*.c; do
 done
 
 # 3. Link & run standalone @sealed executables end-to-end WITHOUT -lobjc
-for standalone_ex in "sealed_synth_hierarchy.m" "sealed_mixed_scope.m" "sealed_pollable_effect_dispatch.m" "batch_cold_drain.m"; do
+for standalone_ex in "sealed_synth_hierarchy.m" "sealed_mixed_scope.m" "sealed_pollable_effect_dispatch.m" "batch_cold_drain.m" "steady_phase_barrier.m"; do
     echo "[RUN] Standalone Executable Example: $standalone_ex"
     clang-23 -std=gnu23 -O2 -Werror -fblocks \
              -DVERIOBJC_EXAMPLE_MAIN=1 \
@@ -158,6 +158,7 @@ for standalone_ex in "sealed_synth_hierarchy.m" "sealed_mixed_scope.m" "sealed_p
              -fpass-plugin="$PLUGIN_PATH" \
              -I"$REPO_ROOT/rt/include" \
              -I"$REPO_ROOT/vstd/include" \
+             -I"$REPO_ROOT/sys0/include" \
              "$REPO_ROOT/examples/$standalone_ex" \
              -o "$TMP_SEALED_BIN"
 

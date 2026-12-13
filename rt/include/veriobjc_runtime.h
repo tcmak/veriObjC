@@ -363,6 +363,7 @@ static inline int32_t __veriobjc_return_err_from(int32_t err_code, const char *t
 //        veriObjC(sealed, final)
 //        veriObjC(export, pure, pre("x >= 0"), post("result >= 0"))
 //        typedef void (*cb_t)(void) veriObjC(fn_effect(nolatency));
+//        veriObjC(steady_begin); ... veriObjC(steady_end);
 //   2. On Objective-C methods (`@interface` and `@implementation`), place
 //      `veriObjC(...)` in TRAILING position (`- (int)foo veriObjC(nolatency);`);
 //      prefix placement before `-`/`+` fails loud at compile time.
@@ -396,6 +397,8 @@ static inline int32_t __veriobjc_return_err_from(int32_t err_code, const char *t
 #define _VERIOBJC_ATTR_aligned(n)           __attribute__((aligned(n)))
 #define _VERIOBJC_ATTR_pre(cond_str)        __attribute__((annotate("objc_pre:" cond_str)))
 #define _VERIOBJC_ATTR_post(cond_str)       __attribute__((annotate("objc_post:" cond_str)))
+#define _VERIOBJC_ATTR_steady_begin         typedef int __veriobjc_steady_begin_gate_t __attribute__((annotate("objc_steady_begin"), unused))
+#define _VERIOBJC_ATTR_steady_end           typedef int __veriobjc_steady_end_gate_t __attribute__((annotate("objc_steady_end"), unused))
 
 #define _VERIOBJC_TY_cold                   [[clang::annotate_type("objc_cold")]]
 #define _VERIOBJC_TY_nolatency              [[clang::annotate_type("objc_nolatency")]]
