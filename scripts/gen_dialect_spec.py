@@ -29,6 +29,42 @@ CATEGORY_TITLES = {
 
 VALID_STAGES = ("SEMA", "AST", "CFG", "SMT")
 
+VALID_PHASE8_DISPOSITIONS = (
+    "demote_to_refinement",
+    "complement_refinement",
+    "keep_separate",
+)
+
+REQUIRED_PHASE8_CHECK_IDS = (
+    "VOBJC-DYN-005",
+    "VOBJC-MEM-014",
+    "VOBJC-MEM-015",
+    "VOBJC-MEM-016",
+    "VOBJC-MEM-018",
+    "VOBJC-MEM-021",
+    "VOBJC-MEM-024",
+    "VOBJC-MEM-027",
+    "VOBJC-MEM-028",
+    "VOBJC-MEM-029",
+    "VOBJC-MEM-030",
+    "VOBJC-MEM-036",
+    "VOBJC-META-005",
+    "VOBJC-META-008",
+    "VOBJC-META-010",
+    "VOBJC-META-011",
+    "VOBJC-HW-001",
+    "VOBJC-HW-002",
+)
+
+REQUIRED_PHASE8_INVENTORY_IDS = (
+    "P8-REC-001",
+    "P8-REC-002",
+    "P8-REC-003",
+    "P8-REC-004",
+    "P8-REC-005",
+    "P8-REC-006",
+)
+
 
 def fail(msg: str) -> None:
     print(f"[FAIL] {msg}", file=sys.stderr)
@@ -116,6 +152,74 @@ def load_and_validate_descriptors(repo_root: Path, checks_path: Path) -> dict:
             if not (repo_root / rel).is_file():
                 fail(f"{cid}: nonexistent positive_examples path {rel!r}")
 
+        p8_rec = entry.get("phase8_reconciliation")
+        if p8_rec is not None:
+            if not isinstance(p8_rec, dict):
+                fail(f"{cid}: 'phase8_reconciliation' must be a JSON object")
+            disp = p8_rec.get("disposition")
+            if disp not in VALID_PHASE8_DISPOSITIONS:
+                fail(
+                    f"{cid}: invalid phase8_reconciliation.disposition {disp!r}; "
+                    f"expected one of {VALID_PHASE8_DISPOSITIONS}"
+                )
+            for req_key in ("survivor", "target_phase8_task", "rationale"):
+                val = p8_rec.get(req_key, "")
+                if not isinstance(val, str) or not val.strip():
+                    fail(f"{cid}: phase8_reconciliation.{req_key} must be a non-empty string")
+        elif cid in REQUIRED_PHASE8_CHECK_IDS:
+            fail(
+                f"{cid}: bounds/capacity/invariant check missing required "
+                "'phase8_reconciliation' entry (Task 8.0.1)"
+            )
+
+    p8_inventory = data.get("phase8_bounds_inventory")
+    if not isinstance(p8_inventory, list) or not p8_inventory:
+        fail(f"{checks_path}: missing non-empty 'phase8_bounds_inventory' list (Task 8.0.1)")
+
+    seen_inv_ids: set[str] = set()
+    seen_properties: set[str] = set()
+    for idx, item in enumerate(p8_inventory):
+        if not isinstance(item, dict):
+            fail(f"phase8_bounds_inventory[#{idx}] must be a JSON object")
+        iid = item.get("id", "")
+        if not isinstance(iid, str) or not iid.startswith("P8-REC-"):
+            fail(f"phase8_bounds_inventory[#{idx}] has invalid id: {iid!r}")
+        if iid in seen_inv_ids:
+            fail(f"Duplicate phase8_bounds_inventory id: {iid}")
+        seen_inv_ids.add(iid)
+
+        disp = item.get("disposition")
+        if disp not in VALID_PHASE8_DISPOSITIONS:
+            fail(
+                f"{iid}: invalid disposition {disp!r}; expected one of {VALID_PHASE8_DISPOSITIONS}"
+            )
+        for req_key in ("mechanism", "property", "current_enforcement", "survivor", "target_phase8_task", "rationale"):
+            val = item.get(req_key, "")
+            if not isinstance(val, str) or not val.strip():
+                fail(f"{iid}: field {req_key!r} must be a non-empty string")
+        prop_norm = item["property"].strip().lower()
+        if prop_norm in seen_properties:
+            fail(f"{iid}: duplicate enforcement property {item['property']!r} in phase8_bounds_inventory")
+        seen_properties.add(prop_norm)
+
+        rel_checks = item.get("related_check_ids", [])
+        if not isinstance(rel_checks, list) or not all(isinstance(x, str) for x in rel_checks):
+            fail(f"{iid}: 'related_check_ids' must be a list of check ID strings")
+        for rcid in rel_checks:
+            if rcid not in seen_ids:
+                fail(f"{iid}: related_check_ids references unknown check ID {rcid!r}")
+
+        src_paths = item.get("source_paths", [])
+        if not isinstance(src_paths, list) or not src_paths:
+            fail(f"{iid}: 'source_paths' must be a non-empty list of repository paths")
+        for sp in src_paths:
+            if not isinstance(sp, str) or not (repo_root / sp).is_file():
+                fail(f"{iid}: nonexistent source_paths entry {sp!r}")
+
+    missing_inv = [req_id for req_id in REQUIRED_PHASE8_INVENTORY_IDS if req_id not in seen_inv_ids]
+    if missing_inv:
+        fail(f"{checks_path}: phase8_bounds_inventory missing required Task 8.0.1 entries: {missing_inv}")
+
     return data
 
 
@@ -184,6 +288,51 @@ def render_markdown(data: dict) -> str:
                 f"{escape_md_cell(c['replacement'])} |"
             )
         lines.append("")
+
+    p8_inventory: list[dict] = data.get("phase8_bounds_inventory", [])
+    reconciled_checks: list[dict] = [c for c in checks if "phase8_reconciliation" in c]
+    lines.append("---")
+    lines.append("")
+    lines.append(
+        f"## E. Phase 8 Bounds & Invariant Reconciliation Ledger — Task `8.0.1` "
+        f"({len(p8_inventory)} mechanism families, {len(reconciled_checks)} bound checks)"
+    )
+    lines.append("")
+    lines.append(
+        "Single-survivor reconciliation inventory ensuring existing bounds, capacity, and invariant checks "
+        "either demote cleanly onto Phase 8 `QF_BV` refinements (`Blocks 8.1`–`8.3`) or remain knowingly "
+        "separate non-`QF_BV` checks without duplicated enforcement paths (see [`docs/phase-8-bounds-reconciliation-inventory.md`](../../phase-8-bounds-reconciliation-inventory.md))."
+    )
+    lines.append("")
+    lines.append("### E.1 Mechanism-Family Reconciliation (`phase8_bounds_inventory`)")
+    lines.append("")
+    lines.append(
+        "| Inventory ID | Mechanism | Enforced Property | Disposition | Named Survivor | Target Phase 8 Task | Related Check IDs | Rationale |"
+    )
+    lines.append("| :--- | :--- | :--- | :---: | :--- | :---: | :--- | :--- |")
+    for item in p8_inventory:
+        rel_ids = ", ".join(f"`{cid}`" for cid in item.get("related_check_ids", [])) or "—"
+        lines.append(
+            f"| `{item['id']}` | {escape_md_cell(item['mechanism'])} | "
+            f"{escape_md_cell(item['property'])} | `{item['disposition']}` | "
+            f"{escape_md_cell(item['survivor'])} | `{escape_md_cell(item['target_phase8_task'])}` | "
+            f"{rel_ids} | {escape_md_cell(item['rationale'])} |"
+        )
+    lines.append("")
+    lines.append("### E.2 Per-Check Bounds & Invariant Dispositions (`phase8_reconciliation`)")
+    lines.append("")
+    lines.append(
+        "| Check ID | Stage | Disposition | Named Survivor | Target Phase 8 Task | Rationale |"
+    )
+    lines.append("| :--- | :---: | :---: | :--- | :---: | :--- |")
+    for c in reconciled_checks:
+        p8 = c["phase8_reconciliation"]
+        lines.append(
+            f"| `{c['id']}` | `{c['stage']}` | `{p8['disposition']}` | "
+            f"{escape_md_cell(p8['survivor'])} | `{escape_md_cell(p8['target_phase8_task'])}` | "
+            f"{escape_md_cell(p8['rationale'])} |"
+        )
+    lines.append("")
 
     return "\n".join(lines)
 

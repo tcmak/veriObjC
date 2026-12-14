@@ -548,9 +548,73 @@ def run_self_tests(
         print("[FAIL] Self-test 8 failed: replacement-note presence/absence rule was not enforced!", file=sys.stderr)
         sys.exit(1)
 
+    # Self-test 9 (Task 8.0.1): Missing phase8_reconciliation, invalid disposition, or duplicate property must fail closed
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_checks = Path(tmpdir) / "checks_bad_p8.json"
+
+        mut_missing_p8 = copy.deepcopy(data)
+        for entry in mut_missing_p8["checks"]:
+            if entry["id"] == "VOBJC-HW-002":
+                entry.pop("phase8_reconciliation", None)
+        tmp_checks.write_text(__import__("json").dumps(mut_missing_p8), encoding="utf-8")
+        proc_miss = subprocess.run(
+            [sys.executable, str(repo_root / "scripts" / "gen_dialect_spec.py"), "--repo-root", str(repo_root), "--check"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            check=False,
+        )
+        # Validate directly against load_and_validate_descriptors via subprocess on temp checks file
+        probe_code = (
+            "import sys; from pathlib import Path; "
+            f"sys.path.insert(0, {str(repo_root / 'scripts')!r}); "
+            "from gen_dialect_spec import load_and_validate_descriptors; "
+            f"load_and_validate_descriptors(Path({str(repo_root)!r}), Path(sys.argv[1]))"
+        )
+        res_miss = subprocess.run(
+            [sys.executable, "-c", probe_code, str(tmp_checks)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            check=False,
+        )
+        if res_miss.returncode == 0:
+            print("[FAIL] Self-test 9a failed: missing VOBJC-HW-002 phase8_reconciliation was not rejected!", file=sys.stderr)
+            sys.exit(1)
+
+        mut_dup_prop = copy.deepcopy(data)
+        mut_dup_prop["phase8_bounds_inventory"][1]["property"] = mut_dup_prop["phase8_bounds_inventory"][0]["property"]
+        tmp_checks.write_text(__import__("json").dumps(mut_dup_prop), encoding="utf-8")
+        res_dup = subprocess.run(
+            [sys.executable, "-c", probe_code, str(tmp_checks)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            check=False,
+        )
+        if res_dup.returncode == 0:
+            print("[FAIL] Self-test 9b failed: duplicate phase8_bounds_inventory property was not rejected!", file=sys.stderr)
+            sys.exit(1)
+
+        mut_bad_disp = copy.deepcopy(data)
+        mut_bad_disp["phase8_bounds_inventory"][0]["disposition"] = "duplicate_both_forever"
+        tmp_checks.write_text(__import__("json").dumps(mut_bad_disp), encoding="utf-8")
+        res_disp = subprocess.run(
+            [sys.executable, "-c", probe_code, str(tmp_checks)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            check=False,
+        )
+        if res_disp.returncode == 0:
+            print("[FAIL] Self-test 9c failed: invalid phase8_bounds_inventory disposition was not rejected!", file=sys.stderr)
+            sys.exit(1)
+        _ = proc_miss
+
     print(
-        "[PASS] Negative self-tests 1–8 verified (orphan test, missing test path, diagnostic drift, "
-        "table drift, missing positive_examples, missing/bogus [ID], and replacement-note contract rejected)."
+        "[PASS] Negative self-tests 1–9 verified (orphan test, missing test path, diagnostic drift, "
+        "table drift, missing positive_examples, missing/bogus [ID], replacement-note contract, "
+        "and Task 8.0.1 Phase 8 reconciliation invariants rejected)."
     )
 
 
