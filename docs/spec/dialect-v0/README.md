@@ -78,6 +78,12 @@ Experimental `veriObjC(hw_kernel)` functions and `<vstd/stream.h>` datapaths enf
 
 ---
 
+## 7. Phase 8 Bounds & Invariant Reconciliation Ledger (`Task 8.0.1`)
+
+Every existing or candidate bounds, capacity, and invariant mechanism is assigned a single non-overlapping survivor (`demote_to_refinement`, `complement_refinement`, or `keep_separate`) in [`checks.json`](./checks.json) (`phase8_bounds_inventory` and per-check `phase8_reconciliation`), rendered in Section `E` of [`generated-checks-table.md`](./generated-checks-table.md) and detailed in [`docs/phase-8-bounds-reconciliation-inventory.md`](../../phase-8-bounds-reconciliation-inventory.md).
+
+---
+
 ## 📎 Normative Check Table
 
 See [`generated-checks-table.md`](./generated-checks-table.md) (generated from [`checks.json`](./checks.json)).

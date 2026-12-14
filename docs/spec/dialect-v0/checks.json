@@ -90,7 +90,13 @@
       "replacement": "Explicit non-null proof or vvariant sum types",
       "positive_examples": [
         "examples/vvariant_order_events.m"
-      ]
+      ],
+      "phase8_reconciliation": {
+        "disposition": "keep_separate",
+        "survivor": "VOBJC-DYN-005 (VeriObjCVisitor::VisitObjCMessageExpr)",
+        "target_phase8_task": "N/A (kept separate; pointer refinements in 8.1.1 feed non-null carrier witnesses)",
+        "rationale": "O(1) syntactic AST nullability/null-literal guard on Objective-C message receivers; runs unconditionally without Z3 subprocess overhead and complements 7u.8.3 collaborator wiring (VOBJC-MEM-036)."
+      }
     },
     {
       "id": "VOBJC-DYN-006",
@@ -679,7 +685,13 @@
       "replacement": "Guard '.value' reads with if (res.is_ok) or if (!res.is_ok) return",
       "positive_examples": [
         "examples/vresult_checked_parse.m"
-      ]
+      ],
+      "phase8_reconciliation": {
+        "disposition": "keep_separate",
+        "survivor": "VOBJC-MEM-014 (VeriObjCVisitor::verifyVResultDominanceCFG)",
+        "target_phase8_task": "N/A (kept separate; 8.3.2 dependent-pair carriers ride VOBJC-MEM-014 .is_ok dominance)",
+        "rationale": "Decidable O(|V|+|E|) finite-set clang::CFG dominance check over boolean '.is_ok' guards (upgraded in Task 7f.6 / LG-005); zero SMT obligation needed for 1-bit discriminated union tag projection."
+      }
     },
     {
       "id": "VOBJC-MEM-015",
@@ -697,7 +709,13 @@
       "replacement": "Separate veriobjc_stack instances or disjoint nested VERIOBJC_SCOPED_STACK lifetimes",
       "positive_examples": [
         "examples/vstack_array_growth.m"
-      ]
+      ],
+      "phase8_reconciliation": {
+        "disposition": "keep_separate",
+        "survivor": "VOBJC-MEM-015 (ContainerChecks.cpp ActiveStackArray)",
+        "target_phase8_task": "N/A (kept separate alongside 8.3.1 ghost-indexed vstack_array views)",
+        "rationale": "Enforces arena bump-cursor exclusivity (at most one active growable vstack_array per veriobjc_stack) — an aliasing/topology rule rather than a bit-vector value or index range predicate."
+      }
     },
     {
       "id": "VOBJC-MEM-016",
@@ -716,7 +734,13 @@
       "replacement": "Size VVector_decl / VVector capacity N >= worst-case burst count",
       "positive_examples": [
         "examples/vvector_inplace_batch.m"
-      ]
+      ],
+      "phase8_reconciliation": {
+        "disposition": "demote_to_refinement",
+        "survivor": "Phase 8 flow environment Gamma + struct occupancy refinement (emitting Stable ID VOBJC-MEM-016 on static capacity violation)",
+        "target_phase8_task": "8.1.2 / 8.2.1 / 8.2.2",
+        "rationale": "Current VVectorPushCounts in ContainerChecks.cpp:1486,1531 walks AST preorder without branch sensitivity (over-counting pushes across mutually exclusive if/else arms) and ignores loops; demotes onto Block 8.2 count <= Cap refinement tracking while keeping Stable diagnostic ID VOBJC-MEM-016."
+      }
     },
     {
       "id": "VOBJC-MEM-017",
@@ -752,7 +776,13 @@
       "replacement": "Size power-of-two vhash_flat_def capacity so max entries <= 3/4 * CapPow2",
       "positive_examples": [
         "examples/vflat_and_hash_lookup.m"
-      ]
+      ],
+      "phase8_reconciliation": {
+        "disposition": "demote_to_refinement",
+        "survivor": "Phase 8 flow environment Gamma + struct occupancy refinement (emitting Stable ID VOBJC-MEM-018 on 75% load-ceiling violation)",
+        "target_phase8_task": "8.1.2 / 8.2.1 / 8.2.2",
+        "rationale": "Current VHashInsertCounts in ContainerChecks.cpp:1548 is a branch-insensitive single-function AST preorder tally; demotes onto Block 8.2 count <= ((Cap * 3) >> 2) QF_BV occupancy invariant while preserving Stable diagnostic ID VOBJC-MEM-018."
+      }
     },
     {
       "id": "VOBJC-MEM-019",
@@ -809,7 +839,13 @@
       "replacement": "Size vdma_ring_def RingCap >= burst bound or drain between bursts",
       "positive_examples": [
         "examples/vio_loopback_ring.m"
-      ]
+      ],
+      "phase8_reconciliation": {
+        "disposition": "demote_to_refinement",
+        "survivor": "Phase 8 flow environment Gamma + ring occupancy refinement (emitting Stable ID VOBJC-MEM-021 on RingCap overflow)",
+        "target_phase8_task": "8.1.2 / 8.2.1 / 8.2.2",
+        "rationale": "Current VDmaRingCounts in ContainerChecks.cpp:1593 tracks straight-line AST submit/poll calls without CFG path sensitivity; demotes onto Block 8.2 (head - tail) <= RingCap QF_BV invariant while preserving Stable diagnostic ID VOBJC-MEM-021."
+      }
     },
     {
       "id": "VOBJC-MEM-022",
@@ -862,7 +898,13 @@
       "positive_examples": [
         "examples/simd_range_filter.m",
         "examples/vvector_inplace_batch.m"
-      ]
+      ],
+      "phase8_reconciliation": {
+        "disposition": "keep_separate",
+        "survivor": "VOBJC-MEM-024 (VeriObjCVisitor::buildLoweredForCollection)",
+        "target_phase8_task": "N/A (kept separate; dynamic slices iterate via indexed loops under 8.3.1)",
+        "rationale": "Structural AST lowering requirement: Objective-C 'for (T x in c)' syntax rewrites directly to a fixed ConstantArrayType ivar pointer scan without NSFastEnumeration; not an arithmetic refinement predicate."
+      }
     },
     {
       "id": "VOBJC-MEM-025",
@@ -912,7 +954,13 @@
       "replacement": "Size vblocklist_def(Name, T, BlockCap, MaxBlocks) for the worst-case bound or rewind scratch marks",
       "positive_examples": [
         "examples/blocklist_mark_rewind.m"
-      ]
+      ],
+      "phase8_reconciliation": {
+        "disposition": "demote_to_refinement",
+        "survivor": "Phase 8 flow environment Gamma + vblocklist_core occupancy refinement (emitting Stable ID VOBJC-MEM-027 on BlockCap * MaxBlocks overflow)",
+        "target_phase8_task": "8.1.2 / 8.2.1 / 8.3.1",
+        "rationale": "Task 7e.1 VBlocklistPushCounts in ContainerChecks.cpp:1620 counts unrolled AST pushes in one function without branch/loop precision; demotes onto Block 8.2/8.3 QF_BV invariant (count <= block_cap * max_blocks) paired with ghost-indexed vblocklist accessors while preserving Stable diagnostic ID VOBJC-MEM-027."
+      }
     },
     {
       "id": "VOBJC-MEM-028",
@@ -930,7 +978,13 @@
       "replacement": "Consume element pointers and vspan views before vblocklist_rewind or re-acquire after rewind",
       "positive_examples": [
         "examples/blocklist_mark_rewind.m"
-      ]
+      ],
+      "phase8_reconciliation": {
+        "disposition": "keep_separate",
+        "survivor": "VOBJC-MEM-028 (CfgDataflowChecks.cpp across-rewind pointer/vspan invalidation lattice)",
+        "target_phase8_task": "N/A (kept separate; composes orthogonally with 8.3.1 ghost-indexed spans)",
+        "rationale": "Temporal arena-lifetime/aliasing check invalidating derived element pointers and vspan views across vblocklist_rewind; orthogonal to QF_BV index bounds."
+      }
     },
     {
       "id": "VOBJC-MEM-029",
@@ -948,7 +1002,13 @@
       "replacement": "Rewind vblocklist_mark_t handles in strict nested LIFO order (inner marks before outer marks)",
       "positive_examples": [
         "examples/blocklist_mark_rewind.m"
-      ]
+      ],
+      "phase8_reconciliation": {
+        "disposition": "keep_separate",
+        "survivor": "VOBJC-MEM-029 (CfgDataflowChecks.cpp nested LIFO mark/rewind lattice)",
+        "target_phase8_task": "N/A (kept separate)",
+        "rationale": "Enforces stack-ordered LIFO consumption of vblocklist_mark_t tokens across CFG paths — a typestate ordering property rather than a bit-vector arithmetic predicate."
+      }
     },
     {
       "id": "VOBJC-MEM-030",
@@ -966,7 +1026,13 @@
       "replacement": "Wrap per-worker state in vcacheline_slot_def or annotate per-worker fields valign_cacheline (<vstd/pad.h>)",
       "positive_examples": [
         "examples/pad_partitioned_counters.m"
-      ]
+      ],
+      "phase8_reconciliation": {
+        "disposition": "keep_separate",
+        "survivor": "VOBJC-MEM-030 (AstBanChecks.cpp checkPartitionedRecord)",
+        "target_phase8_task": "N/A (kept separate)",
+        "rationale": "Inspects physical ASTContext::getASTRecordLayout byte alignment and 64B cache-line field/element strides on cross-thread veriobjc_partitioned types; static ABI layout property outside runtime value refinements."
+      }
     },
     {
       "id": "VOBJC-MEM-031",
@@ -1082,7 +1148,13 @@
       "replacement": "Assign every non-nullable @private collaborator ivar a proven non-null object on every success return path of a veriObjC(cold) init/boot/wire method (mark optional collaborators '_Nullable'), and dominate steady calls or factory returns with a checked initializer call",
       "positive_examples": [
         "examples/collaborator_wiring_invariant.m"
-      ]
+      ],
+      "phase8_reconciliation": {
+        "disposition": "keep_separate",
+        "survivor": "VOBJC-MEM-036 for @private collaborator pointer definite-assignment; Phase 8 Block 8.2 Folded/Unfolded refinements for value-predicate class/struct invariants",
+        "target_phase8_task": "N/A for pointer wiring (value-predicate invariants assigned to 8.2.1 / 8.2.2)",
+        "rationale": "Locked in Task 7u.8.3 (LG-013): decidable syntactic/CFG definite-assignment closes daily non-null collaborator wiring without SMT calls, while all value-predicate invariants (e.g. capacity > 0, head < cap) live exclusively in Block 8.2 to prevent duplicate invariant engines."
+      }
     },
     {
       "id": "VOBJC-META-001",
@@ -1166,7 +1238,13 @@
       "replacement": "Bounded recursion/loops within MAX_STEPS = 4096, MAX_DEPTH = 64",
       "positive_examples": [
         "examples/vconstexpr_tick_table.m"
-      ]
+      ],
+      "phase8_reconciliation": {
+        "disposition": "keep_separate",
+        "survivor": "VOBJC-META-005 (AstBanChecks.cpp vconstexpr step/depth fuel meter)",
+        "target_phase8_task": "N/A (kept separate)",
+        "rationale": "Bounds compile-time AST interpreter recursion/steps (MAX_STEPS = 4096, MAX_DEPTH = 64) for termination of meta-evaluation, not runtime program data."
+      }
     },
     {
       "id": "VOBJC-META-006",
@@ -1215,7 +1293,13 @@
       "replacement": "Factor or Bound vregex state count <= 16 minimized states (4096 bytes)",
       "positive_examples": [
         "examples/fix_protocol_dfa_router.m"
-      ]
+      ],
+      "phase8_reconciliation": {
+        "disposition": "keep_separate",
+        "survivor": "VOBJC-META-008 (AstBanChecks.cpp vregex 4096-byte minimized DFA ceiling)",
+        "target_phase8_task": "N/A (kept separate)",
+        "rationale": "Bounds compile-time Hopcroft-minimized .rodata transition-table emission size (<= 16 states / 4096 bytes), not runtime value refinements."
+      }
     },
     {
       "id": "VOBJC-META-009",
@@ -1250,7 +1334,13 @@
       "replacement": "Deduplicate specializations or size package monomorphization budget explicitly",
       "positive_examples": [
         "examples/static_dag_soa_pipeline.m"
-      ]
+      ],
+      "phase8_reconciliation": {
+        "disposition": "keep_separate",
+        "survivor": "VOBJC-META-010 (AstBanChecks.cpp vmono_instantiate budget; design precedent for 8.1.3 Z3 obligation budget)",
+        "target_phase8_task": "N/A (kept separate; architectural template for 8.1.3 memoized obligation budget)",
+        "rationale": "Caps per-package generic code-size instantiations; remains separate while providing the compile-time scale-budget pattern adopted for Task 8.1.3 memoized QF_BV predicate-pair discharge."
+      }
     },
     {
       "id": "VOBJC-META-011",
@@ -1271,7 +1361,13 @@
       "replacement": "Strengthen veriObjC(pre(\"...\")) guards or fix arithmetic/bounds logic so Z3 proves UNSAT_PROVEN",
       "positive_examples": [
         "examples/vcontracts_bounds_proof.m"
-      ]
+      ],
+      "phase8_reconciliation": {
+        "disposition": "complement_refinement",
+        "survivor": "Shared SmtContractVerifier.cpp ContractExprParser + usualArithConvert + <host/smt_bridge.h> Z3 QF_BV engine (VOBJC-META-011 for @pre/@post; 8.1–8.3 IDs for type/field/index refinements)",
+        "target_phase8_task": "8.1.1 / 8.1.3 / 8.2.1 / 8.3.1",
+        "rationale": "Single QF_BV expression parser and Z3 solver driver shared across function-boundary veriObjC(pre, post) contracts and Phase 8 veriObjC(where, index) refinement subtyping; building a second expression parser or SMT bridge is forbidden."
+      }
     },
     {
       "id": "VOBJC-META-012",
@@ -1399,7 +1495,13 @@
       "replacement": "Zip vstream_def types with identical static lane counts",
       "positive_examples": [
         "examples/ternary_glu_block.m"
-      ]
+      ],
+      "phase8_reconciliation": {
+        "disposition": "keep_separate",
+        "survivor": "VOBJC-HW-001 for static vstream_def wire lane-width & clog2 stage-count elaboration; Task 8.3.1 for software vspan zip symbolic length equality",
+        "target_phase8_task": "N/A for hardware wire widths (software vspan zip assigned to 8.3.1)",
+        "rationale": "Task 2.6.1 hardware stream elaboration checks static wire lane counts (W1 == W2) and clog2(WidthN) adder-tree pipeline stages on fixed hardware structs, whereas software slice zip length equality (lhs.len == rhs.len) belongs exclusively to Task 8.3.1 ghost indices."
+      }
     },
     {
       "id": "VOBJC-HW-002",
@@ -1419,7 +1521,13 @@
       "positive_examples": [
         "examples/ternary_glu_block.m",
         "examples/vternary_stream_block.m"
-      ]
+      ],
+      "phase8_reconciliation": {
+        "disposition": "demote_to_refinement",
+        "survivor": "Phase 8 QF_BV refinement obligation (token_idx < ContextCap / req <= ContextCap) emitting Experimental ID VOBJC-HW-002",
+        "target_phase8_task": "8.1.3 / 8.2.1",
+        "rationale": "Task 2.6.1 currently checks __veriobjc_check_context_cap (AstBanChecks.cpp:3733) and __vstream_kv_append_raw (ContainerChecks.cpp:1578) via EvaluateAsInt only, silently skipping non-constant symbolic/loop token_idx values; demoting onto QF_BV implication subsumes constant literals as the 0-variable base case and verifies symbolic indices with zero duplicate EvaluateAsInt code."
+      }
     },
     {
       "id": "VOBJC-HW-003",
@@ -1456,6 +1564,129 @@
       "positive_examples": [
         "examples/ternary_glu_block.m"
       ]
+    }
+  ],
+  "phase8_bounds_inventory": [
+    {
+      "id": "P8-REC-001",
+      "mechanism": "Task 7c.3 '// lmax: N' bounded-loop & '@spin' worst-case budget candidate (LG-006)",
+      "property": "Bounded loop trip counts and spin-poll iteration budgets (1 <= budget <= LMAX_CAP, 0 <= i < bound)",
+      "current_enforcement": "Deferred / unbuilt compiler pass (docs/phase-7c-justification-memo.md §2.3); enforced at runtime by max_polls > 0 in <vstd/timer.h> vtimer_spin_until and max_items <= VRUNLOOP_LMAX_CAP (4096) in <vstd/runloop.h>.",
+      "disposition": "demote_to_refinement",
+      "survivor": "Phase 8 scalar constant-range QF_BV refinements veriObjC(where(\"...\")) in Gamma (8.1.1–8.1.3) + ghost slice/loop indices veriObjC(index(...)) (8.3.1); Task 7c.3 stays unbuilt",
+      "target_phase8_task": "8.1.1 / 8.1.2 / 8.1.3 / 8.3.1",
+      "related_check_ids": [
+        "VOBJC-MEM-022"
+      ],
+      "source_paths": [
+        "vstd/include/vstd/timer.h",
+        "vstd/include/vstd/runloop.h",
+        "docs/phase-7c-justification-memo.md"
+      ],
+      "rationale": "Constant loop/spin budgets are constant-interval range refinements (self >= 1 && self <= 4096) combined with ghost-indexed loop bounds (i < len). A comment-parsed '// lmax: N' pass would duplicate Gamma range facts and violate VOBJC-META-013 canonical veriObjC(...) syntax. VOBJC-MEM-022 (unbounded vasync_task_is_ready busy-wait ban) remains separate as an architectural concurrency ban."
+    },
+    {
+      "id": "P8-REC-002",
+      "mechanism": "Task 7a.4 vrunloop & vrunloop_sealed step-bounds and per-pollable work-budget contracts",
+      "property": "Runloop slot count (count <= MaxPollables <= 32), registration budget range (1 <= budget <= MaxWorkPerPollable <= 4096), and per-step poll work compliance (work <= budget)",
+      "current_enforcement": "Compile-time _Static_assert on macro parameters plus runtime checks in vrunloop_register / vrunloop_step (<vstd/runloop.h>) and registerPollable:budget: / stepAt:trace: (<vstd/runloop_sealed.h>) including runtime vspan_at bounds checks.",
+      "disposition": "demote_to_refinement",
+      "survivor": "Phase 8 refined budget/work types (8.1), cross-field count <= MaxPollables invariant (8.2), and ghost-indexed pollables slice in <vstd/runloop_sealed.h> (8.3.1), with Stable <vstd/runloop.h> C signatures & runtime status codes preserved for unrefined callers",
+      "target_phase8_task": "8.1.3 / 8.2.1 / 8.3.1",
+      "related_check_ids": [
+        "VOBJC-META-014",
+        "VOBJC-META-015",
+        "VOBJC-MEM-031"
+      ],
+      "source_paths": [
+        "vstd/include/vstd/runloop.h",
+        "vstd/include/vstd/runloop_sealed.h"
+      ],
+      "rationale": "No separate runloop bounds checker exists or should be added to ContainerChecks.cpp: budget range, work <= budget postconditions, count <= MaxPollables, and pollable-span indexing express directly in Blocks 8.1–8.3 (eliminating steady-path vspan_at branches in Experimental <vstd/runloop_sealed.h> for Task 7b.5 v2 while keeping Stable <vstd/runloop.h> ABI intact)."
+    },
+    {
+      "id": "P8-REC-003",
+      "mechanism": "Task 7e.1 vblocklist capacity & element/block index obligations (i < count <= MaxBlocks * BlockCap)",
+      "property": "Segmented blocklist index validity (idx < count <= BlockCap * MaxBlocks, block_idx < allocated_blocks <= MaxBlocks) and push capacity ceiling",
+      "current_enforcement": "Runtime bounds branches in __vblocklist_at_raw / __vblocklist_block_data_raw (<vstd/blocklist.h>:166,180) + straight-line AST push counter VOBJC-MEM-027 (ContainerChecks.cpp:1613), alongside CFG rewind/LIFO typestate checks VOBJC-MEM-028 and VOBJC-MEM-029.",
+      "disposition": "demote_to_refinement",
+      "survivor": "Phase 8 Block 8.2 cross-field vblocklist_core invariant (count <= block_cap * max_blocks) + Block 8.3.1 ghost-indexed accessors/block spans (emitting Stable VOBJC-MEM-027 on static capacity overflow); VOBJC-MEM-028 & VOBJC-MEM-029 kept separate in CfgDataflowChecks.cpp",
+      "target_phase8_task": "8.2.1 / 8.3.1",
+      "related_check_ids": [
+        "VOBJC-MEM-027",
+        "VOBJC-MEM-028",
+        "VOBJC-MEM-029"
+      ],
+      "source_paths": [
+        "vstd/include/vstd/blocklist.h",
+        "compiler/src/ContainerChecks.cpp",
+        "compiler/src/CfgDataflowChecks.cpp"
+      ],
+      "rationale": "Splits arithmetic bounds cleanly from temporal typestate: VOBJC-MEM-027's branch-blind AST push counter and vblocklist_at's runtime idx >= count check unify under Block 8.2/8.3 QF_BV obligations (closing LG-006 in HftOrderBook / blocklist_orderbook.m), while across-rewind pointer invalidation (VOBJC-MEM-028) and LIFO mark order (VOBJC-MEM-029) remain dedicated CFG typestate checks."
+    },
+    {
+      "id": "P8-REC-004",
+      "mechanism": "Task 2.6.1 <vstd/stream.h> KV-arena ContextCap & wire-stream width/latency checks",
+      "property": "KV-arena token index upper bound (token_idx < ContextCap, req <= ContextCap) vs. fixed hardware wire stream lane-width equality",
+      "current_enforcement": "Constant-only EvaluateAsInt checks in AstBanChecks.cpp:3733 (__veriobjc_check_context_cap) and ContainerChecks.cpp:1578 (__vstream_kv_append_raw) emitting VOBJC-HW-002 (silently falling back to runtime token_idx >= cap_val when token_idx is symbolic), plus static wire-width/clog2 checks emitting VOBJC-HW-001.",
+      "disposition": "demote_to_refinement",
+      "survivor": "Phase 8 QF_BV refinement implication (8.1.3 / 8.2.1) as sole engine for VOBJC-HW-002 ContextCap obligations; VOBJC-HW-001 kept separate for hardware wire widths while Task 8.3.1 owns software vspan zip length equality",
+      "target_phase8_task": "8.1.3 / 8.2.1",
+      "related_check_ids": [
+        "VOBJC-HW-001",
+        "VOBJC-HW-002"
+      ],
+      "source_paths": [
+        "vstd/include/vstd/stream.h",
+        "compiler/src/AstBanChecks.cpp",
+        "compiler/src/ContainerChecks.cpp"
+      ],
+      "rationale": "Demoting VOBJC-HW-002's two EvaluateAsInt sites onto QF_BV implication deletes ad-hoc constant folding, handles constants as the 0-variable base case, and closes the symbolic/loop token_idx soundness gap under the existing VOBJC-HW-002 ID."
+    },
+    {
+      "id": "P8-REC-005",
+      "mechanism": "Tasks 3.3, 3.4 & 3.11 AST preorder container occupancy tallies (vvector, vhash_flat, vdma_ring)",
+      "property": "Path-sensitive static occupancy ceilings on inline fixed-capacity containers (vvector count <= Cap, vhash_flat count <= 3/4 Cap, vdma_ring in_flight <= RingCap)",
+      "current_enforcement": "Per-VarDecl AST preorder counters VVectorPushCounts (VOBJC-MEM-016), VHashInsertCounts (VOBJC-MEM-018), and VDmaRingCounts (VOBJC-MEM-021) in ContainerChecks.cpp:1480–1609.",
+      "disposition": "demote_to_refinement",
+      "survivor": "Phase 8 CFG flow environment Gamma + Block 8.2 Folded/Unfolded struct occupancy refinements emitting Stable diagnostic IDs VOBJC-MEM-016, VOBJC-MEM-018, and VOBJC-MEM-021",
+      "target_phase8_task": "8.1.2 / 8.2.1 / 8.2.2",
+      "related_check_ids": [
+        "VOBJC-MEM-016",
+        "VOBJC-MEM-018",
+        "VOBJC-MEM-021"
+      ],
+      "source_paths": [
+        "vstd/include/vstd/vector.h",
+        "vstd/include/vstd/hash.h",
+        "vstd/include/vstd/io.h",
+        "compiler/src/ContainerChecks.cpp"
+      ],
+      "rationale": "All three AST counters share the same defect as VOBJC-MEM-027: AST preorder sums mutually exclusive branches and cannot reason about loops or helper boundaries. Consolidating all four onto Gamma + Block 8.2 struct refinements removes four special-purpose counters in favor of one path-sensitive occupancy mechanism while keeping every Stable check ID intact."
+    },
+    {
+      "id": "P8-REC-006",
+      "mechanism": "Tasks 3.1, 3.2, 4.4, 5.2 & 7u.8.3 dynamic slice/wire bounds, @pre/@post QF_BV solver, and collaborator-vs-value invariant split",
+      "property": "Symbolic slice/array indexing & wire-parse length witnesses (i < len, offset + count <= len, from_bytes dependent pair), shared QF_BV solver discharge, and pointer-wiring vs. value-predicate class invariants",
+      "current_enforcement": "Runtime _Nullable bounds checks in <vstd/span.h> and <vstd/stack.h>, raw pointer + out_count return from veriobjc_from_bytes, Z3 QF_BV @pre/@post prover in SmtContractVerifier.cpp (VOBJC-META-011), and syntactic/CFG collaborator definite-assignment in ContainerChecks.cpp (VOBJC-MEM-036).",
+      "disposition": "complement_refinement",
+      "survivor": "Tasks 8.3.1–8.3.2 for ghost-indexed unchecked vspan/vstack_array/from_bytes views (keeping Stable Tier-1 _Nullable accessors for unrefined callers); Block 8.2 for value-predicate invariants; VOBJC-MEM-036 exclusively for collaborator pointer wiring; SmtContractVerifier.cpp as the single QF_BV parser & Z3 bridge",
+      "target_phase8_task": "8.1.1 / 8.1.3 / 8.2.1 / 8.3.1 / 8.3.2",
+      "related_check_ids": [
+        "VOBJC-DYN-005",
+        "VOBJC-MEM-014",
+        "VOBJC-MEM-015",
+        "VOBJC-MEM-036",
+        "VOBJC-META-011"
+      ],
+      "source_paths": [
+        "vstd/include/vstd/span.h",
+        "vstd/include/vstd/stack.h",
+        "rt/include/veriobjc_runtime.h",
+        "compiler/src/SmtContractVerifier.cpp",
+        "compiler/src/ContainerChecks.cpp"
+      ],
+      "rationale": "Establishes crisp non-overlapping ownership across Phase 8: SmtContractVerifier.cpp owns QF_BV parsing and Z3 invocation (no second parser); VOBJC-MEM-036/MEM-014/DYN-005 own zero-SMT pointer wiring and .is_ok dominance; Block 8.2 owns value-predicate field/ivar invariants; and Block 8.3 owns ghost-indexed zero-branch slice access and dependent-pair wire parsing."
     }
   ]
 }
